@@ -128,7 +128,7 @@ public:
         return cast(n);
     }
 
-    /** O(1). @return false — элемента нет в этом списке. */
+    /** O(n). @return false — элемента нет в этом списке. */
     bool remove(T& item) noexcept
     {
         ListNode& n = item;

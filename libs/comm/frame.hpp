@@ -27,6 +27,7 @@ struct Frame {
     {}
 
     Frame(Header, Payload&&) = delete;
+    Frame(Header, const Payload&&) = delete;
 
     Frame(const Frame&) = delete;
     Frame& operator=(const Frame&) = delete;

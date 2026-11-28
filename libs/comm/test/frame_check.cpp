@@ -275,7 +275,8 @@ using Sample = comm::Frame<Bits3, Byte>;
 
 static_assert(!std::is_polymorphic<Sample>::value, "Frame is static");
 static_assert(std::is_constructible<Sample, Bits3, const Byte&>::value, "lvalue payload");
-static_assert(!std::is_constructible<Sample, Bits3, Byte>::value, "temporary payload");
+static_assert(!std::is_constructible<Sample, Bits3, Byte&&>::value, "temporary payload");
+static_assert(!std::is_constructible<Sample, Bits3, const Byte&&>::value, "const temporary payload");
 static_assert(!std::is_polymorphic<Bits3>::value, "header is static");
 
 } // namespace

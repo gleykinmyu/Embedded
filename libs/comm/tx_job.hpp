@@ -11,7 +11,7 @@
 
 #pragma once
 
-#include <cstdint>
+#include <cassert>
 
 #include "comm/job.hpp"
 
@@ -37,13 +37,6 @@ private:
     void onDone(Job& job) noexcept final;
 };
 
-/** Сколько раз уничтожили TxJob, пока она была Active. */
-inline uint32_t& txLifetimeFaults() noexcept
-{
-    static uint32_t faults = 0;
-    return faults;
-}
-
 class TxJob : private Job {
 public:
     using Job::Status;
@@ -52,12 +45,12 @@ public:
 
     explicit TxJob(ITxJobOwner& txOwner) noexcept { owner = &txOwner; }
 
-    ~TxJob()
-    {
-        if (status() == Status::Active) {
-            ++txLifetimeFaults();
-        }
-    }
+    /**
+     * Active-задача ещё может лежать в TxSlot.
+     * assert есть только без NDEBUG. В Release уничтожение Active — неопределённое
+     * поведение: транспорт висячий указатель не чинит.
+     */
+    ~TxJob() { assert(status() != Status::Active); }
 
 private:
     template <typename>

@@ -32,7 +32,7 @@ public:
     static constexpr uint8_t kRxPerTick = 2;
 
     MockTransport() = default;
-    ~MockTransport() { this->close(); }
+    ~MockTransport() { (void)this->close(); }
 
     void setTimeout(MISC::time_t ms) noexcept { _timeoutMs = ms; }
     void refuseNext() noexcept { _refuse = true; }
@@ -43,7 +43,7 @@ public:
             return false;
         }
         Slot& s = _slots[slot];
-        if (!s.used || s.pending) {
+        if (!s.isBusy() || s.pending) {
             return false;
         }
         s.pending = true;
@@ -67,9 +67,9 @@ public:
     }
 
     [[nodiscard]] uint8_t rxPending() const noexcept { return _rxCount; }
-    [[nodiscard]] size_t size(uint8_t slot) const noexcept { return _slots[slot].len; }
-    [[nodiscard]] size_t bits(uint8_t slot) const noexcept { return _slots[slot].bits; }
-    [[nodiscard]] const uint8_t* data(uint8_t slot) const noexcept { return _slots[slot].buf; }
+    [[nodiscard]] size_t size(uint8_t slot) const noexcept { return _slots[slot].buffer.len; }
+    [[nodiscard]] size_t bits(uint8_t slot) const noexcept { return _slots[slot].buffer.bits; }
+    [[nodiscard]] const uint8_t* data(uint8_t slot) const noexcept { return _slots[slot].buffer.data; }
     [[nodiscard]] TxJob* slotJob(uint8_t slot) const noexcept { return _slots[slot].job; }
 
     [[nodiscard]] bool holds(const TxJob& job) const noexcept
@@ -83,13 +83,15 @@ public:
     }
 
 private:
-    struct Slot : TxSlot {
-        bool used = false;
-        bool pending = false;
-        bool ok = false;
-        uint8_t buf[kCap]{};
+    struct Buffer {
+        uint8_t data[kCap]{};
         size_t len = 0;
         size_t bits = 0;
+    };
+
+    struct Slot : TxSlot<Buffer> {
+        bool pending = false;
+        bool ok = false;
         MISC::MsTimer timer{};
     };
 
@@ -104,7 +106,7 @@ private:
     {
         size_t free = 0;
         for (uint8_t i = 0; i < Slots; ++i) {
-            if (!_slots[i].used) {
+            if (!_slots[i].isBusy()) {
                 ++free;
             }
         }
@@ -116,7 +118,7 @@ private:
     {
         uint8_t slot = Slots;
         for (uint8_t i = 0; i < Slots; ++i) {
-            if (!_slots[i].used) {
+            if (!_slots[i].isBusy()) {
                 slot = i;
                 break;
             }
@@ -124,31 +126,25 @@ private:
         if (slot == Slots) {
             return false;
         }
-        bitsery::custom::Measure measured{bitsery::custom::msb::MeasureAdapter<>{}};
-        measured.object(frame);
-        const auto& measure = measured.adapter();
-        if (measure.error() != bitsery::custom::msb::WriteError::NoError
-            || measure.writtenBytesCount() > kCap) {
-            return false;
-        }
         if (_refuse) {
             _refuse = false;
             return false;
         }
-        uint8_t raw[kCap]{};
-        bitsery::custom::Writer writer{bitsery::custom::msb::OutputAdapter<>{raw, kCap}};
+        Slot& dst = _slots[slot];
+        dst.pending = false;
+        dst.ok = false;
+        dst.timer.stop();
+        dst.buffer.len = 0;
+        dst.buffer.bits = 0;
+        bitsery::custom::Writer writer{bitsery::custom::msb::OutputAdapter<>{dst.buffer.data, kCap}};
         writer.object(frame);
         const auto& out = writer.adapter();
         if (out.error() != bitsery::custom::msb::WriteError::NoError) {
             return false;
         }
-        Slot& dst = _slots[slot];
-        dst = Slot{};
-        std::memcpy(dst.buf, raw, out.writtenBytesCount());
-        dst.len = out.writtenBytesCount();
-        dst.bits = out.bitPos();
+        dst.buffer.len = out.writtenBytesCount();
+        dst.buffer.bits = out.bitPos();
         dst.job = &job;
-        dst.used = true;
         if (_timeoutMs != 0u) {
             dst.timer.start(_now, _timeoutMs);
         }
@@ -159,16 +155,18 @@ private:
     {
         for (uint8_t i = 0; i < Slots; ++i) {
             Slot& s = _slots[i];
-            if (!s.used) {
+            if (!s.isBusy()) {
                 continue;
             }
             const bool timed = s.timer.timedOut(_now);
             if (!s.pending && !timed) {
                 continue;
             }
-            job = s.job;
             result = s.pending ? (s.ok ? TxResult::Ok : TxResult::Failed) : TxResult::Timeout;
-            s = Slot{};
+            s.pending = false;
+            s.ok = false;
+            s.timer.stop();
+            job = s.release();
             return true;
         }
         return false;
@@ -193,7 +191,7 @@ private:
     {
         for (uint8_t i = 0; i < Slots; ++i) {
             Slot& s = _slots[i];
-            if (s.used && !s.pending) {
+            if (s.isBusy() && !s.pending) {
                 s.pending = true;
                 s.ok = false;
             }

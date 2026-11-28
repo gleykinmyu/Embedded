@@ -27,12 +27,13 @@
  *      и уменьшается на каждый onTxReady, даже если send не принял кадр.
  *   5. onTxDone задач, завершённых на этом шаге без передачи.
  * Повторный вход в tick этого экземпляра ничего не делает.
- * close() из callback транспорта — нарушение контракта: он не выполняется,
- * счётчик transportCloseFaults() растёт и в Release.
+ * _inTick означает любое обслуживание транспорта: tick, cancelTx и close,
+ * включая их синхронные callback. Вложенные tick и close в этом окне не выполняются.
+ * close() возвращает false, отдельного счётчика нет.
  *
- * close() снаружи tick просит драйвер отпустить TxSlot::job принятых кадров.
+ * close() снаружи обслуживания просит драйвер отпустить TxSlot::job принятых кадров.
  * pollTx приносит их собственный TxResult, он не подменяется на Aborted.
- * Оставшиеся Queued снимает abortAll как Aborted.
+ * Связи слотов снимаются до abortAll. Оставшиеся Queued получают Aborted.
  */
 
 #pragma once
@@ -46,13 +47,6 @@
 namespace comm {
 
 enum class TxResult : uint8_t { Ok, Failed, Timeout };
-
-/** Сколько раз close() вызвали из callback этого транспорта. */
-inline uint32_t& transportCloseFaults() noexcept
-{
-    static uint32_t faults = 0;
-    return faults;
-}
 
 template <typename Derived>
 class Transport {
@@ -74,7 +68,13 @@ public:
         if (job.status() != Job::Status::Queued) {
             return false;
         }
-        return _jobs.cancel(job);
+        const bool outer = !_inTick;
+        _inTick = true;
+        const bool ok = _jobs.cancel(job);
+        if (outer) {
+            _inTick = false;
+        }
+        return ok;
     }
 
     /**
@@ -111,19 +111,22 @@ public:
         _inTick = false;
     }
 
-    void close() noexcept
+    /** false — вызов из callback обслуживания. true — закрыт сейчас или был закрыт. */
+    [[nodiscard]] bool close() noexcept
     {
         if (_inTick) {
-            ++transportCloseFaults();
-            return;
+            return false;
         }
         if (_closed) {
-            return;
+            return true;
         }
+        _inTick = true;
         _closed = true;
         self().shutdown();
         serviceCompleted();
         _jobs.abortAll();
+        _inTick = false;
+        return true;
     }
 
     [[nodiscard]] bool isOpen() const noexcept { return !_closed; }
@@ -172,7 +175,8 @@ private:
             job->txOwner().onTxReady(*job);
             _current = nullptr;
             --budget;
-            if (job->status() == Job::Status::Active && !_sent) {
+            assert(job->status() == Job::Status::Active);
+            if (!_sent) {
                 (void)_jobs.finish(*job, Job::Status::Failed);
             }
         }
