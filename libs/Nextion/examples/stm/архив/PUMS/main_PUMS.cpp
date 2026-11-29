@@ -1,3 +1,5 @@
+#include <cstdio>
+
 #include <stm32f4xx_hal.h>
 
 extern "C" {
@@ -5,7 +7,6 @@ extern "C" {
     }
 
 #include "server.h"
-#include "Debug.h"
 
 #include "PUMS/Console.hpp"
 #include "PUMS/SDCard.hpp"

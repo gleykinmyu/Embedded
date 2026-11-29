@@ -1,5 +1,6 @@
 #include "STMboard.h"
-#include "Debug.h"
+
+#include <cstdio>
 
   void CHW_Core::SystemClock_Config()
   {
@@ -22,7 +23,7 @@
     RCC_OscInitStruct.PLL.PLLQ = 7;
     if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
     {
-      errorMSG("OSC Config error");
+      std::printf("File: %s Line: %u\nOSC Config error\n", __FILE__, static_cast<unsigned>(__LINE__));
     }
     /** Initializes the CPU, AHB and APB busses clocks
      */
@@ -34,7 +35,7 @@
 
     if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_5) != HAL_OK)
     {
-      errorMSG("RCC Config error");
+      std::printf("File: %s Line: %u\nRCC Config error\n", __FILE__, static_cast<unsigned>(__LINE__));
     }
     /**
      * HAL_RCC_ClockConfig уже вызвал HAL_InitTick (1 ms, источник HCLK).

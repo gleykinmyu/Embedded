@@ -1,12 +1,14 @@
 #include "../idisk.hpp"
-#include "Debug.h"
+
+#include <cstdio>
 
 namespace BIF {
 
 IDisk::IDisk(BYTE lun) : _lun(static_cast<uint8_t>(lun))
 {
     if (!fatfs_disk_volumes.link(this))
-        errorMSG("FATFS cannot link disk volume.");
+        std::printf("File: %s Line: %u\nFATFS cannot link disk volume.\n",
+                    __FILE__, static_cast<unsigned>(__LINE__));
 }
 
 IDisk* FatFsDiskVolumes::Driver(BYTE pdrv) const noexcept

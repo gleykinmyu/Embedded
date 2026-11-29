@@ -5,7 +5,6 @@
 
 #include <cstdio>
 
-#include "Debug.h"
 #include "board.hpp"
 #include "nex.hpp"
 #include "phl/watchdog.hpp"

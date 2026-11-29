@@ -1,5 +1,4 @@
 #include "ComponentClasses.hpp"
-#include "../../../../debug/Debug.h"
 #include <cstdio>
 
 static void appendObjBase(char* buf, size_t cap, const char* name, int nameId)
@@ -78,9 +77,13 @@ void CBaseButton::Refresh(const CBtnColor& Color, uint8_t Mask)
 
 void CTextSelect::SetPath(const char* Path)
 {
-    checkPTR(Path);
+    if (Path == nullptr) {
+        std::printf("File: %s Line: %u\nNullPtr in var: Path\n", __FILE__,
+                    static_cast<unsigned>(__LINE__));
+    }
     if (strlen(Path) > _PathLen) {
-        debugMSG("Length of file name list more than need");
+        std::printf("File: %s Line: %u\nLength of file name list more than need\n",
+                    __FILE__, static_cast<unsigned>(__LINE__));
         return;
     }
 
@@ -131,7 +134,10 @@ const NexPos CMsgBox::_BtnPositions[4] = {
 
 void CMsgBox::Show(EMsgBtnCfg Buttons, const char* Msg, uint8_t RtnCode)
 {
-    checkPTR(Msg);
+    if (Msg == nullptr) {
+        std::printf("File: %s Line: %u\nNullPtr in var: Msg\n", __FILE__,
+                    static_cast<unsigned>(__LINE__));
+    }
     _RtnCode = RtnCode;
     _PrepareButtons(Buttons);
     _Console->SetState(BaseConsole::CS_MSGBOX);
