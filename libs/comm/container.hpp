@@ -61,11 +61,13 @@ public:
         for (Proto* p = start;;) {
             Proto* got = nullptr;
             if (p->peekTx(got, out, now) && got != nullptr) {
-                _cursor = _list.next(*p);
+                mem::ListNode* const after = static_cast<mem::ListNode&>(*p).next();
+                _cursor = (after == _list.mainNode()) ? nullptr : static_cast<Proto*>(after);
                 owner = got;
                 return true;
             }
-            Proto* const nxt = _list.next(*p);
+            mem::ListNode* const after = static_cast<mem::ListNode&>(*p).next();
+            Proto* const nxt = (after == _list.mainNode()) ? nullptr : static_cast<Proto*>(after);
             p = (nxt != nullptr) ? nxt : _list.front();
             if (p == start) {
                 return false;

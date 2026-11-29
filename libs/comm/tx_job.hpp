@@ -5,13 +5,14 @@
  * Job — закрытая деталь. Снаружи видны статус и isBusy.
  * Владелец задаётся конструктором и хранится в Job::owner.
  * onDone(Job&) адаптируется в onTxDone(TxJob&) внутри ITxJobOwner.
- * TxJob не знает протокол, PDU и транспорт и не хранит служебных флагов.
+ * TxJob не знает протокол, PDU и транспорт, не хранит таймер и служебных флагов.
  * Отменить можно только задачу в Queued. После Active отмена невозможна.
  */
 
 #pragma once
 
 #include <cassert>
+#include <type_traits>
 
 #include "comm/job.hpp"
 
@@ -66,6 +67,9 @@ private:
         return static_cast<ITxJobOwner&>(*owner);
     }
 };
+
+static_assert(!std::is_polymorphic<TxJob>::value, "TxJob");
+static_assert(sizeof(TxJob) == sizeof(Job), "TxJob has no extra fields");
 
 inline void ITxJobOwner::onDone(Job& job) noexcept
 {

@@ -247,11 +247,7 @@ private:
 inline void EvMsTimer::start(time_t now_ms, time_t duration_ms) noexcept
 {
     if (linked()) {
-        if (MsTimer::isRunning()) {
-            _service._waiting.remove(*this);
-        } else {
-            _service._due.remove(*this);
-        }
+        unlink();
     }
     MsTimer::start(now_ms, duration_ms);
     if (!_service.enlist(*this)) {
@@ -264,11 +260,7 @@ inline void EvMsTimer::start(time_t now_ms, time_t duration_ms) noexcept
 inline void EvMsTimer::stop() noexcept
 {
     if (linked()) {
-        if (MsTimer::isRunning()) {
-            _service._waiting.remove(*this);
-        } else {
-            _service._due.remove(*this);
-        }
+        unlink();
     }
     stopTimer();
 }
@@ -329,7 +321,8 @@ inline bool TimerService::enlist(EvMsTimer& timer) noexcept
     if (tail != head && !timer.expiresBefore(*tail)) {
         return _waiting.pushBack(timer);
     }
-    for (EvMsTimer* p = _waiting.next(*head); p != nullptr; p = _waiting.next(*p)) {
+    for (mem::ListNode* n = head->next(); n != _waiting.mainNode(); n = n->next()) {
+        EvMsTimer* const p = static_cast<EvMsTimer*>(n);
         if (timer.expiresBefore(*p)) {
             return _waiting.insertBefore(*p, timer);
         }

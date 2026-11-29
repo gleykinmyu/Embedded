@@ -71,7 +71,8 @@ void test_list_fifo()
     CHECK(q.back() == nullptr);
 }
 
-static_assert(sizeof(mem::ListNode) == 2u * sizeof(void*), "ListNode: next + prev");
+static_assert(!std::is_polymorphic<mem::ListNode>::value, "ListNode");
+static_assert(!std::is_polymorphic<List>::value, "List");
 
 void test_list_single()
 {
@@ -89,7 +90,8 @@ void test_list_single()
     q.forEach([&](Item&) { ++visited; });
     CHECK(visited == 1);
 
-    CHECK(q.remove(a));
+    CHECK(q.contains(a));
+    a.unlink();
     CHECK(!a.linked());
     CHECK(q.empty() && q.front() == nullptr && q.back() == nullptr);
 }
@@ -106,41 +108,134 @@ void test_list_double_push()
     CHECK(countOf(q1) == 1);
     CHECK(q2.empty());
 
-    CHECK(q1.remove(a));
+    a.unlink();
     CHECK(q2.pushBack(a));    // после снятия — можно
     CHECK(q2.contains(a));
     CHECK(!q1.contains(a));
 }
 
-void test_list_remove()
+void test_list_unlink()
 {
     List q;
     Item a{1}, b{2}, c{3}, d{4};
+    Item alone{5};
     CHECK(q.pushBack(a));
     CHECK(q.pushBack(b));
     CHECK(q.pushBack(c));
 
-    CHECK(!q.remove(d));      // не в списке
+    CHECK(!q.contains(d));
+    d.unlink();
+    CHECK(!d.linked());
 
-    CHECK(q.remove(b));       // середина
+    CHECK(q.contains(b));
+    b.unlink();
+    CHECK(!q.contains(b) && !b.linked());
     CHECK(countOf(q) == 2);
     CHECK(q.front() == &a);
     CHECK(q.back() == &c);
+    b.unlink();
 
-    CHECK(q.remove(c));       // хвост
+    CHECK(q.contains(c));
+    c.unlink();
     CHECK(!c.linked());
     CHECK(q.back() == &a);
-    CHECK(a.linked());        // новый хвост остался в списке
+    CHECK(a.linked());
     CHECK(countOf(q) == 1);
-    CHECK(q.pushBack(d));     // хвост обновился корректно
+    CHECK(q.pushBack(d));
     CHECK(q.back() == &d);
     CHECK(countOf(q) == 2);
 
-    CHECK(q.remove(a));       // голова
+    CHECK(q.contains(a));
+    a.unlink();
     CHECK(q.front() == &d);
-    CHECK(q.remove(d));
+    d.unlink();
     CHECK(q.empty());
     CHECK(q.back() == nullptr);
+
+    CHECK(q.pushBack(alone));
+    alone.unlink();
+    CHECK(q.empty() && !alone.linked());
+    alone.unlink();
+}
+
+void test_list_lifetime()
+{
+    Item a{1}, b{2};
+    {
+        List q;
+        CHECK(q.pushBack(a));
+        CHECK(q.pushBack(b));
+    }
+    CHECK(!a.linked() && !b.linked());
+
+    List q;
+    {
+        Item c{3}, d{4};
+        CHECK(q.pushBack(c));
+        CHECK(q.pushBack(d));
+        CHECK(q.contains(c) && q.contains(d));
+    }
+    CHECK(q.empty() && q.front() == nullptr);
+    Item e{5};
+    CHECK(q.pushBack(e));
+    CHECK(q.front() == &e);
+    e.unlink();
+}
+
+void test_list_take_all()
+{
+    List src;
+    List dst;
+    CHECK(dst.takeAll(src));
+    CHECK(src.empty() && dst.empty());
+    CHECK(!dst.takeAll(dst));
+    CHECK(dst.empty());
+
+    Item a{1};
+    CHECK(src.pushBack(a));
+    CHECK(dst.takeAll(src));
+    CHECK(src.empty() && dst.contains(a) && a.linked());
+    CHECK(dst.front() == &a && dst.back() == &a);
+    a.unlink();
+    CHECK(dst.empty() && !a.linked());
+    CHECK(src.pushBack(a));
+
+    Item b{2}, c{3};
+    CHECK(src.pushBack(b));
+    CHECK(src.pushBack(c));
+    List again;
+    CHECK(again.takeAll(src));
+    CHECK(src.empty());
+    CHECK(again.front() == &a && again.back() == &c);
+    CHECK(a.next() == &b && b.next() == &c && c.next() == again.mainNode());
+    CHECK(src.pushBack(a) == false);
+    a.unlink();
+    CHECK(again.contains(b) && again.contains(c) && !again.contains(a));
+    CHECK(src.pushBack(a));
+    CHECK(src.front() == &a);
+
+    Item keep{7};
+    CHECK(dst.pushBack(keep));
+    CHECK(!dst.takeAll(src));
+    CHECK(dst.front() == &keep && dst.contains(keep));
+    CHECK(src.front() == &a && src.contains(a));
+    CHECK(!src.takeAll(src));
+    CHECK(src.front() == &a && src.back() == &a && a.linked());
+
+    List moved;
+    CHECK(moved.takeAll(src));
+    CHECK(moved.front() == &a && src.empty());
+    {
+        Item gone{8};
+        List fresh;
+        CHECK(fresh.pushBack(gone));
+        CHECK(!moved.takeAll(fresh));
+        CHECK(fresh.contains(gone) && moved.contains(a));
+        List sink;
+        CHECK(sink.takeAll(fresh));
+        CHECK(sink.contains(gone) && fresh.empty());
+    }
+    CHECK(moved.contains(a) && moved.front() == &a && moved.back() == &a);
 }
 
 void test_list_push_front()
@@ -178,7 +273,7 @@ void test_list_foreach()
     /* снятие текущего внутри обхода */
     q.forEach([&](Item& it) {
         if (it.value == 2) {
-            (void)q.remove(it);
+            it.unlink();
         }
     });
     CHECK(countOf(q) == 2);
@@ -443,7 +538,9 @@ int main()
     test_list_fifo();
     test_list_double_push();
     test_list_single();
-    test_list_remove();
+    test_list_unlink();
+    test_list_lifetime();
+    test_list_take_all();
     test_list_push_front();
     test_list_foreach();
     test_list_clear();

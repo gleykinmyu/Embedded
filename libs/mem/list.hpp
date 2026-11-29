@@ -10,7 +10,7 @@
  *   struct Job : mem::ListNode { ... };
  *   mem::List<Job> jobs;
  *   jobs.pushBack(job);
- *   jobs.remove(job);                 // отмена из середины
+ *   job.unlink();                     // снять элемент, O(1)
  */
 
 #pragma once
@@ -37,10 +37,7 @@ public:
     /** Элемент сейчас в каком-то списке. */
     [[nodiscard]] bool linked() const noexcept { return _next != nullptr; }
 
-private:
-    template <typename T>
-    friend class List;
-
+    /** O(1). Повторный вызов для уже снятого узла ничего не делает. */
     void unlink() noexcept
     {
         if (_next == nullptr) {
@@ -51,6 +48,17 @@ private:
         _next = nullptr;
         _prev = nullptr;
     }
+
+    /**
+     * Следующий узел. nullptr — элемент не в списке.
+     * У последнего элемента это mainNode списка, не nullptr.
+     */
+    [[nodiscard]] ListNode* next() noexcept { return _next; }
+    [[nodiscard]] const ListNode* next() const noexcept { return _next; }
+
+private:
+    template <typename T>
+    friend class List;
 
     ListNode* _next = nullptr;
     ListNode* _prev = nullptr;
@@ -88,15 +96,9 @@ public:
         return empty() ? nullptr : cast(_sen._prev);
     }
 
-    /** Следующий за @a item. nullptr — @a item последний. @a item из этого списка. */
-    [[nodiscard]] T* next(T& item) noexcept
-    {
-        ListNode* const n = static_cast<ListNode&>(item)._next;
-        if (n == nullptr || n == &_sen) {
-            return nullptr;
-        }
-        return cast(n);
-    }
+    /** Узел-страж: следующий за последним элементом. Сам элементом не является. */
+    [[nodiscard]] ListNode* mainNode() noexcept { return &_sen; }
+    [[nodiscard]] const ListNode* mainNode() const noexcept { return &_sen; }
 
     /** O(1). @return false — элемент уже в каком-то списке. */
     [[nodiscard]] bool pushBack(T& item) noexcept
@@ -128,14 +130,23 @@ public:
         return cast(n);
     }
 
-    /** O(n). @return false — элемента нет в этом списке. */
-    bool remove(T& item) noexcept
+    /**
+     * O(1). Перенести всю цепочку из @a source в этот пустой список.
+     * false — это тот же список или этот список уже не пуст; оба остаются как были.
+     */
+    bool takeAll(List& source) noexcept
     {
-        ListNode& n = item;
-        if (!n.linked() || !containsNode(n)) {
+        if (this == &source || !empty()) {
             return false;
         }
-        n.unlink();
+        if (source.empty()) {
+            return true;
+        }
+        _sen._next = source._sen._next;
+        _sen._prev = source._sen._prev;
+        _sen._next->_prev = &_sen;
+        _sen._prev->_next = &_sen;
+        source.resetSentinel();
         return true;
     }
 
@@ -154,7 +165,7 @@ public:
 
     /**
      * Обход: fn(T&). Если fn → bool, true — остановить.
-     * Текущий элемент можно снять (remove / popFront) внутри fn.
+     * Текущий элемент можно снять (unlink / popFront) внутри fn.
      * Снимать / перекладывать другие элементы нельзя: обход оборвётся или уйдёт в чужой список.
      */
     template <typename Fn>
@@ -225,5 +236,13 @@ private:
 
     ListNode _sen;
 };
+
+namespace detail {
+struct ListSizeProbe : ListNode {};
+}
+
+static_assert(!std::is_polymorphic<ListNode>::value, "ListNode");
+static_assert(sizeof(ListNode) == 2u * sizeof(void*), "ListNode: next + prev");
+static_assert(sizeof(List<detail::ListSizeProbe>) == sizeof(ListNode), "List is a sentinel");
 
 } // namespace mem

@@ -8,6 +8,7 @@
 #include "comm/ilink.hpp"
 #include "comm/iproto.hpp"
 #include "comm/job.hpp"
+#include "comm/timed_job.hpp"
 #include "comm/job_net.hpp"
 #include "comm/node.hpp"
 #include "comm/payload.hpp"

@@ -12,7 +12,7 @@
  * После принятия повторный send возвращает false и принятую передачу не трогает.
  * send чужой задачи и send вне onTxReady — false.
  *
- * JobList создан с таймаутом 0. Срок физической передачи снимает задачу
+ * JobList без таймера. Срок физической передачи снимает задачу
  * только конкретный транспорт, вместе с обнулением TxSlot::job.
  *
  * cancelTx снимает только Queued: сразу Aborted и onTxDone.
@@ -43,6 +43,7 @@
 #include <cstdint>
 
 #include "comm/tx_job.hpp"
+#include "ms_timer.hpp"
 
 namespace comm {
 
@@ -104,10 +105,10 @@ public:
         _inTick = true;
         self().onTick(now);
         serviceCompleted();
-        _jobs.tick(now);
+        _jobs.tick();
         self().receive([&](auto& reader) { upper.onReceive(reader); });
-        serviceTx(now);
-        _jobs.tick(now);
+        serviceTx();
+        _jobs.tick();
         _inTick = false;
     }
 
@@ -162,12 +163,12 @@ private:
         }
     }
 
-    void serviceTx(MISC::time_t now)
+    void serviceTx()
     {
         auto budget = self().txSpace();
         while (budget != 0u) {
             TxJob* job = _jobs.nextQueued();
-            if (job == nullptr || !_jobs.start(*job, now)) {
+            if (job == nullptr || !_jobs.start(*job)) {
                 break;
             }
             _current = job;
@@ -182,7 +183,7 @@ private:
         }
     }
 
-    JobList<TxJob> _jobs{0};
+    JobList<TxJob> _jobs;
     TxJob* _current = nullptr;
     bool _sent = false;
     bool _closed = false;
