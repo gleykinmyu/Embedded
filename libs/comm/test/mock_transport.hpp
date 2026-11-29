@@ -3,12 +3,20 @@
  * @brief Тестовый транспорт: внутренние слоты, буфер кадра и ручное завершение TX.
  *
  * Слоты — деталь мока. Общий Transport видит только txSpace, transmit, pollTx и receive.
- * transmit не завершает передачу. Итог задаёт complete() или таймаут слота.
+ * transmit не завершает передачу. Итог задаёт complete(), таймаут слота или close.
  * Успешный transmit пишет TxJob* в TxSlot. pollTx обнуляет его до onTxDone.
+ * txSpace — число свободных слотов, пока порт открыт, иначе 0.
+ * receive на закрытом порту не читает очередь и не вызывает callback.
+ * После создания транспорт открыт. close — метод этого мока, не общего Transport.
+ * Пока идёт обслуживание, закрытие отказывается и порт остаётся открытым.
+ * Иначе приём прекращается, записанный итог сохраняется, кадру без итога
+ * ставится Aborted (уже истёкший срок — Timeout), затем Transport::abort.
+ * abort доставляет onTxDone. Деструктор закрывает порт, если он ещё открыт.
  */
 
 #pragma once
 
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -32,7 +40,61 @@ public:
     static constexpr uint8_t kRxPerTick = 2;
 
     MockTransport() = default;
-    ~MockTransport() { (void)this->close(); }
+
+    /**
+     * Закрыть порт и доставить итоги, пока владельцы ещё живы.
+     * Уничтожение во время обслуживания запрещено.
+     */
+    ~MockTransport()
+    {
+        assert(!isServicing());
+        (void)close();
+    }
+
+    [[nodiscard]] bool isOpen() const noexcept { return _open; }
+
+    /** Свободные слоты открытого порта. Закрытый порт не принимает передачи. */
+    [[nodiscard]] size_t txSpace() const noexcept
+    {
+        if (!_open) {
+            return 0;
+        }
+        size_t free = 0;
+        for (uint8_t i = 0; i < Slots; ++i) {
+            if (!_slots[i].isBusy()) {
+                ++free;
+            }
+        }
+        return free;
+    }
+
+    using Transport<MockTransport<Slots>>::isServicing;
+
+    /**
+     * false — вызов из обслуживания, порт не меняется.
+     * true — приём прекращён, abort уже доставил итоги.
+     * Повторный close снаружи обслуживания безопасен.
+     */
+    [[nodiscard]] bool close() noexcept
+    {
+        if (this->isServicing()) {
+            return false;
+        }
+        if (!_open) {
+            return true;
+        }
+        _open = false;
+        for (uint8_t i = 0; i < Slots; ++i) {
+            Slot& s = _slots[i];
+            if (!s.isBusy() || s.pending) {
+                continue;
+            }
+            s.pending = true;
+            s.result = s.timer.timedOut(_now) ? Job::Status::Timeout : Job::Status::Aborted;
+        }
+        this->abort();
+        return true;
+    }
 
     void setTimeout(MISC::time_t ms) noexcept { _timeoutMs = ms; }
     void refuseNext() noexcept { _refuse = true; }
@@ -47,7 +109,7 @@ public:
             return false;
         }
         s.pending = true;
-        s.ok = ok;
+        s.result = ok ? Job::Status::Ok : Job::Status::Failed;
         return true;
     }
 
@@ -91,7 +153,7 @@ private:
 
     struct Slot : TxSlot<Buffer> {
         bool pending = false;
-        bool ok = false;
+        Job::Status result = Job::Status::Failed;
         MISC::MsTimer timer{};
     };
 
@@ -102,20 +164,12 @@ private:
 
     void onTick(MISC::time_t now) noexcept { _now = now; }
 
-    [[nodiscard]] size_t txSpace() const noexcept
-    {
-        size_t free = 0;
-        for (uint8_t i = 0; i < Slots; ++i) {
-            if (!_slots[i].isBusy()) {
-                ++free;
-            }
-        }
-        return free;
-    }
-
     template <typename Frame>
     bool transmit(TxJob& job, const Frame& frame) noexcept
     {
+        if (!_open) {
+            return false;
+        }
         uint8_t slot = Slots;
         for (uint8_t i = 0; i < Slots; ++i) {
             if (!_slots[i].isBusy()) {
@@ -132,7 +186,7 @@ private:
         }
         Slot& dst = _slots[slot];
         dst.pending = false;
-        dst.ok = false;
+        dst.result = Job::Status::Failed;
         dst.timer.stop();
         dst.buffer.len = 0;
         dst.buffer.bits = 0;
@@ -151,7 +205,7 @@ private:
         return true;
     }
 
-    bool pollTx(TxJob*& job, TxResult& result) noexcept
+    bool pollTx(TxJob*& job, Job::Status& result) noexcept
     {
         for (uint8_t i = 0; i < Slots; ++i) {
             Slot& s = _slots[i];
@@ -162,9 +216,9 @@ private:
             if (!s.pending && !timed) {
                 continue;
             }
-            result = s.pending ? (s.ok ? TxResult::Ok : TxResult::Failed) : TxResult::Timeout;
+            result = s.pending ? s.result : Job::Status::Timeout;
             s.pending = false;
-            s.ok = false;
+            s.result = Job::Status::Failed;
             s.timer.stop();
             job = s.release();
             return true;
@@ -175,6 +229,9 @@ private:
     template <typename Fn>
     void receive(Fn&& fn)
     {
+        if (!_open) {
+            return;
+        }
         uint8_t budget = kRxPerTick;
         while (budget != 0u && _rxCount != 0u) {
             Rx& rx = _rx[_rxHead];
@@ -186,18 +243,6 @@ private:
         }
     }
 
-    /** Кадр без готового итога завершается как Failed. Уже записанный итог не меняется. */
-    void shutdown() noexcept
-    {
-        for (uint8_t i = 0; i < Slots; ++i) {
-            Slot& s = _slots[i];
-            if (s.isBusy() && !s.pending) {
-                s.pending = true;
-                s.ok = false;
-            }
-        }
-    }
-
     Slot _slots[Slots]{};
     Rx _rx[kRxDepth]{};
     uint8_t _rxHead = 0;
@@ -205,6 +250,7 @@ private:
     uint8_t _rxCount = 0;
     MISC::time_t _now = 0;
     MISC::time_t _timeoutMs = 0;
+    bool _open = true;
     bool _refuse = false;
 };
 

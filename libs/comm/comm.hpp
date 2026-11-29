@@ -1,15 +1,19 @@
 /**
  * @file comm/comm.hpp
- * @brief Общий вход: Job / Proto / ILink / Node / Session.
+ * @brief Общий вход стека comm: задачи, кадр, протокол и транспорт.
+ *
+ * Отдельные заголовки подключаются и сами по себе.
  */
 #pragma once
 
-#include "comm/container.hpp"
-#include "comm/ilink.hpp"
-#include "comm/iproto.hpp"
 #include "comm/job.hpp"
 #include "comm/timed_job.hpp"
 #include "comm/job_net.hpp"
-#include "comm/node.hpp"
-#include "comm/payload.hpp"
-#include "comm/session.hpp"
+
+#include "comm/frame.hpp"
+#include "comm/protocol.hpp"
+
+#include "comm/flag_guard.hpp"
+#include "comm/tx_job.hpp"
+#include "comm/tx_slot.hpp"
+#include "comm/transport.hpp"

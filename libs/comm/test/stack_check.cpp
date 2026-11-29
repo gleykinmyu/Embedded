@@ -5,12 +5,12 @@
 #include <cstdint>
 #include <cstring>
 #include <iostream>
+#include <mutex>
 #include <type_traits>
+#include <utility>
 
 #include "bitsery/custom/extensions.hpp"
-#include "comm/job_net.hpp"
-#include "comm/protocol.hpp"
-#include "comm/stack.hpp"
+#include "comm/comm.hpp"
 #include "mock_transport.hpp"
 
 namespace {
@@ -318,7 +318,16 @@ void testRequest()
     check(!stack.upper.requestTx(job), "busy");
     check(job.status() == comm::Job::Status::Queued && job.tag == 7, "busy unchanged");
     check(AppJob::alive == alive, "one job");
+    check(!stack.port.isServicing(), "idle before close");
     check(stack.port.close(), "close");
+    check(node.done == 1 && !job.isBusy() && job.status() == comm::Job::Status::Aborted, "abort delivers");
+    check(!stack.port.isServicing() && !stack.port.holds(job) && !stack.port.isOpen(), "closed");
+    check(!stack.upper.requestTx(job), "closed rejects");
+    stack.port.tick(stack.base, 0);
+    check(node.done == 1 && node.ready == 0, "closed tick idle");
+    check(stack.port.close(), "close again");
+    stack.port.tick(stack.base, 1);
+    check(node.done == 1 && node.ready == 0, "repeat close idle");
 }
 
 void testSuccessAndFifo()
@@ -440,7 +449,10 @@ void testCancelAndClose()
     arm(node, stack, job);
     (void)stack.upper.requestTx(job);
     check(stack.upper.cancelTx(job), "cancel queued");
-    check(node.done == 1 && job.status() == comm::Job::Status::Aborted && node.ready == 0, "queued abort");
+    check(node.done == 0 && job.status() == comm::Job::Status::Aborted && job.isBusy() && node.ready == 0,
+          "queued abort waits");
+    stack.port.tick(stack.base, 0);
+    check(node.done == 1 && !job.isBusy() && node.ready == 0, "queued abort delivered");
     check(!stack.upper.cancelTx(job), "cancel idle");
 
     node.act = Act::CancelBefore;
@@ -466,9 +478,13 @@ void testCancelAndClose()
     check(!stack.upper.cancelTx(job), "cancel inflight");
     check(job.status() == comm::Job::Status::Active && node.done == 3, "inflight not delivered");
     check(stack.port.close(), "close");
-    check(job.status() == comm::Job::Status::Failed, "close reports driver");
+    check(job.status() == comm::Job::Status::Aborted, "close aborts accepted");
+    check(!stack.port.holds(job) && !stack.port.holds(queued), "slots released");
+    check(!stack.port.isOpen(), "closed");
     check(queued.status() == comm::Job::Status::Aborted, "close queued");
-    check(node.done == 5, "close callbacks");
+    check(node.done == 5 && node.ready == 3, "abort delivers");
+    stack.port.tick(stack.base, 4);
+    check(node.done == 5 && node.ready == 3, "closed tick idle");
 }
 
 void testRepostAndExtra()
@@ -519,16 +535,20 @@ void testTimeoutAndReenter()
     struct ReNode : comm::ITxJobOwner {
         Stack<comm::MockTransport<1>>* stack = nullptr;
         int done = 0;
+        bool readyServicing = false;
         void onTxReady(comm::TxJob& job) noexcept override
         {
+            readyServicing = stack->port.isServicing();
             const UpParams params{};
             const BitPdu pdu{};
             (void)stack->upper.send(job, pdu, params);
         }
         bool closeOk = true;
+        bool doneServicing = false;
         void onTxDone(comm::TxJob&) noexcept override
         {
             ++done;
+            doneServicing = stack->port.isServicing();
             stack->port.tick(stack->base, 0);
             closeOk = stack->port.close();
         }
@@ -541,6 +561,8 @@ void testTimeoutAndReenter()
     again.port.tick(again.base, 0);
     (void)again.port.complete(0, true);
     again.port.tick(again.base, 1);
+    check(re.readyServicing && re.doneServicing, "servicing in callbacks");
+    check(!again.port.isServicing(), "servicing ended");
     check(re.done == 1 && !re.closeOk && again.port.isOpen(), "nested close ignored");
     check(again.port.close(), "close");
 
@@ -561,8 +583,10 @@ void testTimeoutAndReenter()
     cancel.stack = &queued;
     AppJob waiting{cancel};
     check(queued.upper.requestTx(waiting), "queue for nested close");
-    check(queued.upper.cancelTx(waiting), "cancel delivers");
-    check(cancel.done == 1 && !cancel.closeOk && queued.port.isOpen(), "close during cancel");
+    check(queued.upper.cancelTx(waiting), "cancel queued");
+    check(cancel.done == 0 && waiting.isBusy(), "cancel has no callback");
+    queued.port.tick(queued.base, 0);
+    check(cancel.done == 1 && !cancel.closeOk && queued.port.isOpen(), "close during deliver");
     check(waiting.status() == comm::Job::Status::Aborted, "queued aborted");
     check(queued.port.close(), "close");
 }
@@ -697,7 +721,9 @@ void testLogicalList()
     check(logical.submit(item), "logical submit");
     check(stack.upper.requestTx(item.tx), "tx submit");
     check(logical.cancel(item), "cancel logical");
-    check(net.done == 1 && item.tx.status() == comm::Job::Status::Queued, "lists independent");
+    check(net.done == 0 && item.status() == comm::Job::Status::Aborted && item.isBusy(), "cancel waits");
+    logical.tick(0);
+    check(net.done == 1 && !item.isBusy() && item.tx.status() == comm::Job::Status::Queued, "lists independent");
     check(txOwner.ready == 0, "tx not started");
     check(stack.port.close(), "close");
 }
@@ -890,6 +916,18 @@ struct SlotBuf {
     size_t bits = 0;
 };
 
+template <typename T, typename = void>
+struct HasClose : std::false_type {};
+
+template <typename T>
+struct HasClose<T, std::void_t<decltype(std::declval<T&>().close())>> : std::true_type {};
+
+static_assert(!HasClose<comm::Transport<Port1>>::value, "Transport has no close");
+static_assert(HasClose<Port1>::value, "MockTransport closes itself");
+static_assert(sizeof(comm::FlagGuard) == sizeof(bool), "FlagGuard is one flag");
+static_assert(!std::is_polymorphic<comm::FlagGuard>::value, "FlagGuard");
+static_assert(sizeof(comm::Transport<Port1>) == sizeof(comm::JobList<comm::TxJob>) + 2u * sizeof(void*),
+              "Transport has two fields");
 static_assert(sizeof(comm::TxJob) == sizeof(comm::Job), "TxJob has no extra fields");
 static_assert(!std::is_polymorphic<comm::TxSlot<SlotBuf>>::value, "TxSlot");
 static_assert(!std::is_constructible<SampleFrame, BitBaseHdr, BitPdu&&>::value, "temporary payload");
@@ -909,6 +947,400 @@ static_assert(!std::has_virtual_destructor<comm::ITxJobOwner>::value, "owner dto
 static_assert(!std::has_virtual_destructor<comm::IJobOwner>::value, "job owner dtor");
 static_assert(!std::is_base_of<comm::Protocol<Port1>, BitBaseHdr>::value, "header not protocol");
 
+void testCloseKeepsResult()
+{
+    Stack<comm::MockTransport<1>> stack;
+    Node<comm::MockTransport<1>> node;
+    AppJob sent{node};
+    AppJob waiting{node};
+    arm(node, stack, sent);
+    check(stack.upper.requestTx(sent), "accepted");
+    stack.port.tick(stack.base, 0);
+    check(stack.port.complete(0, true), "hw ok");
+    check(stack.upper.requestTx(waiting), "still queued");
+    check(stack.port.close(), "close");
+    check(sent.status() == comm::Job::Status::Ok && waiting.status() == comm::Job::Status::Aborted, "kept ok");
+    check(node.done == 2 && node.ready == 1 && !stack.port.holds(sent) && !stack.port.holds(waiting) &&
+              !stack.port.isOpen() && !stack.port.isServicing(),
+          "abort delivers");
+    check(!stack.upper.requestTx(sent) && !stack.upper.requestTx(waiting), "closed rejects");
+    stack.port.tick(stack.base, 1);
+    check(node.done == 2 && node.ready == 1, "closed tick idle");
+    check(stack.port.close(), "close again");
+    stack.port.tick(stack.base, 2);
+    check(node.ready == 1 && node.done == 2, "repeat close idle");
+}
+
+void testCancelFromDone()
+{
+    struct Owner : comm::ITxJobOwner {
+        Stack<comm::MockTransport<1>>* stack = nullptr;
+        comm::TxJob* other = nullptr;
+        int ready = 0;
+        int done = 0;
+        bool cancelled = false;
+        void onTxReady(comm::TxJob& job) noexcept override
+        {
+            ++ready;
+            const UpParams params{};
+            const BitPdu pdu{};
+            (void)stack->upper.send(job, pdu, params);
+        }
+        void onTxDone(comm::TxJob&) noexcept override
+        {
+            ++done;
+            if (other != nullptr) {
+                cancelled = stack->upper.cancelTx(*other);
+                other = nullptr;
+            }
+        }
+    };
+    Stack<comm::MockTransport<1>> stack;
+    Owner owner;
+    owner.stack = &stack;
+    AppJob a{owner};
+    AppJob b{owner};
+    owner.other = &b;
+    check(stack.upper.requestTx(a) && stack.upper.requestTx(b), "pair");
+    stack.port.tick(stack.base, 0);
+    check(a.status() == comm::Job::Status::Active && b.status() == comm::Job::Status::Queued && owner.ready == 1,
+          "one grant");
+    check(stack.port.complete(0, true), "finish a");
+    stack.port.tick(stack.base, 1);
+    check(owner.cancelled && owner.done == 2 && b.status() == comm::Job::Status::Aborted && owner.ready == 1,
+          "cancel from done");
+    check(stack.port.close(), "close");
+}
+
+struct SilentUpper {
+    void onReceive(bitsery::custom::Reader&) {}
+};
+
+/** Derived без shutdown: общий Transport его не требует. */
+struct NoShutdown : comm::Transport<NoShutdown> {
+    friend class comm::Transport<NoShutdown>;
+
+    [[nodiscard]] bool isOpen() const noexcept { return false; }
+    [[nodiscard]] size_t txSpace() const noexcept { return 0; }
+
+    template <typename Frame>
+    bool transmit(comm::TxJob&, const Frame&) noexcept
+    {
+        return false;
+    }
+
+    bool pollTx(comm::TxJob*&, comm::Job::Status&) noexcept { return false; }
+
+    template <typename Fn>
+    void receive(Fn&&)
+    {}
+
+    void onTick(MISC::time_t) noexcept {}
+};
+
+void testContract()
+{
+    NoShutdown port;
+    SilentUpper upper;
+    port.tick(upper, 0);
+    check(true, "derived without shutdown");
+}
+
+void testDestroyDelivers()
+{
+    struct Direct : comm::ITxJobOwner {
+        comm::MockTransport<1>* port = nullptr;
+        int ready = 0;
+        int done = 0;
+        comm::Job::Status last = comm::Job::Status::Idle;
+
+        void onTxReady(comm::TxJob& job) noexcept override
+        {
+            ++ready;
+            const BitPdu pdu{};
+            (void)port->send(job, pdu);
+        }
+
+        void onTxDone(comm::TxJob& job) noexcept override
+        {
+            ++done;
+            last = job.status();
+        }
+    };
+
+    Direct queuedOwner;
+    AppJob queued{queuedOwner};
+    {
+        comm::MockTransport<1> port;
+        check(port.requestTx(queued), "dtor queue");
+        check(queuedOwner.done == 0, "dtor has not delivered yet");
+    }
+    check(queuedOwner.done == 1 && queued.status() == comm::Job::Status::Aborted && !queued.isBusy(),
+          "dtor delivers queued");
+
+    Direct live;
+    AppJob sent{live};
+    {
+        comm::MockTransport<1> port;
+        live.port = &port;
+        SilentUpper upper;
+        check(port.requestTx(sent), "dtor inflight");
+        port.tick(upper, 0);
+        check(live.ready == 1 && port.complete(0, true), "dtor hw ok");
+        check(live.done == 0 && port.holds(sent), "result waits");
+        check(port.close(), "close before dtor");
+        check(live.done == 1 && live.last == comm::Job::Status::Ok && !sent.isBusy() && !port.holds(sent),
+              "abort delivers ok");
+        check(!port.isServicing() && !port.requestTx(sent), "closed rejects");
+        check(!port.send(sent, BitPdu{}), "closed send has no grant");
+    }
+    check(live.done == 1 && live.last == comm::Job::Status::Ok, "dtor does not deliver twice");
+}
+
+void testFlagGuard()
+{
+    comm::FlagGuard flag;
+    check(!flag.locked(), "unlocked");
+    {
+        std::lock_guard guard(flag);
+        check(flag.locked(), "held by lock_guard");
+    }
+    check(!flag.locked(), "released at scope exit");
+}
+
+struct Probe : comm::Transport<Probe> {
+    friend class comm::Transport<Probe>;
+
+    bool open = true;
+    bool accept = true;
+    bool dropSpace = false;
+    bool feedRx = false;
+    size_t space = 1;
+    comm::TxJob* pending = nullptr;
+    comm::Job::Status pendingResult = comm::Job::Status::Ok;
+    char log[8]{};
+    int nlog = 0;
+
+    [[nodiscard]] bool isOpen() const noexcept { return open; }
+    [[nodiscard]] size_t txSpace() const noexcept { return open ? space : 0u; }
+
+    template <typename Frame>
+    bool transmit(comm::TxJob&, const Frame&) noexcept
+    {
+        if (!open || space == 0u) {
+            return false;
+        }
+        --space;
+        return true;
+    }
+
+    bool pollTx(comm::TxJob*& job, comm::Job::Status& result) noexcept
+    {
+        if (pending == nullptr) {
+            return false;
+        }
+        job = pending;
+        result = pendingResult;
+        pending = nullptr;
+        return true;
+    }
+
+    template <typename Fn>
+    void receive(Fn&& fn)
+    {
+        if (!open || !feedRx) {
+            return;
+        }
+        feedRx = false;
+        const uint8_t byte = 0;
+        bitsery::custom::Reader reader{bitsery::custom::msb::InputAdapter<>{&byte, 1}};
+        fn(reader);
+    }
+
+    void onTick(MISC::time_t) noexcept {}
+
+    void mark(char step) noexcept
+    {
+        if (nlog < 8) {
+            log[nlog++] = step;
+        }
+    }
+
+    void stop() noexcept
+    {
+        open = false;
+        this->abort();
+    }
+};
+
+void testPhysicalReady()
+{
+    struct CountRx {
+        int rx = 0;
+        void onReceive(bitsery::custom::Reader&) { ++rx; }
+    };
+
+    comm::MockTransport<2> closed;
+    check(closed.txSpace() == 2u, "open space");
+    CountRx rx;
+    const uint8_t frame[] = {0x11};
+    check(closed.inject(frame, 1), "queue rx");
+    check(closed.close(), "close free port");
+    check(closed.txSpace() == 0u && closed.slotJob(0) == nullptr && closed.slotJob(1) == nullptr,
+          "closed space is zero");
+    closed.tick(rx, 0);
+    check(rx.rx == 0 && closed.rxPending() == 1u, "closed receive is idle");
+
+    struct SendOwner : comm::ITxJobOwner {
+        comm::MockTransport<2>* port = nullptr;
+        int ready = 0;
+        void onTxReady(comm::TxJob& job) noexcept override
+        {
+            ++ready;
+            (void)port->send(job, BitPdu{});
+        }
+        void onTxDone(comm::TxJob&) noexcept override {}
+    };
+    comm::MockTransport<2> busy;
+    SendOwner sendOwner;
+    sendOwner.port = &busy;
+    AppJob inflight{sendOwner};
+    SilentUpper silent;
+    check(busy.requestTx(inflight), "fill one slot");
+    busy.tick(silent, 0);
+    check(sendOwner.ready == 1 && busy.txSpace() == 1u, "one slot left");
+    check(busy.close(), "close busy port");
+    check(busy.txSpace() == 0u && !busy.holds(inflight), "closed after release");
+
+    struct OrderOwner : comm::ITxJobOwner {
+        Probe* port = nullptr;
+        void onTxReady(comm::TxJob& job) noexcept override
+        {
+            port->mark('S');
+            if (port->dropSpace) {
+                port->space = 0;
+                return;
+            }
+            if (!port->accept) {
+                return;
+            }
+            (void)port->send(job, BitPdu{});
+        }
+        void onTxDone(comm::TxJob&) noexcept override { port->mark('D'); }
+    };
+
+    struct OrderRx {
+        Probe* port = nullptr;
+        int rx = 0;
+        void onReceive(bitsery::custom::Reader&)
+        {
+            ++rx;
+            port->mark('R');
+        }
+    };
+
+    {
+        Probe probe;
+        OrderOwner owner;
+        OrderRx upper;
+        owner.port = &probe;
+        upper.port = &probe;
+        AppJob first{owner};
+        AppJob second{owner};
+        check(probe.requestTx(first), "order submit");
+        probe.tick(upper, 0);
+        check(probe.requestTx(second), "second queued");
+        probe.pending = &first;
+        probe.feedRx = true;
+        probe.space = 1;
+        probe.tick(upper, 1);
+        check(probe.nlog == 4 && probe.log[0] == 'S' && probe.log[1] == 'D' && probe.log[2] == 'R' &&
+                  probe.log[3] == 'S',
+              "done then rx then ready");
+        check(upper.rx == 1 && first.status() == comm::Job::Status::Ok &&
+                  second.status() == comm::Job::Status::Active,
+              "second after rx");
+        probe.stop();
+    }
+
+    {
+        Probe dry;
+        OrderOwner owner;
+        owner.port = &dry;
+        dry.space = 0;
+        AppJob held{owner};
+        check(dry.requestTx(held) && dry.isOpen(), "open without resource");
+        dry.tick(silent, 0);
+        check(dry.nlog == 0 && held.status() == comm::Job::Status::Queued, "no ready without space");
+        dry.space = 1;
+        dry.tick(silent, 1);
+        check(dry.nlog == 1 && dry.log[0] == 'S' && held.status() == comm::Job::Status::Active,
+              "space returns");
+        dry.stop();
+    }
+
+    {
+        Probe shift;
+        OrderOwner owner;
+        owner.port = &shift;
+        shift.space = 2;
+        shift.dropSpace = true;
+        AppJob lead{owner};
+        AppJob trail{owner};
+        check(shift.requestTx(lead) && shift.requestTx(trail), "shift pair");
+        shift.tick(silent, 0);
+        check(shift.nlog == 2 && shift.log[0] == 'S' && shift.log[1] == 'D', "one attempt");
+        check(lead.status() == comm::Job::Status::Failed && trail.status() == comm::Job::Status::Queued,
+              "later job sees new space");
+        shift.stop();
+    }
+
+    {
+        Probe cap;
+        OrderOwner owner;
+        owner.port = &cap;
+        cap.space = 3;
+        cap.accept = false;
+        AppJob q0{owner};
+        AppJob q1{owner};
+        AppJob q2{owner};
+        AppJob q3{owner};
+        AppJob q4{owner};
+        check(cap.requestTx(q0) && cap.requestTx(q1) && cap.requestTx(q2) && cap.requestTx(q3) &&
+                  cap.requestTx(q4),
+              "budget queue");
+        cap.tick(silent, 0);
+        check(cap.nlog == 6 && cap.space == 3u, "budget caps attempts");
+        check(q0.status() == comm::Job::Status::Failed && q2.status() == comm::Job::Status::Failed, "tried");
+        check(q3.status() == comm::Job::Status::Queued && q4.status() == comm::Job::Status::Queued, "left queued");
+        cap.stop();
+    }
+
+    {
+        Probe shut;
+        OrderOwner owner;
+        OrderRx upper;
+        owner.port = &shut;
+        upper.port = &shut;
+        AppJob live{owner};
+        AppJob waiting{owner};
+        check(shut.requestTx(live), "live submit");
+        shut.tick(upper, 0);
+        check(shut.requestTx(waiting), "waiting submit");
+        shut.pending = &live;
+        shut.feedRx = true;
+        shut.space = 1;
+        shut.open = false;
+        shut.tick(upper, 1);
+        check(live.status() == comm::Job::Status::Ok && waiting.status() == comm::Job::Status::Queued,
+              "closed tick delivers");
+        check(upper.rx == 0 && shut.nlog == 2 && shut.log[0] == 'S' && shut.log[1] == 'D', "closed skips rx and ready");
+        check(shut.txSpace() == 0u && !shut.requestTx(waiting), "closed rejects");
+        shut.stop();
+        check(waiting.status() == comm::Job::Status::Aborted && shut.log[2] == 'D', "abort waiting");
+    }
+}
+
 } // namespace
 
 int main()
@@ -916,6 +1348,8 @@ int main()
     std::cout << "sizeof host Job=" << sizeof(comm::Job)
               << " TxJob=" << sizeof(comm::TxJob)
               << " TxSlot=" << sizeof(comm::TxSlot<SlotBuf>)
+              << " FlagGuard=" << sizeof(comm::FlagGuard)
+              << " Transport=" << sizeof(comm::Transport<comm::MockTransport<1>>)
               << " MockTransport=" << sizeof(comm::MockTransport<1>)
               << " Frame=" << sizeof(SampleFrame) << '\n';
     testRequest();
@@ -924,6 +1358,8 @@ int main()
     testSendFaults();
     testCrossContext();
     testCancelAndClose();
+    testCloseKeepsResult();
+    testCancelFromDone();
     testRepostAndExtra();
     testTimeoutAndReenter();
     testRx();
@@ -932,6 +1368,10 @@ int main()
     testWordStack();
     testPartialReuse();
     testLifetime();
+    testContract();
+    testDestroyDelivers();
+    testFlagGuard();
+    testPhysicalReady();
     if (g_fail != 0) {
         std::cerr << g_fail << " failed\n";
         return 1;

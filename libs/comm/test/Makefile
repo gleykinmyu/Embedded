@@ -1,29 +1,25 @@
-# comm unit-тесты (Job, Proto, Node/Session)
+# comm unit-тесты (Job, кадр, транспорт)
 #
 #   make -C libs/comm/test
 #   make -C libs/comm/test job-check
-#   make -C libs/comm/test proto-check
-#   make -C libs/comm/test comm-check
 
 CXX      ?= c++
-CXXFLAGS := -std=c++17 -Wall -Wextra -O0 -g -I../.. -I../../Interfaces
 STRICT   := -std=c++17 -Wall -Wextra -Werror -fno-exceptions -fno-rtti \
 	-I../.. -I../../Interfaces -I../../bitsery/include -I../../../PUMS/Console/src
 
 BUILD := build
 
-.PHONY: all job-check proto-check comm-check wire-check stack-check clean
+.PHONY: all job-check wire-check stack-check clean
 
-all: job-check wire-check stack-check proto-check comm-check
+all: job-check wire-check stack-check
 
-job-check: $(BUILD)/job_check
+job-check: | $(BUILD)
+	$(CXX) $(STRICT) -O0 -g -o $(BUILD)/job_check job_check.cpp
 	$(BUILD)/job_check
-
-proto-check: $(BUILD)/proto_check
-	$(BUILD)/proto_check
-
-comm-check: $(BUILD)/comm_check
-	$(BUILD)/comm_check
+	$(CXX) $(STRICT) -O2 -DNDEBUG -o $(BUILD)/job_check_rel job_check.cpp
+	$(BUILD)/job_check_rel
+	$(CXX) $(STRICT) -O0 -g -fsanitize=address,undefined -fno-omit-frame-pointer -o $(BUILD)/job_check_san job_check.cpp
+	$(BUILD)/job_check_san
 
 wire-check: | $(BUILD)
 	$(CXX) $(STRICT) -O0 -g -o $(BUILD)/frame_check frame_check.cpp
@@ -43,15 +39,6 @@ stack-check: | $(BUILD)
 
 $(BUILD):
 	mkdir -p $(BUILD)
-
-$(BUILD)/job_check: job_check.cpp | $(BUILD)
-	$(CXX) $(CXXFLAGS) -o $@ $<
-
-$(BUILD)/proto_check: proto_check.cpp | $(BUILD)
-	$(CXX) $(CXXFLAGS) -o $@ $<
-
-$(BUILD)/comm_check: comm_check.cpp | $(BUILD)
-	$(CXX) $(CXXFLAGS) -o $@ $<
 
 clean:
 	rm -rf $(BUILD)

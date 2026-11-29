@@ -30,9 +30,35 @@ int g_fail = 0;
         }                                                                      \
     } while (0)
 
+template <typename T = comm::Job>
+struct OpenJobs : comm::JobList<T> {
+    using comm::JobList<T>::nextQueued;
+    using comm::JobList<T>::start;
+    using comm::JobList<T>::finish;
+    using comm::JobList<T>::requeue;
+};
+
+template <typename T = comm::TimedJob>
+struct OpenTimed : comm::TimedJobList<T> {
+    using comm::TimedJobList<T>::TimedJobList;
+    using comm::TimedJobList<T>::start;
+    using comm::JobList<T>::nextQueued;
+    using comm::JobList<T>::finish;
+    using comm::JobList<T>::requeue;
+};
+
+template <typename T = comm::JobNet>
+struct OpenNet : comm::JobListNet<T> {
+    using comm::JobListNet<T>::JobListNet;
+    using comm::JobListNet<T>::start;
+    using comm::JobList<T>::nextQueued;
+    using comm::JobList<T>::finish;
+    using comm::JobList<T>::requeue;
+};
+
 using St = comm::Job::Status;
-using NetList = comm::JobListNet<>;
-using TimedList = comm::TimedJobList<>;
+using NetList = OpenNet<>;
+using TimedList = OpenTimed<>;
 
 constexpr MISC::time_t kTimeout = 100u;
 
@@ -48,14 +74,14 @@ static_assert(!std::is_polymorphic<comm::TimedJob>::value, "TimedJob");
 static_assert(!std::is_polymorphic<comm::JobNet>::value, "JobNet");
 static_assert(!std::is_polymorphic<comm::TxJob>::value, "TxJob");
 static_assert(sizeof(comm::TxJob) == sizeof(comm::Job), "TxJob");
-static_assert(sizeof(comm::JobList<comm::Job>) == 3u * sizeof(mem::List<comm::Job>), "JobList");
+static_assert(sizeof(OpenJobs<comm::Job>) == 3u * sizeof(mem::List<comm::Job>), "JobList");
 
 struct Owner : comm::IJobOwner {
     int calls = 0;
     comm::Job* last = nullptr;
     St lastStatus = St::Idle;
-    comm::JobList<comm::Job>* resubmit = nullptr;
-    comm::JobList<comm::Job>* tickFromDone = nullptr;
+    OpenJobs<comm::Job>* resubmit = nullptr;
+    OpenJobs<comm::Job>* tickFromDone = nullptr;
     bool resubmitOk = false;
 
     void onDone(comm::Job& done) noexcept override
@@ -64,12 +90,12 @@ struct Owner : comm::IJobOwner {
         last = &done;
         lastStatus = done.status();
         if (resubmit != nullptr) {
-            comm::JobList<comm::Job>* const to = resubmit;
+            OpenJobs<comm::Job>* const to = resubmit;
             resubmit = nullptr;
             resubmitOk = to->submit(done);
         }
         if (tickFromDone != nullptr) {
-            comm::JobList<comm::Job>* const list = tickFromDone;
+            OpenJobs<comm::Job>* const list = tickFromDone;
             tickFromDone = nullptr;
             list->tick();
         }
@@ -83,17 +109,18 @@ struct WriteJob : comm::Job {
 void test_submit_and_fifo()
 {
     std::puts("CASE submit, отказ занятой, FIFO");
-    comm::JobList<comm::Job> jobs;
+    OpenJobs<comm::Job> jobs;
     comm::Job a, b, c;
     CHECK(a.status() == St::Idle && !a.isBusy());
     CHECK(jobs.submit(a) && jobs.submit(b) && jobs.submit(c));
     CHECK(a.status() == St::Queued && jobs.nextQueued() == &a);
     CHECK(!jobs.submit(a));
     CHECK(a.status() == St::Queued && a.isBusy());
-    CHECK(jobs.start(a) && jobs.start(b));
+    jobs.start(a);
+    jobs.start(b);
     CHECK(a.status() == St::Active && b.status() == St::Active);
     CHECK(jobs.nextQueued() == &c);
-    CHECK(jobs.finish(b, St::Ok));
+    jobs.finish(b, St::Ok);
     CHECK(b.status() == St::Ok && b.isBusy() && a.status() == St::Active);
     CHECK(jobs.empty() == false);
 }
@@ -101,39 +128,35 @@ void test_submit_and_fifo()
 void test_foreign_and_fsm()
 {
     std::puts("CASE чужая задача и недопустимые переходы");
-    comm::JobList<comm::Job> ours;
-    comm::JobList<comm::Job> other;
+    OpenJobs<comm::Job> ours;
+    OpenJobs<comm::Job> other;
     comm::Job job, idle;
-    CHECK(!ours.start(idle) && idle.status() == St::Idle);
+    CHECK(idle.status() == St::Idle && !ours.cancel(idle));
     CHECK(ours.submit(job));
-    CHECK(!other.start(job) && !other.finish(job, St::Ok) && !other.cancel(job));
+    CHECK(!other.cancel(job));
     CHECK(job.status() == St::Queued && ours.nextQueued() == &job);
-    CHECK(ours.start(job));
-    CHECK(!ours.start(job) && job.status() == St::Active);
-    CHECK(!ours.finish(job, St::Queued));
-    CHECK(!ours.finish(job, St::Active));
-    CHECK(!ours.finish(job, St::Idle));
+    ours.start(job);
     CHECK(job.status() == St::Active && ours.nextQueued() == nullptr);
-    CHECK(!other.finish(job, St::Failed) && !other.cancel(job));
-    CHECK(ours.finish(job, St::Failed));
-    CHECK(!ours.finish(job, St::Ok));
+    CHECK(!other.cancel(job));
+    ours.finish(job, St::Failed);
+    CHECK(job.status() == St::Failed && job.isBusy());
     CHECK(!ours.cancel(job));
 }
 
 void test_cancel_and_empty_done()
 {
     std::puts("CASE cancel через finish, empty при _done");
-    comm::JobList<comm::Job> jobs;
+    OpenJobs<comm::Job> jobs;
     Owner o;
     comm::Job queued, active, idle;
     queued.owner = active.owner = &o;
     CHECK(!jobs.cancel(idle));
     CHECK(jobs.submit(queued) && jobs.submit(active));
-    CHECK(jobs.start(active));
+    jobs.start(active);
     CHECK(jobs.cancel(queued));
-    CHECK(o.calls == 1 && o.lastStatus == St::Aborted && !queued.isBusy());
-    CHECK(jobs.finish(active, St::Ok));
-    CHECK(jobs.empty() && active.isBusy() && o.calls == 1);
+    CHECK(o.calls == 0 && queued.status() == St::Aborted && queued.isBusy());
+    jobs.finish(active, St::Ok);
+    CHECK(jobs.empty() && active.isBusy() && queued.isBusy() && o.calls == 0);
     jobs.tick();
     CHECK(o.calls == 2 && o.lastStatus == St::Ok && !active.isBusy() && jobs.empty());
     CHECK(jobs.cancel(active) == false);
@@ -142,13 +165,15 @@ void test_cancel_and_empty_done()
 void test_resubmit_snapshot_destroy()
 {
     std::puts("CASE повтор из onDone, снимок доставки, уничтожение");
-    comm::JobList<comm::Job> jobs;
+    OpenJobs<comm::Job> jobs;
     Owner o;
     comm::Job a, b;
     a.owner = b.owner = &o;
     CHECK(jobs.submit(a) && jobs.submit(b));
-    CHECK(jobs.start(a) && jobs.start(b));
-    CHECK(jobs.finish(a, St::Failed) && jobs.finish(b, St::Ok));
+    jobs.start(a);
+    jobs.start(b);
+    jobs.finish(a, St::Failed);
+    jobs.finish(b, St::Ok);
     o.resubmit = &jobs;
     o.tickFromDone = &jobs;
     jobs.tick();
@@ -165,10 +190,12 @@ void test_resubmit_snapshot_destroy()
     };
     alignas(comm::Job) unsigned char raw[sizeof(comm::Job)];
     Killer killer;
-    comm::JobList<comm::Job> once;
+    OpenJobs<comm::Job> once;
     auto* job = new (raw) comm::Job;
     job->owner = &killer;
-    CHECK(once.submit(*job) && once.start(*job) && once.finish(*job, St::Ok));
+    CHECK(once.submit(*job));
+    once.start(*job);
+    once.finish(*job, St::Ok);
     once.tick();
     CHECK(killer.dead && once.empty());
 }
@@ -177,7 +204,7 @@ void test_nested_abort()
 {
     std::puts("CASE вложенный abortAll из onDone");
     struct Re : comm::IJobOwner {
-        comm::JobList<comm::Job>* jobs = nullptr;
+        OpenJobs<comm::Job>* jobs = nullptr;
         int calls = 0;
         void onDone(comm::Job&) noexcept override
         {
@@ -187,13 +214,16 @@ void test_nested_abort()
             }
         }
     };
-    comm::JobList<comm::Job> jobs;
+    OpenJobs<comm::Job> jobs;
     Re o;
     o.jobs = &jobs;
     comm::Job done, waiting;
     done.owner = waiting.owner = &o;
     CHECK(jobs.submit(done) && jobs.submit(waiting));
-    CHECK(jobs.start(done) && jobs.finish(done, St::Ok));
+    jobs.start(done);
+    jobs.finish(done, St::Ok);
+    jobs.tick();
+    CHECK(o.calls == 1 && waiting.status() == St::Aborted && waiting.isBusy());
     jobs.tick();
     CHECK(o.calls == 2);
     CHECK(done.status() == St::Ok && waiting.status() == St::Aborted);
@@ -203,38 +233,42 @@ void test_nested_abort()
 void test_abort_all()
 {
     std::puts("CASE abortAll");
-    comm::JobList<comm::Job> jobs;
+    OpenJobs<comm::Job> jobs;
     Owner o;
     comm::Job a, b, c;
     a.owner = b.owner = c.owner = &o;
     CHECK(jobs.submit(a) && jobs.submit(b) && jobs.submit(c));
-    CHECK(jobs.start(a));
-    CHECK(jobs.finish(c, St::Ok));
+    jobs.start(a);
+    jobs.finish(c, St::Ok);
     jobs.abortAll();
-    CHECK(o.calls == 3 && jobs.empty());
+    CHECK(o.calls == 0 && jobs.empty());
     CHECK(a.status() == St::Aborted && b.status() == St::Aborted && c.status() == St::Ok);
+    CHECK(a.isBusy() && b.isBusy() && c.isBusy());
+    jobs.tick();
+    CHECK(o.calls == 3);
     CHECK(!a.isBusy() && !b.isBusy() && !c.isBusy());
 }
 
 void test_typed_and_unlink()
 {
     std::puts("CASE тип очереди и unlink без счётчика");
-    comm::JobList<WriteJob> jobs;
+    OpenJobs<WriteJob> jobs;
     WriteJob w;
     w.block = 42;
     CHECK(jobs.submit(w));
     WriteJob* const n = jobs.nextQueued();
     CHECK(n == &w && n->block == 42);
     {
-        comm::JobList<comm::Job> live;
+        OpenJobs<comm::Job> live;
         {
             comm::Job queued;
             CHECK(live.submit(queued));
-            CHECK(live.start(queued));
+            live.start(queued);
         }
         CHECK(live.empty() && live.nextQueued() == nullptr);
         comm::Job next;
-        CHECK(live.submit(next) && live.start(next));
+        CHECK(live.submit(next));
+        live.start(next);
         CHECK(next.status() == St::Active);
     }
 }
@@ -242,14 +276,15 @@ void test_typed_and_unlink()
 void test_base_tick_has_no_timeout()
 {
     std::puts("CASE базовый tick только доставляет");
-    comm::JobList<comm::Job> jobs;
+    OpenJobs<comm::Job> jobs;
     Owner o;
     comm::Job a;
     a.owner = &o;
-    CHECK(jobs.submit(a) && jobs.start(a));
+    CHECK(jobs.submit(a));
+    jobs.start(a);
     jobs.tick();
     CHECK(o.calls == 0 && a.status() == St::Active);
-    CHECK(jobs.finish(a, St::Failed));
+    jobs.finish(a, St::Failed);
     jobs.tick();
     CHECK(o.calls == 1 && o.lastStatus == St::Failed);
 }
@@ -261,27 +296,30 @@ void test_timed_deadline()
     Owner o;
     comm::TimedJob a;
     a.owner = &o;
-    CHECK(jobs.submit(a) && jobs.start(a, 0u));
+    CHECK(jobs.submit(a));
+    jobs.start(a, 0u);
     jobs.tick(kTimeout - 1u);
     CHECK(o.calls == 0 && a.status() == St::Active);
     jobs.tick(kTimeout);
     CHECK(o.calls == 1 && o.lastStatus == St::Timeout && !a.isBusy());
 
-    CHECK(jobs.submit(a) && jobs.start(a, 1000u));
+    CHECK(jobs.submit(a));
+    jobs.start(a, 1000u);
     jobs.tick(1000u + kTimeout - 1u);
     CHECK(a.status() == St::Active);
     jobs.tick(1000u + kTimeout);
     CHECK(o.calls == 2 && o.lastStatus == St::Timeout);
 
     const MISC::time_t t0 = 0xFFFFFFF0u;
-    CHECK(jobs.submit(a) && jobs.start(a, t0));
+    CHECK(jobs.submit(a));
+    jobs.start(a, t0);
     jobs.tick(t0 + 50u);
     CHECK(o.calls == 2 && a.status() == St::Active);
     jobs.tick(t0 + kTimeout);
     CHECK(o.calls == 3 && o.lastStatus == St::Timeout);
 
     CHECK(jobs.submit(a));
-    CHECK(jobs.start(a, 0u - kTimeout));
+    jobs.start(a, 0u - kTimeout);
     jobs.tick(0u);
     CHECK(o.calls == 3 && a.status() == St::Active);
     jobs.tick(1u);
@@ -290,10 +328,11 @@ void test_timed_deadline()
     TimedList open{0u};
     comm::TimedJob b;
     b.owner = &o;
-    CHECK(open.submit(b) && open.start(b, 0u));
+    CHECK(open.submit(b));
+    open.start(b, 0u);
     open.tick(0xFFFFFFFFu);
     CHECK(o.calls == 4 && b.status() == St::Active);
-    CHECK(open.finish(b, St::Failed));
+    open.finish(b, St::Failed);
     open.tick(0u);
     CHECK(o.calls == 5 && o.lastStatus == St::Failed && !b.isBusy());
 }
@@ -305,20 +344,26 @@ void test_timed_stop_on_transition()
     Owner o;
     comm::TimedJob a;
     a.owner = &o;
-    CHECK(jobs.submit(a) && jobs.start(a, 0u));
+    CHECK(jobs.submit(a));
+    jobs.start(a, 0u);
     CHECK(jobs.cancel(a));
-    CHECK(o.calls == 1 && a.status() == St::Aborted && !a.isBusy());
-    CHECK(jobs.submit(a) && jobs.start(a, 1000u));
+    CHECK(o.calls == 0 && a.status() == St::Aborted && a.isBusy());
+    jobs.tick(0u);
+    CHECK(o.calls == 1 && !a.isBusy());
+    CHECK(jobs.submit(a));
+    jobs.start(a, 1000u);
     jobs.tick(kTimeout);
     CHECK(a.status() == St::Active && o.calls == 1);
     jobs.tick(1000u + kTimeout);
     CHECK(o.calls == 2 && o.lastStatus == St::Timeout);
 
-    CHECK(jobs.submit(a) && jobs.start(a, 0u));
-    CHECK(jobs.finish(a, St::Ok));
+    CHECK(jobs.submit(a));
+    jobs.start(a, 0u);
+    jobs.finish(a, St::Ok);
     jobs.tick(kTimeout);
     CHECK(o.calls == 3 && o.lastStatus == St::Ok);
-    CHECK(jobs.submit(a) && jobs.start(a, 50u));
+    CHECK(jobs.submit(a));
+    jobs.start(a, 50u);
     jobs.tick(kTimeout);
     CHECK(a.status() == St::Active);
     jobs.tick(50u + kTimeout);
@@ -354,10 +399,10 @@ void test_net_retry_and_txn()
     CHECK(a.attempts() == 0u);
     CHECK(jobs.findTxn(7u) == nullptr);
     CHECK(jobs.findTxnBusy(7u) == &a);
-    CHECK(jobs.start(a, 1000u));
+    jobs.start(a, 1000u);
     CHECK(a.attempts() == 1u && a.txn == 7u && a.status() == St::Active);
     CHECK(jobs.findTxn(7u) == &a && jobs.findTxn(8u) == nullptr);
-    CHECK(jobs.finish(a, St::Ok));
+    jobs.finish(a, St::Ok);
     CHECK(o.calls == 0 && a.isBusy() && jobs.empty());
     jobs.tick(1001u);
     CHECK(o.calls == 1 && o.lastStatus == St::Ok && a.isOk() && !a.isBusy());
@@ -365,14 +410,14 @@ void test_net_retry_and_txn()
     a.retries = 1u;
     a.txn = 1u;
     CHECK(jobs.submit(a) && a.attempts() == 0u);
-    CHECK(jobs.start(a, 0u));
+    jobs.start(a, 0u);
     jobs.tick(kTimeout - 1u);
     CHECK(a.status() == St::Active && o.calls == 1);
     jobs.tick(kTimeout);
     CHECK(a.status() == St::Queued && jobs.nextQueued() == &a && a.txn == 1u);
     jobs.tick(kTimeout);
     CHECK(a.status() == St::Queued && o.calls == 1);
-    CHECK(jobs.start(a, kTimeout));
+    jobs.start(a, kTimeout);
     CHECK(a.attempts() == 2u && jobs.findTxn(1u) == &a);
     jobs.tick(2u * kTimeout);
     CHECK(o.calls == 2 && o.lastStatus == St::Timeout && a.attempts() == 2u);
@@ -380,7 +425,8 @@ void test_net_retry_and_txn()
     comm::JobNet once;
     once.owner = &o;
     once.txn = 3u;
-    CHECK(jobs.submit(once) && jobs.start(once, 0u));
+    CHECK(jobs.submit(once));
+    jobs.start(once, 0u);
     jobs.tick(kTimeout);
     CHECK(o.calls == 3 && once.status() == St::Timeout && once.attempts() == 1u);
 
@@ -388,11 +434,12 @@ void test_net_retry_and_txn()
     again.owner = &o;
     again.retries = 1u;
     again.txn = 4u;
-    CHECK(jobs.submit(again) && jobs.start(again, 0u));
+    CHECK(jobs.submit(again));
+    jobs.start(again, 0u);
     jobs.tick(kTimeout);
     CHECK(again.status() == St::Queued && again.attempts() == 1u);
-    CHECK(jobs.start(again, kTimeout));
-    CHECK(jobs.finish(again, St::Ok));
+    jobs.start(again, kTimeout);
+    jobs.finish(again, St::Ok);
     jobs.tick(kTimeout + 1u);
     CHECK(again.isOk() && again.attempts() == 2u && again.txn == 4u);
 
@@ -400,7 +447,9 @@ void test_net_retry_and_txn()
     queued.txn = 5u;
     comm::JobNet active;
     active.txn = 6u;
-    CHECK(jobs.submit(queued) && jobs.submit(active) && jobs.start(active, 0u));
+    CHECK(jobs.submit(queued));
+    CHECK(jobs.submit(active));
+    jobs.start(active, 0u);
     CHECK(jobs.findTxnBusy(5u) == &queued && jobs.findTxn(5u) == nullptr);
     CHECK(jobs.findTxnBusy(6u) == &active);
 }
@@ -424,7 +473,7 @@ void test_net_attempt_limit()
     CHECK(jobs.submit(full));
     MISC::time_t now = 0u;
     for (int i = 0; i < 254; ++i) {
-        CHECK(jobs.start(full, now));
+        jobs.start(full, now);
         CHECK(full.attempts() == static_cast<uint8_t>(i + 1));
         CHECK(full.txn == 9u);
         now += 1u;
@@ -435,8 +484,76 @@ void test_net_attempt_limit()
     }
     CHECK(full.status() == St::Timeout && full.attempts() == 254u && !full.isBusy());
     CHECK(jobs.submit(full) && full.attempts() == 0u);
-    CHECK(jobs.start(full, now));
+    jobs.start(full, now);
     CHECK(!jobs.submit(full) && full.attempts() == 1u && full.status() == St::Active);
+}
+
+void test_expire_prefix()
+{
+    std::puts("CASE префикс дедлайнов, отмена средней, нулевой срок");
+    TimedList jobs{kTimeout};
+    Owner o;
+    comm::TimedJob early, mid, late;
+    early.owner = mid.owner = late.owner = &o;
+    CHECK(jobs.submit(early) && jobs.submit(mid) && jobs.submit(late));
+    jobs.start(early, 0u);
+    jobs.start(mid, 0u);
+    jobs.start(late, 50u);
+    jobs.tick(1u);
+    CHECK(o.calls == 0 && early.status() == St::Active && late.status() == St::Active);
+    CHECK(jobs.cancel(mid));
+    CHECK(o.calls == 0 && mid.status() == St::Aborted && mid.isBusy());
+    jobs.tick(kTimeout);
+    CHECK(o.calls == 2 && early.status() == St::Timeout && mid.status() == St::Aborted);
+    CHECK(late.status() == St::Active && late.isBusy());
+    jobs.tick(50u + kTimeout);
+    CHECK(o.calls == 3 && late.status() == St::Timeout);
+
+    TimedList none{kTimeout};
+    comm::TimedJob fresh;
+    CHECK(none.submit(fresh));
+    none.start(fresh, 0u);
+    none.tick(0u);
+    CHECK(fresh.status() == St::Active);
+
+    TimedList same{kTimeout};
+    comm::TimedJob x, y;
+    x.owner = y.owner = &o;
+    const int before = o.calls;
+    CHECK(same.submit(x) && same.submit(y));
+    same.start(x, 10u);
+    same.start(y, 10u);
+    same.tick(10u + kTimeout);
+    CHECK(o.calls == before + 2 && x.status() == St::Timeout && y.status() == St::Timeout);
+
+    TimedList off{0u};
+    comm::TimedJob stopped;
+    stopped.owner = &o;
+    CHECK(off.submit(stopped));
+    off.start(stopped, 0u);
+    off.tick(0xFFFFFFFFu);
+    CHECK(stopped.status() == St::Active && o.calls == before + 2);
+
+    constexpr MISC::time_t kMax = MISC::time_t{1} << 31;
+    TimedList wide{kMax};
+    comm::TimedJob edge;
+    edge.owner = &o;
+    CHECK(wide.submit(edge));
+    wide.start(edge, 0u);
+    wide.tick(0u);
+    CHECK(edge.status() == St::Active);
+    wide.tick(kMax);
+    CHECK(edge.status() == St::Timeout && o.calls == before + 3);
+
+    TimedList wrap{16u};
+    comm::TimedJob hit;
+    hit.owner = &o;
+    CHECK(wrap.submit(hit));
+    wrap.start(hit, 0xFFFFFFF0u);
+    wrap.tick(0xFFFFFFF0u);
+    CHECK(hit.status() == St::Active);
+    wrap.tick(1u);
+    CHECK(hit.status() == St::Timeout && o.calls == before + 4);
 }
 
 void test_two_active_window()
@@ -449,9 +566,8 @@ void test_two_active_window()
     b.retries = 1u;
     CHECK(jobs.submit(a) && jobs.submit(b));
     CHECK(jobs.nextQueued() == &a);
-    CHECK(jobs.start(a, 50u));
-    CHECK(a.status() == St::Active && jobs.nextQueued() == &b);
-    CHECK(jobs.start(b, 0u));
+    jobs.start(b, 0u);
+    jobs.start(a, 50u);
     CHECK(a.status() == St::Active && b.status() == St::Active && jobs.nextQueued() == nullptr);
     jobs.tick(kTimeout);
     CHECK(a.status() == St::Active && b.status() == St::Queued);
@@ -465,7 +581,7 @@ int main()
     std::printf("sizeof host ListNode=%zu Job=%zu TimedJob=%zu JobNet=%zu TxJob=%zu "
                 "JobList=%zu TimedJobList=%zu JobListNet=%zu\n",
                 sizeof(mem::ListNode), sizeof(comm::Job), sizeof(comm::TimedJob), sizeof(comm::JobNet),
-                sizeof(comm::TxJob), sizeof(comm::JobList<comm::Job>), sizeof(TimedList), sizeof(NetList));
+                sizeof(comm::TxJob), sizeof(OpenJobs<comm::Job>), sizeof(TimedList), sizeof(NetList));
     std::puts("comm::JobList / TimedJobList / JobListNet");
     test_submit_and_fifo();
     test_foreign_and_fsm();
@@ -479,6 +595,7 @@ int main()
     test_timed_stop_on_transition();
     test_net_retry_and_txn();
     test_net_attempt_limit();
+    test_expire_prefix();
     test_two_active_window();
     std::printf("  ok=%d fail=%d\n", g_ok, g_fail);
     return g_fail == 0 ? 0 : 1;

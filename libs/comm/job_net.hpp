@@ -4,10 +4,10 @@
  *
  * Протокол:
  *   постановка: job.txn = nextTxn++; jobs.submit(job)
- *   writeTx:    if (JobNet* j = jobs.nextQueued()) → кадр с j->txn
- *   onTxDone:   jobs.start(*j, now)
- *   onPacket:   if (JobNet* j = jobs.findTxn(txn)) jobs.finish(*j, Ok / Failed)
- *   tick:       jobs.tick(now)   // таймаут → повтор или Timeout, затем onDone
+ *   writeTx:    if (JobNet* j = nextQueued()) → кадр с j->txn
+ *   кадр ушёл:  start(*j, now)
+ *   onPacket:   if (JobNet* j = findTxn(txn)) finish(*j, Ok / Failed)
+ *   tick:       tick(now)   // таймаут → повтор или Timeout, затем onDone
  *
  * attempts = 1 + retries и не превышает 254.
  * retries больше 253 отклоняется до submit и задачу не меняет.
@@ -67,18 +67,6 @@ public:
         return true;
     }
 
-    /** Кадр ушёл: Active, срок, ++attempts. Счётчик не переполняется. */
-    bool start(T& job, MISC::time_t now) noexcept
-    {
-        if (!Base::start(job, now)) {
-            return false;
-        }
-        if (net(job)._attempts < kMaxAttempts) {
-            ++net(job)._attempts;
-        }
-        return true;
-    }
-
     /** Active с этим txn; нет — nullptr. */
     [[nodiscard]] T* findTxn(uint8_t txn) noexcept
     {
@@ -101,10 +89,21 @@ public:
             if (net(job)._attempts <= job.retries) {
                 Base::requeue(job);
             } else {
-                (void)Base::finish(job, St::Timeout);
+                Base::finish(job, St::Timeout);
             }
         });
-        Base::deliver();
+        JobList<T>::tick();
+    }
+
+protected:
+    /** Кадр ушёл: Active, срок, ++attempts. Свыше kMaxAttempts — ошибка контракта. */
+    void start(T& job, MISC::time_t now) noexcept
+    {
+        assert(net(job)._attempts < kMaxAttempts);
+        Base::start(job, now);
+        if (net(job)._attempts < kMaxAttempts) {
+            ++net(job)._attempts;
+        }
     }
 
 private:

@@ -11,18 +11,26 @@
  * Правила:
  *   - submit занятой задачи → false, задача не трогается, onDone не будет;
  *   - пока isBusy — поля задачи не менять;
- *   - onDone — из tick() / cancel() / abortAll(), никогда из submit / finish;
- *   - перед onDone задача уже свободна: из onDone её можно поставить снова или уничтожить;
- *   - cancel / abortAll доставляют onDone сразу.
+ *   - submit, start, finish, cancel, requeue и abortAll не вызывают onDone;
+ *   - итог попадает в _done и доставляется только tick();
+ *   - перед onDone задача уже свободна: её можно поставить снова или уничтожить;
+ *   - результат, созданный внутри onDone, ждёт следующего tick.
+ *
+ * Публично: submit, cancel, empty, tick, abortAll. Они проверяют аргумент и в Release.
+ * Защищённо, для исполнителя этой задачи: nextQueued, start, finish, requeue.
+ * start / finish / requeue ничего не возвращают и в Release идут за O(1).
+ * Их предусловие — задача этого списка в нужном статусе. Нарушение ловит assert.
+ * cancel проверяет принадлежность всегда и кладёт Aborted в _done.
  *
  * Исполнитель:
- *   if (T* j = jobs.nextQueued()) { jobs.start(*j); }
- *   по итогу:  jobs.finish(*j, Ok / Failed / Timeout)
- *   tick:      jobs.tick()       // доставка уже зафиксированных итогов
+ *   if (T* j = nextQueued()) { start(*j); }
+ *   по итогу:  finish(*j, Ok / Failed / Timeout / Aborted)
+ *   tick:      tick()       // доставка уже зафиксированных итогов
  */
 
 #pragma once
 
+#include <cassert>
 #include <cstdint>
 #include <type_traits>
 
@@ -82,13 +90,12 @@ public:
     /** Queued в конец. @return false — задача занята, состояние не меняется. */
     [[nodiscard]] bool submit(T& job) noexcept
     {
-        if (job.isBusy()) {
+        Job& b = base(job);
+        if (b.isBusy()) {
             return false;
         }
-        if (!_queued.pushBack(job)) {
-            return false;
-        }
-        base(job)._status = St::Queued;
+        _queued.pushBack(job);
+        b._status = St::Queued;
         return true;
     }
 
@@ -98,33 +105,13 @@ public:
         return _queued.empty() && _active.empty();
     }
 
-    /** Первая ждущая исполнения; нет — nullptr. */
-    [[nodiscard]] T* nextQueued() noexcept { return _queued.front(); }
-
-    /** Queued этого списка → Active. @return false — не наша Queued. */
-    bool start(T& job) noexcept
-    {
-        Job& b = base(job);
-        if (b._status != St::Queued || !_queued.contains(job)) {
-            return false;
-        }
-        b.unlink();
-        b._status = St::Active;
-        (void)_active.pushBack(job);
-        return true;
-    }
-
     /**
-     * Итог: снять из _queued или _active этого списка.
-     * onDone — на tick, не отсюда. @return false — чужая, не в работе или st не итог.
+     * Queued или Active этого списка → Aborted в _done.
+     * onDone не вызывается. @return false — не в работе или чужая.
      */
-    bool finish(T& job, St st) noexcept
+    bool cancel(T& job) noexcept
     {
-        if (st < St::Ok || st > St::Aborted) {
-            return false;
-        }
-        Job& b = base(job);
-        switch (b._status) {
+        switch (job.status()) {
         case St::Queued:
             if (!_queued.contains(job)) {
                 return false;
@@ -138,43 +125,88 @@ public:
         default:
             return false;
         }
-        b.unlink();
-        b._status = st;
-        (void)_done.pushBack(job);
+        finish(job, St::Aborted);
         return true;
     }
 
     /**
-     * Queued или Active этого списка → Aborted, onDone сразу.
-     * @return false — не в работе или чужая.
+     * Снимок _done и onDone. Активные задачи не обходит.
+     * Поставленное из onDone ждёт следующего tick.
+     * Отдельный список, а не указатель на хвост: onDone может уничтожить задачу
+     * и вызвать вложенный tick.
      */
-    bool cancel(T& job) noexcept
+    void tick() noexcept
     {
-        if (!finish(job, St::Aborted)) {
-            return false;
+        mem::List<T> batch;
+        batch.takeAll(_done);
+        while (T* job = batch.popFront()) {
+            if (job->owner != nullptr) {
+                job->owner->onDone(*job);
+            }
         }
-        deliver();
-        return true;
     }
 
-    /** Доставить уже зафиксированные итоги. Активные задачи не обходит. */
-    void tick() noexcept { deliver(); }
-
-    /** Всем в _queued и _active — Aborted; onDone сразу, вместе с уже завершёнными. */
+    /** Всем в _queued и _active — Aborted в _done. Уже готовые итоги сохраняются. */
     void abortAll() noexcept
     {
         while (T* job = _queued.popFront()) {
             base(*job)._status = St::Aborted;
-            (void)_done.pushBack(*job);
+            _done.pushBack(*job);
         }
         while (T* job = _active.popFront()) {
             base(*job)._status = St::Aborted;
-            (void)_done.pushBack(*job);
+            _done.pushBack(*job);
         }
-        deliver();
     }
 
 protected:
+    /** Первая ждущая исполнения; нет — nullptr. */
+    [[nodiscard]] T* nextQueued() noexcept { return _queued.front(); }
+
+    /**
+     * Queued этого списка → Active, O(1).
+     * Предусловие: статус Queued и задача в _queued. В Release не проверяется.
+     */
+    void start(T& job) noexcept
+    {
+        Job& b = base(job);
+        assert(b._status == St::Queued);
+        assert(_queued.contains(job));
+        b.unlink();
+        b._status = St::Active;
+        _active.pushBack(job);
+    }
+
+    /**
+     * Итог Ok / Failed / Timeout / Aborted, O(1). onDone не вызывается.
+     * Предусловие: терминальный статус и задача в _queued или _active.
+     * В Release не проверяется.
+     */
+    void finish(T& job, St st) noexcept
+    {
+        Job& b = base(job);
+        assert(st >= St::Ok && st <= St::Aborted);
+        assert((b._status == St::Queued && _queued.contains(job)) ||
+               (b._status == St::Active && _active.contains(job)));
+        b.unlink();
+        b._status = st;
+        _done.pushBack(job);
+    }
+
+    /**
+     * Active этого списка → голова _queued, O(1).
+     * Предусловие: статус Active и задача в _active. В Release не проверяется.
+     */
+    void requeue(T& job) noexcept
+    {
+        Job& b = base(job);
+        assert(b._status == St::Active);
+        assert(_active.contains(job));
+        b.unlink();
+        b._status = St::Queued;
+        _queued.pushFront(job);
+    }
+
     /** Первая Active, для которой @a pred(const T&) == true. */
     template <typename Pred>
     [[nodiscard]] T* findActive(Pred&& pred) noexcept
@@ -210,37 +242,6 @@ protected:
     void forEachActive(Fn&& fn) noexcept
     {
         _active.forEach(fn);
-    }
-
-    /**
-     * Active этого списка → голова _queued.
-     * Принадлежность проверяется: unlink чужой задачи снял бы её из другого списка.
-     */
-    void requeue(T& job) noexcept
-    {
-        Job& b = base(job);
-        if (b._status != St::Active || !_active.contains(job)) {
-            return;
-        }
-        b.unlink();
-        b._status = St::Queued;
-        (void)_queued.pushFront(job);
-    }
-
-    /**
-     * Снимок _done. Поставленное из onDone ждёт следующего deliver.
-     * Отдельный список, а не указатель на хвост: onDone может уничтожить задачу
-     * и вызвать вложенный deliver.
-     */
-    void deliver() noexcept
-    {
-        mem::List<T> batch;
-        (void)batch.takeAll(_done);
-        while (T* job = batch.popFront()) {
-            if (job->owner != nullptr) {
-                job->owner->onDone(*job);
-            }
-        }
     }
 
 private:
