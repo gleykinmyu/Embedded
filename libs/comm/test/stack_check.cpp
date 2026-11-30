@@ -1341,6 +1341,65 @@ void testPhysicalReady()
     }
 }
 
+struct EchoLower {
+    int tx = 0;
+    int cancel = 0;
+    comm::TxJob* last = nullptr;
+
+    bool requestTx(comm::TxJob& job) noexcept
+    {
+        ++tx;
+        last = &job;
+        return true;
+    }
+
+    bool cancelTx(comm::TxJob& job) noexcept
+    {
+        ++cancel;
+        last = &job;
+        return true;
+    }
+};
+
+struct EchoUpper {
+    int tag = 7;
+};
+
+template <typename Lower, typename Upper>
+struct Pair : comm::Protocol<Lower, Upper> {
+    Pair(Lower& lower, Upper& upper) noexcept
+        : comm::Protocol<Lower, Upper>(lower, upper)
+    {}
+
+    Lower& low() noexcept { return this->lower(); }
+    Upper& up() noexcept { return this->upper(); }
+};
+
+struct PairOwner : comm::ITxJobOwner {
+    void onTxReady(comm::TxJob&) noexcept override {}
+    void onTxDone(comm::TxJob&) noexcept override {}
+};
+
+void testProtocolUpper()
+{
+    static_assert(std::is_same<comm::Protocol<EchoLower>, comm::Protocol<EchoLower, void>>::value, "default");
+    static_assert(!std::is_copy_constructible<comm::Protocol<EchoLower, void>>::value, "no copy");
+    static_assert(!std::is_copy_constructible<Pair<EchoLower, EchoUpper>>::value, "no copy pair");
+
+    EchoLower lower;
+    EchoUpper upper;
+    Pair<EchoLower, EchoUpper> pair{lower, upper};
+    static_assert(std::is_same<Pair<EchoLower, EchoUpper>::lower_type, EchoLower>::value, "lower type");
+    static_assert(std::is_same<Pair<EchoLower, EchoUpper>::upper_type, EchoUpper>::value, "upper type");
+    check(&pair.low() == &lower, "lower ref");
+    check(&pair.up() == &upper && pair.up().tag == 7, "upper ref");
+
+    PairOwner owner;
+    comm::TxJob job{owner};
+    check(pair.requestTx(job) && lower.tx == 1 && lower.last == &job, "forward request");
+    check(pair.cancelTx(job) && lower.cancel == 1 && lower.last == &job, "forward cancel");
+}
+
 } // namespace
 
 int main()
@@ -1372,6 +1431,7 @@ int main()
     testDestroyDelivers();
     testFlagGuard();
     testPhysicalReady();
+    testProtocolUpper();
     if (g_fail != 0) {
         std::cerr << g_fail << " failed\n";
         return 1;

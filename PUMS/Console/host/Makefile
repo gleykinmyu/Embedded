@@ -47,7 +47,7 @@ COMM_TEST := $(EMBEDDED)/libs/comm/test
 SMCP_TEST := $(EMBEDDED)/libs/smcp/test
 
 .PHONY: all clean dirs bus node check pool-check mem-check job-check \
-	wire-check stack-check segment-check frame-check msb-check
+	wire-check stack-check segment-check frame-check proto-check msb-check
 
 all: dirs bus node $(CHECK) $(SEGMENT)
 
@@ -106,6 +106,26 @@ frame-check: $(FRAME_CHECK)
 
 msb-check:
 	$(MAKE) -C $(EMBEDDED)/libs/bitsery/test check
+
+PROTO_CHECK := $(BUILD)/proto_check
+PROTO_IMPL := \
+	$(ROOT)/src/smcp/new_smcp/proto/base/protocol.hpp \
+	$(ROOT)/src/smcp/new_smcp/proto/arp/protocol.hpp \
+	$(ROOT)/src/smcp/new_smcp/proto/arp/service.hpp \
+	$(ROOT)/src/smcp/new_smcp/proto/hb/protocol.hpp \
+	$(ROOT)/src/smcp/new_smcp/proto/hb/service.hpp \
+	$(ROOT)/src/smcp/new_smcp/proto/hb/handler.hpp \
+	$(EMBEDDED)/libs/comm/protocol.hpp
+
+$(PROTO_CHECK): proto_check.cpp $(SER_HDRS) $(PROTO_HDRS) $(PROTO_IMPL) | dirs
+	$(CXX) $(CXXFLAGS) -Werror -fno-exceptions -fno-rtti -I$(COMM_TEST) -o $@ proto_check.cpp
+
+proto-check: $(PROTO_CHECK)
+	$(PROTO_CHECK)
+	$(CXX) $(CXXFLAGS) -O2 -DNDEBUG -Werror -fno-exceptions -fno-rtti -I$(COMM_TEST) -o $(BUILD)/proto_check_rel proto_check.cpp
+	$(BUILD)/proto_check_rel
+	$(CXX) $(CXXFLAGS) -Werror -fno-exceptions -fno-rtti -fsanitize=address,undefined -fno-omit-frame-pointer -I$(COMM_TEST) -o $(BUILD)/proto_check_san proto_check.cpp
+	$(BUILD)/proto_check_san
 
 SEGMENT_OBJS := \
 	$(BUILD)/console.o \

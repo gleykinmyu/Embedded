@@ -327,19 +327,16 @@ void testArp()
     Header base = baseOf(Proto::Arp, 0x7F, 0x01);
     ArpHeader arp{};
     arp.op = Op::Rep;
-    Name name{};
-    fillName(name, "NODE0001", 8);
+    fillName(arp.name, "NODE0001", 8);
     uint8_t buf[16]{};
     const auto got = writeWith(buf, sizeof buf, [&](auto& s) {
         s.object(base);
         s.object(arp);
-        s.object(name);
     });
     const uint8_t exp[] = {0x3F, 0x81, 0x20, 0x22, 0x72, 0x7A, 0x22, 0x29, 0x81, 0x81, 0x81, 0x88};
     checkPair(got, measureWith([&](auto& s) {
                   s.object(base);
                   s.object(arp);
-                  s.object(name);
               }),
               smcp::proto::arp::kFrameBits, "arp rep");
     check(smcp::proto::CanLimits::dlc(got.bits) == 8u, "arp dlc");
@@ -351,73 +348,63 @@ void testArp()
     bool nameInData = true;
     for (size_t i = 0; i < smcp::proto::kNodeNameLen; ++i) {
         nameInData = nameInData
-            && bitsAt(buf, smcp::proto::CanLimits::kIdBits + i * 8u, 8) == static_cast<uint8_t>(name.text[i]);
+            && bitsAt(buf, smcp::proto::CanLimits::kIdBits + i * 8u, 8) == static_cast<uint8_t>(arp.name.text[i]);
     }
     check(nameInData, "arp name in data");
     readExact(buf, got.bytes, [&](auto& s) {
         Header backBase{};
         ArpHeader back{};
-        Name backName{};
         s.object(backBase);
         s.object(back);
-        s.object(backName);
         check(backBase.route.dst.isBroadcast() && backBase.route.src.v == 0x01 && back.op == Op::Rep, "arp read");
-        check(std::memcmp(backName.text, "NODE0001", 8) == 0, "arp name");
+        check(std::memcmp(back.name.text, "NODE0001", 8) == 0, "arp name");
     }, "arp done");
 
     ArpHeader req{};
     req.op = Op::Req;
-    Name shortName{};
-    fillName(shortName, "AB", 2);
+    fillName(req.name, "AB", 2);
     uint8_t sbuf[16]{};
     const auto sgot = writeWith(sbuf, sizeof sbuf, [&](auto& s) {
         s.object(base);
         s.object(req);
-        s.object(shortName);
     });
     check(sgot.bits == smcp::proto::arp::kFrameBits, "arp short name bits");
     expectId(sbuf, 0x07F02400u, "arp req id");
     readExact(sbuf, sgot.bytes, [&](auto& s) {
         Header backBase{};
         ArpHeader back{};
-        Name backName{};
         s.object(backBase);
         s.object(back);
-        s.object(backName);
         check(back.op == Op::Req, "arp req");
-        check(backName.text[0] == 'A' && backName.text[1] == 'B', "arp short chars");
+        check(back.name.text[0] == 'A' && back.name.text[1] == 'B', "arp short chars");
         bool tail = true;
         for (size_t i = 2; i < smcp::proto::kNodeNameLen; ++i) {
-            tail = tail && backName.text[i] == '\0';
+            tail = tail && back.name.text[i] == '\0';
         }
         check(tail, "arp short pad");
     }, "arp short done");
 
-    ArpHeader fullHead = arp;
-    Name full{};
-    fillName(full, "ABCDEFGH", 8);
+    ArpHeader fullHead{};
+    fullHead.op = Op::Rep;
+    fillName(fullHead.name, "ABCDEFGH", 8);
     uint8_t fbuf[16]{};
     writeWith(fbuf, sizeof fbuf, [&](auto& s) {
         s.object(base);
         s.object(fullHead);
-        s.object(full);
     });
     readExact(fbuf, (smcp::proto::arp::kFrameBits + 7u) / 8u, [&](auto& s) {
         Header backBase{};
         ArpHeader back{};
-        Name backName{};
         s.object(backBase);
         s.object(back);
-        s.object(backName);
-        check(std::memcmp(backName.text, "ABCDEFGH", 8) == 0 && backName.text[7] == 'H', "arp full name");
+        check(std::memcmp(back.name.text, "ABCDEFGH", 8) == 0 && back.name.text[7] == 'H', "arp full name");
     }, "arp full done");
 
-    Name lower{};
-    fillName(lower, "ABCDEFGh", 8);
+    ArpHeader lower = fullHead;
+    fillName(lower.name, "ABCDEFGh", 8);
     uint8_t lbuf[16]{};
     writeWith(lbuf, sizeof lbuf, [&](auto& s) {
         s.object(base);
-        s.object(fullHead);
         s.object(lower);
     });
     check(std::memcmp(fbuf, lbuf, sizeof fbuf) != 0, "arp case");
@@ -437,18 +424,15 @@ void testArp()
         setStreamBits(bad, smcp::proto::base::Header::kBits + ArpHeader::kOpBits, ArpHeader::kReservedBits, rsv);
         Header backBase{};
         ArpHeader back{};
-        Name backName{};
         readExact(bad, got.bytes, [&](auto& s) {
             s.object(backBase);
             s.object(back);
-            s.object(backName);
         }, "arp rsv read");
-        check(back.op == Op::Rep && std::memcmp(backName.text, name.text, 8) == 0, "arp rsv fields");
+        check(back.op == Op::Rep && std::memcmp(back.name.text, arp.name.text, 8) == 0, "arp rsv fields");
         uint8_t again[16]{};
         const auto rewritten = writeWith(again, sizeof again, [&](auto& s) {
             s.object(backBase);
             s.object(back);
-            s.object(backName);
         });
         check(rewritten.bits == got.bits, "arp rsv rewrite");
         check(bitsAt(again, smcp::proto::base::Header::kBits + ArpHeader::kOpBits, ArpHeader::kReservedBits) == 0u,
@@ -460,17 +444,14 @@ void testArp()
     const auto overflow = writeWith(tiny, sizeof tiny, [&](auto& s) {
         s.object(base);
         s.object(arp);
-        s.object(name);
     });
     check(overflow.err == bitsery::custom::msb::WriteError::BufferOverflow, "arp short out");
 
     bitsery::custom::Reader cut{bitsery::custom::msb::InputAdapter<>{buf, 4}};
     Header cutBase{};
     ArpHeader cutHead{};
-    Name cutName{};
     cut.object(cutBase);
     cut.object(cutHead);
-    cut.object(cutName);
     check(cut.adapter().error() == bitsery::ReaderError::DataOverflow, "arp short in");
 }
 
@@ -1307,15 +1288,10 @@ void testSegmentLengths()
     check(bitsOf(arp) == smcp::proto::arp::Header::kBits, "arp bits");
     check(bitsOf(fault) == smcp::proto::fault::Header::kBits, "fault bits");
     check(bitsOf(nodeName) == smcp::proto::Name::kBits, "name bits");
-    const auto arpAll = measureWith([&](auto& s) {
-        s.object(arp);
-        s.object(nodeName);
-    });
     const auto faultAll = measureWith([&](auto& s) {
         s.object(fault);
         s.object(nodeName);
     });
-    check(arpAll.bits == smcp::proto::arp::kBits, "arp sum");
     check(faultAll.bits == smcp::proto::fault::kBits, "fault sum");
     check(bitsOf(hb) == smcp::proto::hb::Header::kBits, "hb head bits");
     check(bitsOf(connect) == smcp::proto::hb::Connect::kBits, "hb connect bits");

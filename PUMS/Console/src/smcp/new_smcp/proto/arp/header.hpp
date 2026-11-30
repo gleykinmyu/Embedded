@@ -2,17 +2,18 @@
  * @file new_smcp/proto/arp/header.hpp
  * @brief ARP — Req и Rep. Оба кадра широковещательные, формат один.
  *
- * ARP Header — 10 bits, MSB-first
+ * ARP Header — 74 bits, MSB-first.
  * Req (0) и Rep (1). Значения Op 2–255 зарезервированы, раскладка та же.
  * Rsv при отправке — 0. При чтении значение отбрасывается и в объект не попадает.
+ * Имя — поле того же Header, общее Name.
  *
- * +--------+------+
- * |   Op   | Rsv  |
- * +--------+------+
- * |  8 bit | 2 bit|
- * +--------+------+
+ * +--------+------+------------------+
+ * |   Op   | Rsv  | Name[8]          |
+ * +--------+------+------------------+
+ * |  8 bit | 2 bit| 64 bits          |
+ * +--------+------+------------------+
  *
- * Кадр — Header и Name. 19 + 10 + 64 = 93 бита, CAN Data 64 бита, DLC 8.
+ * Кадр — Base и этот Header. 19 + 10 + 64 = 93 бита, CAN Data 64 бита, DLC 8.
  *
  *            CAN Extended ID (29 bits)
  * +--------------------+----------+--------+
@@ -50,22 +51,27 @@ enum class Op : uint8_t {
 struct Header {
     static constexpr size_t kOpBits = 8;
     static constexpr size_t kReservedBits = 2;
-    static constexpr size_t kBits = kOpBits + kReservedBits;
+    /** Op и Rsv. Эта часть вместе с Base заполняет CAN ID. */
+    static constexpr size_t kPrefixBits = kOpBits + kReservedBits;
+    static constexpr size_t kBits = kPrefixBits + Name::kBits;
 
     Op op = Op::Req;
+    Name name{};
 
     template <typename S>
     void serialize(S& s)
     {
         s.value1b(op);
         bitsery::custom::reservedBits<kReservedBits>(s);
+        s.object(name);
     }
 };
 
-static_assert(Header::kBits == 10u);
-static_assert(base::Header::kBits + Header::kBits == CanLimits::kIdBits);
+static_assert(Header::kPrefixBits == 10u);
+static_assert(Header::kBits == 74u);
+static_assert(base::Header::kBits + Header::kPrefixBits == CanLimits::kIdBits);
 
-inline constexpr size_t kBits = Header::kBits + Name::kBits;
+inline constexpr size_t kBits = Header::kBits;
 inline constexpr size_t kFrameBits = base::Header::kBits + kBits;
 
 static_assert(kBits == 74u);
