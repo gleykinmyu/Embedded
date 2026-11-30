@@ -243,19 +243,18 @@ void testSmcp()
     using smcp::proto::base::addr_t;
     Header base{};
     base.prio = Priority::Max;
-    base.dst = addr_t{0x10};
-    base.src = addr_t{0x01};
+    base.route = {addr_t{0x10}, addr_t{0x01}};
     base.proto = Proto::Message;
 
     smcp::proto::msg::Header msg{};
     msg.txn = 0x15;
     msg.type = smcp::proto::msg::Type::CtrlMsg;
-    smcp::proto::msg::CtrlHeader id{};
-    id.id = smcp::proto::msg::CtrlId::Ack;
-    const smcp::proto::msg::Ack ack{};
+    msg.id = static_cast<uint8_t>(smcp::proto::msg::CtrlId::Ack);
+    const smcp::proto::msg::ack::Header kind{};
+    const smcp::proto::msg::ack::Ack ack{};
 
-    comm::Frame inner{id, ack};
-    comm::Frame mid{msg, inner};
+    comm::Frame body{kind, ack};
+    comm::Frame mid{msg, body};
     comm::Frame outer{base, mid};
 
     uint8_t buf[8]{};
@@ -265,10 +264,10 @@ void testSmcp()
     size_t mbits = 0;
     auto merr = bitsery::custom::msb::WriteError::NoError;
     const size_t mn = measureOf(outer, mbits, merr);
-    const uint8_t exp[] = {0x08, 0x01, 0xAA, 0x00};
+    const uint8_t exp[] = {0x08, 0x01, 0x8A, 0x80, 0x00};
     check(err == bitsery::custom::msb::WriteError::NoError && merr == err, "smcp error");
-    check(bits == 29u && mbits == 29u && n == mn && n == 4u, "smcp size");
-    check(std::memcmp(buf, exp, 4) == 0, "smcp bytes");
+    check(bits == 37u && mbits == 37u && n == mn && n == 5u, "smcp size");
+    check(std::memcmp(buf, exp, 5) == 0, "smcp bytes");
 }
 
 using Sample = comm::Frame<Bits3, Byte>;

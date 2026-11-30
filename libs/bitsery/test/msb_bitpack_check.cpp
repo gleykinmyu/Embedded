@@ -730,6 +730,117 @@ void testPutBitsWidth()
           "putBits measure reject");
 }
 
+template <size_t Bits>
+void checkReservedWidth()
+{
+    constexpr size_t bytes = (Bits + 7u) / 8u;
+    uint8_t buf[16]{};
+    bitsery::custom::Writer writer{bitsery::custom::msb::OutputAdapter<>{buf, sizeof buf}};
+    bitsery::custom::reservedBits<Bits>(writer);
+    check(writer.adapter().error() == bitsery::custom::msb::WriteError::NoError, "rsv write");
+    check(writer.adapter().bitPos() == Bits, "rsv pos");
+    bool zeros = true;
+    for (size_t i = 0; i < bytes; ++i) {
+        zeros = zeros && buf[i] == 0;
+    }
+    check(zeros, "rsv zeros");
+
+    bitsery::custom::Measure measured{bitsery::custom::msb::MeasureAdapter<>{}};
+    bitsery::custom::reservedBits<Bits>(measured);
+    check(measured.adapter().error() == bitsery::custom::msb::WriteError::NoError, "rsv measure err");
+    check(measured.adapter().bitPos() == Bits, "rsv measure");
+    check(measured.adapter().writtenBytesCount() == writer.adapter().writtenBytesCount(), "rsv measure bytes");
+
+    bitsery::custom::Reader reader{bitsery::custom::msb::InputAdapter<>{buf, writer.adapter().writtenBytesCount()}};
+    bitsery::custom::reservedBits<Bits>(reader);
+    check(reader.adapter().error() == bitsery::ReaderError::NoError && reader.adapter().bitPos() == Bits, "rsv read zero");
+
+    uint8_t ones[16];
+    std::memset(ones, 0xFF, sizeof ones);
+    bitsery::custom::Reader dirty{bitsery::custom::msb::InputAdapter<>{ones, bytes}};
+    bitsery::custom::reservedBits<Bits>(dirty);
+    check(dirty.adapter().error() == bitsery::ReaderError::NoError && dirty.adapter().bitPos() == Bits, "rsv read ones");
+}
+
+void testReservedBits()
+{
+    checkReservedWidth<1>();
+    checkReservedWidth<2>();
+    checkReservedWidth<7>();
+    checkReservedWidth<8>();
+    checkReservedWidth<15>();
+    checkReservedWidth<31>();
+    checkReservedWidth<32>();
+    checkReservedWidth<64>();
+
+    uint8_t buf[4]{};
+    bitsery::custom::Writer writer{bitsery::custom::msb::OutputAdapter<>{buf, sizeof buf}};
+    uint8_t lead = 0x5;
+    uint8_t tail = 0x2A;
+    bitsery::custom::putBits<3>(writer, lead);
+    bitsery::custom::reservedBits<7>(writer);
+    bitsery::custom::putBits<6>(writer, tail);
+    check(writer.adapter().bitPos() == 16u, "rsv between pos");
+    const uint8_t exp[] = {0xA0, 0x2A};
+    expectBytes(buf, 2, exp, "rsv between");
+
+    bitsery::custom::Measure measured{bitsery::custom::msb::MeasureAdapter<>{}};
+    bitsery::custom::putBits<3>(measured, lead);
+    bitsery::custom::reservedBits<7>(measured);
+    bitsery::custom::putBits<6>(measured, tail);
+    check(measured.adapter().bitPos() == writer.adapter().bitPos(), "rsv between measure");
+
+    const uint8_t dirtyExp[] = {0xBF, 0xEA};
+    uint8_t backLead = 0;
+    uint8_t backTail = 0;
+    bitsery::custom::Reader reader{bitsery::custom::msb::InputAdapter<>{dirtyExp, 2}};
+    bitsery::custom::putBits<3>(reader, backLead);
+    bitsery::custom::reservedBits<7>(reader);
+    bitsery::custom::putBits<6>(reader, backTail);
+    check(reader.adapter().error() == bitsery::ReaderError::NoError, "rsv dirty err");
+    check(reader.adapter().bitPos() == 16u, "rsv dirty pos");
+    check(backLead == 0x5 && backTail == 0x2A, "rsv dirty fields");
+
+    uint8_t crossed[4]{};
+    bitsery::custom::Writer cross{bitsery::custom::msb::OutputAdapter<>{crossed, sizeof crossed}};
+    uint8_t left = 0x11;
+    uint8_t right = 0x22;
+    bitsery::custom::putBits<8>(cross, left);
+    bitsery::custom::reservedBits<1>(cross);
+    bitsery::custom::putBits<8>(cross, right);
+    check(cross.adapter().bitPos() == 17u, "rsv edge pos");
+    const uint8_t crossExp[] = {0x11, 0x11, 0x00};
+    expectBytes(crossed, 3, crossExp, "rsv edge");
+    const uint8_t crossDirty[] = {0x11, 0x91, 0x00};
+    uint8_t backLeft = 0;
+    uint8_t backRight = 0;
+    bitsery::custom::Reader crossIn{bitsery::custom::msb::InputAdapter<>{crossDirty, 3}};
+    bitsery::custom::putBits<8>(crossIn, backLeft);
+    bitsery::custom::reservedBits<1>(crossIn);
+    bitsery::custom::putBits<8>(crossIn, backRight);
+    check(crossIn.adapter().error() == bitsery::ReaderError::NoError, "rsv edge dirty");
+    check(backLeft == 0x11 && backRight == 0x22, "rsv edge fields");
+
+    uint8_t tiny[1]{};
+    bitsery::custom::Writer shortOut{bitsery::custom::msb::OutputAdapter<>{tiny, sizeof tiny}};
+    bitsery::custom::reservedBits<16>(shortOut);
+    check(shortOut.adapter().error() == bitsery::custom::msb::WriteError::BufferOverflow, "rsv short out");
+    uint8_t extra = 1;
+    bitsery::custom::putBits<3>(shortOut, extra);
+    check(shortOut.adapter().error() == bitsery::custom::msb::WriteError::BufferOverflow, "rsv short out stays");
+
+    const uint8_t one[] = {0xA5};
+    bitsery::custom::Reader shortIn{bitsery::custom::msb::InputAdapter<>{one, 1}};
+    uint8_t first = 0;
+    bitsery::custom::putBits<8>(shortIn, first);
+    bitsery::custom::reservedBits<1>(shortIn);
+    check(first == 0xA5, "rsv short first");
+    check(shortIn.adapter().error() == bitsery::ReaderError::DataOverflow, "rsv short in");
+    uint8_t second = 9;
+    bitsery::custom::putBits<8>(shortIn, second);
+    check(shortIn.adapter().error() == bitsery::ReaderError::DataOverflow && second == 0, "rsv short in stays");
+}
+
 } // namespace
 
 int main()
@@ -750,6 +861,7 @@ int main()
     testZeroWidthAndReject();
     testReadEnd();
     testPutBitsWidth();
+    testReservedBits();
     if (g_fail != 0) {
         std::cerr << g_fail << " failed\n";
         return 1;

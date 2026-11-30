@@ -85,9 +85,12 @@ SER_HDRS := \
 	$(EMBEDDED)/libs/bitsery/custom/extensions.hpp
 PROTO_HDRS := \
 	$(ROOT)/src/smcp/new_smcp/proto/can.hpp \
+	$(ROOT)/src/smcp/new_smcp/proto/name.hpp \
 	$(ROOT)/src/smcp/new_smcp/proto/base/header.hpp \
-	$(ROOT)/src/smcp/new_smcp/proto/control/header.hpp \
-	$(ROOT)/src/smcp/new_smcp/proto/control/pdu.hpp \
+	$(ROOT)/src/smcp/new_smcp/proto/ncp/header.hpp \
+	$(ROOT)/src/smcp/new_smcp/proto/arp/header.hpp \
+	$(ROOT)/src/smcp/new_smcp/proto/fault/header.hpp \
+	$(ROOT)/src/smcp/new_smcp/proto/hb/pdu.hpp \
 	$(ROOT)/src/smcp/new_smcp/proto/msg/header.hpp \
 	$(ROOT)/src/smcp/new_smcp/proto/msg/pdu.hpp
 

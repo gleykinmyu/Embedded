@@ -1,21 +1,29 @@
 /**
  * @file new_smcp/proto/base/header.hpp
- * @brief smcp::proto::base::Header — 17 бит, MSB-first.
+ * @brief Базовый заголовок и направление кадра.
  *
- *  16 15 14 13 12 11 10  9  8  7  6  5  4  3  2  1  0
- * +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
- * |p1|p0|d6|d5|d4|d3|d2|d1|d0|s6|s5|s4|s3|s2|s1|s0|pr|
- * +-----+--------------------+--------------------+--+
- * |prio |        dst         |        src         |pr|
- * |2 bit|       7 bit        |       7 bit        |1b|
- * +-----+--------------------+--------------------+--+
+ * Base Header — 19 bits, MSB-first
  *
- * prio  — меньшее значение выигрывает арбитраж.
- * dst   — кому, 0x00 никто, 0x7F все.
- * src   — от кого.
- * proto — следующий протокол.
+ *  18 17 16                10 9                  3 2     0
+ * +-----+--------------------+--------------------+-------+
+ * |Prio |        Dst         |        Src         | Proto |
+ * +-----+--------------------+--------------------+-------+
+ * |  2  |         7          |         7          |   3   |
+ * +-----+--------------------+--------------------+-------+
  *
+ * Route — 14 bits, MSB-first. Это Dst и Src в том же порядке.
+ *
+ *  13             7 6             0
+ * +----------------+----------------+
+ * |      Dst       |      Src       |
+ * +----------------+----------------+
+ * |       7        |       7        |
+ * +----------------+----------------+
+ *
+ * Prio — меньшее значение выигрывает арбитраж.
+ * 0x00 никто, 0x7F все. Proto 5–7 зарезервированы.
  * Потолок разрядности задан числом, а не последним именем enum.
+ * Состояния адреса и соединения здесь не хранятся.
  */
 
 #pragma once
@@ -44,27 +52,32 @@ struct addr_t {
     constexpr addr_t() = default;
     constexpr addr_t(uint8_t x) noexcept : v(x) {}
 
-    [[nodiscard]] bool accepts(addr_t dst) const noexcept
+    [[nodiscard]] constexpr bool accepts(addr_t dst) const noexcept
     {
         return dst == *this || dst == kBroadcast;
     }
 
-    [[nodiscard]] bool isBroadcast() const noexcept { return *this == kBroadcast; }
-    [[nodiscard]] bool isUnicast() const noexcept
+    [[nodiscard]] constexpr bool isBroadcast() const noexcept { return *this == kBroadcast; }
+
+    /** 0x01…0x7E. 0x00, 0x7F и значения вне семи бит — не unicast. */
+    [[nodiscard]] constexpr bool isUnicast() const noexcept
     {
-        return *this != kNone && !isBroadcast();
+        return v > kNone.v && v < kBroadcast.v;
     }
-    [[nodiscard]] bool isConsole() const noexcept
+
+    [[nodiscard]] constexpr bool isConsole() const noexcept
     {
         return v >= kConsoleMin.v && v <= kConsoleMax.v;
     }
-    [[nodiscard]] bool isServer() const noexcept
+
+    [[nodiscard]] constexpr bool isServer() const noexcept
     {
         return v >= kServerMin.v && v <= kServerMax.v;
     }
 
-    friend bool operator==(const addr_t& a, const addr_t& b) noexcept { return a.v == b.v; }
-    friend bool operator!=(const addr_t& a, const addr_t& b) noexcept { return a.v != b.v; }
+    friend constexpr bool operator==(const addr_t& a, const addr_t& b) noexcept { return a.v == b.v; }
+    friend constexpr bool operator!=(const addr_t& a, const addr_t& b) noexcept { return a.v != b.v; }
+    friend constexpr bool operator<(const addr_t& a, const addr_t& b) noexcept { return a.v < b.v; }
 
     template <typename S>
     void serialize(S& s)
@@ -83,6 +96,52 @@ inline constexpr addr_t addr_t::kServerMax{static_cast<uint8_t>(addr_t::kMax - 1
 static_assert(addr_t::kMax == 0x7Fu);
 static_assert(addr_t::kServerMax.v == 0x7Eu);
 
+/** Направление кадра: сначала получатель, затем источник. Это не соединение. */
+struct Route {
+    static constexpr size_t kBits = addr_t::kBits + addr_t::kBits;
+
+    addr_t dst{};
+    addr_t src{};
+
+    [[nodiscard]] constexpr Route reverse() const noexcept
+    {
+        return {src, dst};
+    }
+
+    /** Оба конца — разные unicast-адреса. Служебный src=None сюда не входит. */
+    [[nodiscard]] constexpr bool isUnicast() const noexcept
+    {
+        return src.isUnicast() && dst.isUnicast() && src != dst;
+    }
+
+    /** Источник — unicast, получатель — Broadcast. */
+    [[nodiscard]] constexpr bool isBroadcast() const noexcept
+    {
+        return src.isUnicast() && dst.isBroadcast();
+    }
+
+    template <typename S>
+    void serialize(S& s)
+    {
+        s.object(dst);
+        s.object(src);
+    }
+};
+
+static_assert(Route::kBits == 14u);
+static_assert(Route{addr_t{0x10}, addr_t{0x01}}.isUnicast());
+static_assert(Route{addr_t{0x10}, addr_t{0x01}}.reverse().dst == addr_t{0x01});
+static_assert(Route{addr_t{0x10}, addr_t{0x01}}.reverse().src == addr_t{0x10});
+static_assert(Route{addr_t{0x10}, addr_t{0x01}}.reverse().reverse().dst == addr_t{0x10});
+static_assert(Route{addr_t{0x10}, addr_t{0x01}}.reverse().reverse().src == addr_t{0x01});
+static_assert(!Route{addr_t{0x01}, addr_t{0x01}}.isUnicast());
+static_assert(Route{addr_t::kBroadcast, addr_t{0x01}}.isBroadcast());
+static_assert(!Route{addr_t::kBroadcast, addr_t{0x01}}.isUnicast());
+static_assert(!Route{addr_t{0x10}, addr_t::kNone}.isUnicast());
+static_assert(!Route{addr_t{0x10}, addr_t::kNone}.isBroadcast());
+static_assert(!Route{addr_t{0x80}, addr_t{0x01}}.isUnicast());
+static_assert(!Route{addr_t{0x10}, addr_t{0xFF}}.isBroadcast());
+
 enum class Priority : uint8_t {
     Low = 3,
     Mid = 2,
@@ -91,35 +150,39 @@ enum class Priority : uint8_t {
 };
 
 enum class Proto : uint8_t {
-    Control = 0,
-    Message = 1,
+    Ncp = 0,
+    Arp = 1,
+    Fault = 2,
+    HeartBeat = 3,
+    Message = 4,
 };
 
 struct Header {
     static constexpr size_t kPrioBits = 2;
-    static constexpr size_t kProtoBits = 1;
-    static constexpr size_t kBits = kPrioBits + addr_t::kBits + addr_t::kBits + kProtoBits;
+    static constexpr size_t kProtoBits = 3;
+    static constexpr size_t kBits = kPrioBits + Route::kBits + kProtoBits;
+    static constexpr uint8_t kProtoMax = static_cast<uint8_t>((1u << kProtoBits) - 1u);
 
     Priority prio = Priority::Low;
-    addr_t dst{};
-    addr_t src{};
-    Proto proto = Proto::Control;
+    Route route{};
+    Proto proto = Proto::Ncp;
 
     template <typename S>
     void serialize(S& s)
     {
         bitsery::custom::putBits<kPrioBits>(s, prio);
-        s.object(dst);
-        s.object(src);
+        s.object(route);
         bitsery::custom::putBits<kProtoBits>(s, proto);
     }
 };
 
 static_assert(CanLimits::kFrameBits >= Header::kBits);
-static_assert(Header::kBits == 17u);
+static_assert(Header::kBits == 19u);
+static_assert(Header::kProtoMax == 7u);
+static_assert(static_cast<uint8_t>(Proto::Message) < Header::kProtoMax);
 
 inline constexpr size_t kPayloadBits = CanLimits::kFrameBits - Header::kBits;
 
-static_assert(kPayloadBits == 76u);
+static_assert(kPayloadBits == 74u);
 
 } // namespace smcp::proto::base

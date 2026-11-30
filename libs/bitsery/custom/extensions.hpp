@@ -108,4 +108,19 @@ void putBits(S& s, T& value)
     putBits(s, value, T{}, max);
 }
 
+/**
+ * N резервных бит через putBits. N — от 1 до 64, потолок putBits для uint64_t.
+ *
+ * На записи пишутся нули. На чтении биты принимаются и отбрасываются:
+ * ненулевое значение ошибкой не является. Measure учитывает те же N бит.
+ * Позиция сдвигается на N, байтового выравнивания нет.
+ * Нехватка входа или выхода остаётся ошибкой адаптера.
+ */
+template <size_t Bits, typename S>
+void reservedBits(S& s)
+{
+    uint64_t reserved = 0;
+    putBits<Bits>(s, reserved);
+}
+
 } // namespace bitsery::custom
