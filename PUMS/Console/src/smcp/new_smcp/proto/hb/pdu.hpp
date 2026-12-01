@@ -56,8 +56,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 
 #include "bitsery/custom/extensions.hpp"
+#include "bitsery/custom/serializer.hpp"
 #include "smcp/new_smcp/proto/base/header.hpp"
 
 namespace smcp::proto::hb {
@@ -179,5 +181,76 @@ static_assert(CanLimits::dlc(kConnectFrameBits) == 3u);
 static_assert(CanLimits::dlc(kConnFrameBits) == 2u);
 static_assert(CanLimits::dlc(kPingFrameBits) == 3u);
 static_assert(CanLimits::dlc(kReservedFrameBits) == 0u);
+
+/** Допустимая пара операция/тело. Несовместимый Pdu не инстанцируется. */
+template <Op Operation, typename Body>
+constexpr bool bodyMatches() noexcept
+{
+    if constexpr (Operation == Op::Connect) {
+        return std::is_same_v<Body, Connect>;
+    } else if constexpr (Operation == Op::Ping || Operation == Op::Pong) {
+        return std::is_same_v<Body, Ping>;
+    } else if constexpr (Operation == Op::ConnectAck || Operation == Op::Busy || Operation == Op::Disconnect
+                         || Operation == Op::DisconnectAck) {
+        return std::is_same_v<Body, Conn>;
+    } else {
+        return false;
+    }
+}
+
+/**
+ * Полный PDU HeartBeat: свой заголовок и тело, без Base Header.
+ * Op задан типом и в объект не записывается.
+ * Чтение сверяет Op кадра с Operation и не принимает чужой кадр молча.
+ * Разбор входящего потока протокол делает по заголовку, без этого объекта.
+ * Специализация существует только для допустимой пары Operation и Body.
+ */
+template <Op Operation, typename Body, typename = void>
+struct Pdu;
+
+template <Op Operation, typename Body>
+struct Pdu<Operation, Body, std::enable_if_t<bodyMatches<Operation, Body>()>> {
+    static constexpr auto kId = base::Proto::HeartBeat;
+    static constexpr auto kOp = Operation;
+    static constexpr size_t kBits = Header::kBits + Body::kBits;
+    using body_type = Body;
+
+    Body body{};
+
+    template <typename S>
+    void serialize(S& s)
+    {
+        Header hdr{};
+        if constexpr (std::is_same_v<S, bitsery::custom::Reader>) {
+            s.object(hdr);
+            if (hdr.op != kOp) {
+                s.adapter().error(bitsery::ReaderError::InvalidData);
+                return;
+            }
+        } else {
+            hdr.op = kOp;
+            s.object(hdr);
+        }
+        s.object(body);
+    }
+};
+
+using ConnectPdu = Pdu<Op::Connect, Connect>;
+using ConnectAckPdu = Pdu<Op::ConnectAck, Conn>;
+using BusyPdu = Pdu<Op::Busy, Conn>;
+using PingPdu = Pdu<Op::Ping, Ping>;
+using PongPdu = Pdu<Op::Pong, Ping>;
+using DisconnectPdu = Pdu<Op::Disconnect, Conn>;
+using DisconnectAckPdu = Pdu<Op::DisconnectAck, Conn>;
+
+static_assert(ConnectPdu::kOp == Op::Connect);
+static_assert(ConnectPdu::kBits == kConnectBodyBits);
+static_assert(ConnectAckPdu::kBits == kConnBodyBits);
+static_assert(BusyPdu::kBits == kConnBodyBits);
+static_assert(PingPdu::kBits == kPingBodyBits);
+static_assert(PongPdu::kBits == kPingBodyBits);
+static_assert(DisconnectPdu::kBits == kConnBodyBits);
+static_assert(DisconnectAckPdu::kBits == kConnBodyBits);
+static_assert(std::is_same_v<decltype(PingPdu::kId), const base::Proto>);
 
 } // namespace smcp::proto::hb

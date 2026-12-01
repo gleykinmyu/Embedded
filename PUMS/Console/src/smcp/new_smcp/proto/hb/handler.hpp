@@ -1,17 +1,38 @@
 /**
  * @file new_smcp/proto/hb/handler.hpp
- * @brief Handler — состояние одного соединения HeartBeat.
+ * @brief Handler — одно соединение HeartBeat.
  *
- * Служба выбирает этот объект по адресу собеседника и передаёт ему уже
- * отобранный кадр. Фаза, conn, seq, таймеры и TxJob живут только здесь.
+ * Указатель на Handler действителен, пока find(peer) возвращает его:
+ * логическое соединение ещё не освободило слот. В onConnected и
+ * onDisconnected он действителен на время вызова. После того как слот
+ * снова isAvailable и отдан новому соединению, старый указатель означает
+ * уже другой контекст. Счётчика ссылок нет.
  *
- * Исходящий кадр — один TxJob и одно отложенное содержимое.
- * Отложенный Disconnect, DisconnectAck, Connect и ConnectAck не заменяется
- * Ping или Pong. _waitSeq становится seq только после того, как транспорт
- * принял Ping в send, а не в момент постановки в очередь.
+ * Две задачи. Ctrl шлёт Connect, ConnectAck, Disconnect, DisconnectAck.
+ * Beat шлёт Ping у Master и Pong у Slave: операция следует из роли.
+ * Указатель задачи не сравнивается в общем switch: у каждой задачи свой владелец.
  *
- * Маршрут копируется в начале операции. Поздняя смена адреса узла этот
- * кадр не переписывает.
+ * Переходы:
+ *
+ * Phase       | Role   | Событие        | Условие            | Действие                    | Дальше
+ * Idle        | —      | open           | isAvailable        | поставить Connect           | Connecting
+ * Idle        | —      | startSlave     | isAvailable        | поставить ConnectAck        | Connecting
+ * Connecting  | Master | ConnectAck     | тот же conn        | срок Ping, onConnected      | Up
+ * Connecting  | Master | Busy           | тот же conn        | снять Queued, уведомить     | Idle, Busy
+ * Connecting  | Master | тишина         | 3 периода          | снять Queued, уведомить     | Idle, Lost
+ * Connecting  | Slave  | Ack принят TX  | send вернул true   | onConnected                 | Up
+ * Connecting  | Master | close          | Connect ещё Queued | отменить Connect            | Idle, Closed
+ * Up          | Master | период         | Beat свободен      | поставить Ping              | Up
+ * Up          | Master | Pong           | seq принятого Ping | снять ожидание, обновить срок | Up
+ * Up          | Master | повторный Pong | ожидание снято     | ничего                      | Up
+ * Up          | Slave  | Ping           | тот же conn        | обновить срок, поставить Pong | Up
+ * Up          | Slave  | Connect        | тот же conn        | повторить Ack, срок не двигать | Up
+ * Up          | —      | тишина         | 3 периода          | снять Queued, уведомить     | Idle, Lost
+ * *           | —      | Disconnect     | тот же conn        | отменить Beat, поставить Ack | Closing
+ * Closing     | —      | DisconnectAck  | закрывали сами     | уведомить                   | Idle, Closed
+ * Closing     | —      | свой Ack ушёл  | закрывал собеседник | уведомить                  | Idle, Closed
+ * Closing     | —      | тишина         | Ack не пришёл      | уведомить                   | Idle, Closed
+ * Closing     | —      | close          | уже закрываемся    | второй Disconnect не слать  | Closing
  */
 
 #pragma once
@@ -20,7 +41,7 @@
 
 #include "comm/tx_job.hpp"
 #include "ms_timer.hpp"
-#include "smcp/new_smcp/proto/hb/protocol.hpp"
+#include "smcp/new_smcp/proto/hb/pdu.hpp"
 
 namespace smcp::proto::hb {
 
@@ -28,48 +49,58 @@ enum class Role : uint8_t { Master, Slave };
 
 enum class Phase : uint8_t { Idle, Connecting, Up, Closing };
 
+/** Чем закончилось последнее соединение. None — его не было или оно идёт. */
+enum class Stop : uint8_t { None, Lost, Closed, Busy };
+
 template <typename Proto>
-class Handler : public comm::ITxJobOwner {
+class Handler {
 public:
-    Handler(Proto& proto, const base::addr_t& self) noexcept
+    explicit Handler(Proto& proto) noexcept
         : _proto(proto)
-        , _self(self)
-        , _tx(*this)
+        , _ctrl(*this)
+        , _beat(*this)
     {}
 
-    ~Handler() { assert(!_tx.isBusy()); }
+    ~Handler() { assert(!_ctrl.job.isBusy() && !_beat.job.isBusy()); }
 
     [[nodiscard]] Phase phase() const noexcept { return _phase; }
     [[nodiscard]] Role role() const noexcept { return _role; }
     [[nodiscard]] base::addr_t peer() const noexcept { return _peer; }
     [[nodiscard]] uint16_t conn() const noexcept { return _conn; }
     [[nodiscard]] uint8_t periodMs() const noexcept { return _period; }
-    [[nodiscard]] uint16_t lost() const noexcept { return _lost; }
-    [[nodiscard]] uint16_t closedCount() const noexcept { return _closed; }
-    [[nodiscard]] uint16_t busyCount() const noexcept { return _busy; }
-    [[nodiscard]] bool txBusy() const noexcept { return _tx.isBusy(); }
+    [[nodiscard]] Stop reason() const noexcept { return _reason; }
+    [[nodiscard]] bool txBusy() const noexcept { return _ctrl.job.isBusy() || _beat.job.isBusy(); }
 
-    /**
-     * Master, Idle. periodMs == 0 и не-unicast отклоняются, фаза не меняется.
-     * Первый Ping — через один период после ConnectAck.
-     */
-    bool open(base::addr_t peer, uint16_t conn, uint8_t periodMs, MISC::time_t now) noexcept
+    /** Логически Idle, задачи завершены, обязательного продолжения нет. */
+    [[nodiscard]] bool isAvailable() const noexcept
     {
-        if (_phase != Phase::Idle) {
+        return _phase == Phase::Idle && !txBusy() && !_ackAgain && !_pongDue;
+    }
+
+    bool open(base::addr_t peer, uint16_t connId, uint8_t periodMs, MISC::time_t now) noexcept
+    {
+        if (!isAvailable() || periodMs == 0u || !peer.isUnicast()) {
             return false;
         }
-        if (periodMs == 0u || !_self.isUnicast() || !peer.isUnicast() || peer == _self) {
+        begin(Role::Master, peer, connId, periodMs);
+        if (!arm(Ctrl::Connect)) {
+            idle();
             return false;
         }
-        _role = Role::Master;
-        _peer = peer;
-        _conn = conn;
-        _period = periodMs;
-        _seq = 0;
-        _waitSeq = 0;
-        _pingOut = false;
-        _route = base::Route{_peer, _self};
-        if (!post(Op::Connect, conn, periodMs)) {
+        _phase = Phase::Connecting;
+        _told = true;
+        armWatch(now);
+        return true;
+    }
+
+    /** Slave остаётся Connecting, пока транспорт не примет ConnectAck. */
+    bool startSlave(base::addr_t peer, const Connect& body, MISC::time_t now) noexcept
+    {
+        if (!isAvailable() || body.periodMs == 0u || !peer.isUnicast()) {
+            return false;
+        }
+        begin(Role::Slave, peer, body.conn.conn, body.periodMs);
+        if (!arm(Ctrl::ConnectAck)) {
             idle();
             return false;
         }
@@ -78,27 +109,6 @@ public:
         return true;
     }
 
-    /** Новый slave-контекст. Служба уже выбрала этот свободный Handler. */
-    bool startSlave(const base::Header& header, const Connect& body, MISC::time_t now) noexcept
-    {
-        if (_phase != Phase::Idle || body.periodMs == 0u || !toSelf(header)) {
-            return false;
-        }
-        _role = Role::Slave;
-        _peer = header.route.src;
-        _conn = body.conn.conn;
-        _period = body.periodMs;
-        _route = base::Route{_peer, _self};
-        if (!post(Op::ConnectAck, _conn, 0)) {
-            idle();
-            return false;
-        }
-        _phase = Phase::Up;
-        armWatch(now);
-        return true;
-    }
-
-    /** Локальное закрытие. Повтор в Closing ничего не шлёт ещё раз. */
     bool close(MISC::time_t now) noexcept
     {
         if (_phase == Phase::Idle) {
@@ -107,231 +117,389 @@ public:
         if (_phase == Phase::Closing) {
             return true;
         }
+        _localClose = true;
         _phase = Phase::Closing;
-        _nextPing.stop();
-        if (!post(Op::Disconnect, _conn, 0)) {
-            end(&_closed, true);
-            return false;
+        _pongDue = false;
+        _ackAgain = false;
+        _expect = false;
+        cancelBeat();
+        if (_ctrl.job.status() == comm::Job::Status::Queued
+            && (_ctrl.kind == Ctrl::Connect || _ctrl.kind == Ctrl::ConnectAck)) {
+            _ctrl.kind = Ctrl::None;
+            (void)_proto.cancelTx(_ctrl.job);
+            finish(Stop::Closed);
+            return true;
+        }
+        if (!_ctrl.job.isBusy() && !arm(Ctrl::Disconnect)) {
+            finish(Stop::Closed);
+            return true;
         }
         armWatch(now);
         return true;
     }
 
-    /**
-     * Срок тишины и период Ping. Вызывать после приёма этого шага,
-     * чтобы пришедший кадр успел сдвинуть срок.
-     */
+    /** Остановка протокола. Новых кадров не ставит. Active доотправляется. */
+    void release() noexcept
+    {
+        const bool live = _phase != Phase::Idle;
+        _pongDue = false;
+        _ackAgain = false;
+        _expect = false;
+        _localClose = false;
+        _nextPing.stop();
+        _deadline.stop();
+        if (_beat.job.status() == comm::Job::Status::Queued) {
+            (void)_proto.cancelTx(_beat.job);
+        }
+        if (_ctrl.job.status() == comm::Job::Status::Queued) {
+            _ctrl.kind = Ctrl::None;
+            (void)_proto.cancelTx(_ctrl.job);
+        }
+        _phase = Phase::Idle;
+        if (live) {
+            _reason = Stop::Closed;
+            tell(Stop::Closed);
+        }
+    }
+
     void tick(MISC::time_t now) noexcept
     {
         if (_phase == Phase::Idle) {
             return;
         }
         if (_deadline.isRunning() && _deadline.timedOut(now)) {
-            if (_phase == Phase::Closing) {
-                end(&_closed, true);
-            } else {
-                end(&_lost, true);
-            }
+            finish(_phase == Phase::Closing ? Stop::Closed : Stop::Lost);
             return;
         }
         if (_phase == Phase::Up && _role == Role::Master && _nextPing.isRunning() && _nextPing.timedOut(now)) {
-            if (post(Op::Ping, _conn, _seq)) {
-                _seq = static_cast<uint8_t>(_seq + 1u);
-            }
+            (void)armPing();
             _nextPing.start(now, _period);
+        }
+        if (_phase == Phase::Up && _role == Role::Slave && _pongDue && !_beat.job.isBusy()) {
+            (void)armPong(_echo);
         }
     }
 
-    /** Повторный Connect того же conn. Новый conn сюда не принимается. */
-    bool onConnect(const base::Header& header, const Connect& body, MISC::time_t now) noexcept
+    /** Тот же conn. Срок тишины не двигается. */
+    bool onConnect(const Connect& body) noexcept
     {
-        if (body.periodMs == 0u || !mine(header, body.conn.conn)) {
+        if (_role != Role::Slave || body.periodMs == 0u || body.conn.conn != _conn) {
             return false;
         }
-        if (_role != Role::Slave || _phase != Phase::Up) {
+        if (_phase != Phase::Connecting && _phase != Phase::Up) {
             return false;
         }
-        armWatch(now);
-        (void)post(Op::ConnectAck, _conn, 0);
+        if (_phase == Phase::Up) {
+            if (_ctrl.job.status() == comm::Job::Status::Active) {
+                _ackAgain = true;
+            } else if (!_ctrl.job.isBusy()) {
+                (void)arm(Ctrl::ConnectAck);
+            }
+        }
         return true;
     }
 
-    bool onConnectAck(const base::Header& header, const Conn& body, MISC::time_t now) noexcept
+    bool onConnectAck(const Conn& body, MISC::time_t now) noexcept
     {
-        if (_phase != Phase::Connecting || !mine(header, body.conn)) {
+        if (_phase != Phase::Connecting || _role != Role::Master || body.conn != _conn) {
             return false;
         }
         _phase = Phase::Up;
         armWatch(now);
         _nextPing.start(now, _period);
+        _proto.connected(*this);
         return true;
     }
 
-    bool onBusy(const base::Header& header, const Conn& body) noexcept
+    bool onBusy(const Conn& body) noexcept
     {
-        if (_phase != Phase::Connecting || !mine(header, body.conn)) {
+        if (_phase != Phase::Connecting || body.conn != _conn) {
             return false;
         }
-        end(&_busy, true);
+        finish(Stop::Busy);
         return true;
     }
 
-    bool onPing(const base::Header& header, const Ping& body, MISC::time_t now) noexcept
+    bool onPing(const Ping& body, MISC::time_t now) noexcept
     {
-        if (_phase != Phase::Up || _role != Role::Slave || !mine(header, body.conn.conn)) {
+        if (_phase != Phase::Up || _role != Role::Slave || body.conn.conn != _conn) {
             return false;
         }
         armWatch(now);
-        (void)post(Op::Pong, _conn, body.seq);
+        notePong(body.seq);
         return true;
     }
 
-    bool onPong(const base::Header& header, const Ping& body, MISC::time_t now) noexcept
+    bool onPong(const Ping& body, MISC::time_t now) noexcept
     {
-        if (_phase != Phase::Up || _role != Role::Master || !mine(header, body.conn.conn)) {
-            return false;
-        }
-        if (!_pingOut || body.seq != _waitSeq) {
+        if (_phase != Phase::Up || _role != Role::Master || body.conn.conn != _conn) {
             return true;
         }
+        if (!_expect || body.seq != _expectSeq) {
+            return true;
+        }
+        _expect = false;
         armWatch(now);
         return true;
     }
 
-    bool onDisconnect(const base::Header& header, const Conn& body) noexcept
+    bool onDisconnect(const Conn& body) noexcept
     {
-        if (_phase == Phase::Idle || !mine(header, body.conn)) {
+        if (_phase == Phase::Idle || body.conn != _conn) {
             return false;
         }
-        end(&_closed, true);
-        (void)post(Op::DisconnectAck, _conn, 0);
+        _localClose = false;
+        _ackAgain = false;
+        _phase = Phase::Closing;
+        _pongDue = false;
+        _expect = false;
+        cancelBeat();
+        if (!_ctrl.job.isBusy() && !arm(Ctrl::DisconnectAck)) {
+            finish(Stop::Closed);
+        }
         return true;
     }
 
-    bool onDisconnectAck(const base::Header& header, const Conn& body) noexcept
+    bool onDisconnectAck(const Conn& body) noexcept
     {
-        if (_phase != Phase::Closing || !mine(header, body.conn)) {
+        if (_phase != Phase::Closing || !_localClose || body.conn != _conn) {
             return false;
         }
-        end(&_closed, true);
+        finish(Stop::Closed);
         return true;
     }
 
 private:
-    struct Pending {
-        bool valid = false;
-        Op op = Op::Connect;
-        uint16_t conn = 0;
-        uint8_t extra = 0;
+    enum class Ctrl : uint8_t { None, Connect, ConnectAck, Disconnect, DisconnectAck };
+
+    struct CtrlJob : comm::ITxJobOwner {
+        Handler& self;
+        comm::TxJob job;
+        Ctrl kind = Ctrl::None;
+
+        explicit CtrlJob(Handler& owner) noexcept
+            : self(owner)
+            , job(*this)
+        {}
+
+        void onTxReady(comm::TxJob& tx) noexcept override { self.sendCtrl(tx); }
+        void onTxDone(comm::TxJob& tx) noexcept override { self.doneCtrl(tx); }
     };
 
-    void onTxReady(comm::TxJob& job) noexcept override
+    struct BeatJob : comm::ITxJobOwner {
+        Handler& self;
+        comm::TxJob job;
+
+        explicit BeatJob(Handler& owner) noexcept
+            : self(owner)
+            , job(*this)
+        {}
+
+        void onTxReady(comm::TxJob& tx) noexcept override { self.sendBeat(tx); }
+        void onTxDone(comm::TxJob&) noexcept override { self.doneBeat(); }
+    };
+
+    void sendCtrl(comm::TxJob& job) noexcept
     {
-        if (!_armed.valid) {
-            return;
-        }
-        Header hdr{};
-        hdr.op = _armed.op;
-        switch (_armed.op) {
-        case Op::Connect: {
-            Connect body{};
-            body.conn.conn = _armed.conn;
-            body.periodMs = _armed.extra;
-            (void)_proto.send(job, _route, hdr, body);
-            break;
-        }
-        case Op::Ping: {
-            Ping body{};
-            body.conn.conn = _armed.conn;
-            body.seq = _armed.extra;
-            if (_proto.send(job, _route, hdr, body)) {
-                _waitSeq = _armed.extra;
-                _pingOut = true;
-            }
-            break;
-        }
-        case Op::Pong: {
-            Ping body{};
-            body.conn.conn = _armed.conn;
-            body.seq = _armed.extra;
-            (void)_proto.send(job, _route, hdr, body);
-            break;
-        }
-        default: {
-            Conn body{};
-            body.conn = _armed.conn;
-            (void)_proto.send(job, _route, hdr, body);
-            break;
-        }
+        const bool sent = emit(job, _ctrl.kind);
+        if (sent && _role == Role::Slave && _phase == Phase::Connecting && _ctrl.kind == Ctrl::ConnectAck) {
+            _phase = Phase::Up;
+            _told = true;
+            _proto.connected(*this);
         }
     }
 
-    void onTxDone(comm::TxJob&) noexcept override
+    void doneCtrl(comm::TxJob& job) noexcept
     {
-        _armed.valid = false;
-        if (!_next.valid) {
+        const Ctrl sent = _ctrl.kind;
+        _ctrl.kind = Ctrl::None;
+        if (_phase == Phase::Idle) {
             return;
         }
-        if (_phase == Phase::Idle && _next.op != Op::DisconnectAck) {
-            _next.valid = false;
+        if (job.status() != comm::Job::Status::Ok) {
+            finish(_phase == Phase::Connecting ? Stop::Lost : Stop::Closed);
             return;
         }
-        const Pending next = _next;
-        _next.valid = false;
-        (void)enqueue(next);
+        if (_phase == Phase::Closing && !_localClose && sent != Ctrl::DisconnectAck) {
+            if (!arm(Ctrl::DisconnectAck)) {
+                finish(Stop::Closed);
+            }
+            return;
+        }
+        if (_phase == Phase::Closing && _localClose && (sent == Ctrl::Connect || sent == Ctrl::ConnectAck)) {
+            if (!arm(Ctrl::Disconnect)) {
+                finish(Stop::Closed);
+            }
+            return;
+        }
+        if (_ackAgain && _phase == Phase::Up) {
+            _ackAgain = false;
+            (void)arm(Ctrl::ConnectAck);
+            return;
+        }
+        if (sent == Ctrl::DisconnectAck && _phase == Phase::Closing && !_localClose) {
+            finish(Stop::Closed);
+        }
     }
 
-    bool post(Op op, uint16_t conn, uint8_t extra) noexcept
+    void sendBeat(comm::TxJob& job) noexcept
     {
-        Pending pending{};
-        pending.valid = true;
-        pending.op = op;
-        pending.conn = conn;
-        pending.extra = extra;
-        if (_armed.valid || _tx.isBusy()) {
-            if (_next.valid && rank(op) < rank(_next.op)) {
-                return false;
+        if (_role == Role::Master) {
+            PingPdu pdu{};
+            pdu.body.conn.conn = _conn;
+            pdu.body.seq = _seq;
+            if (_proto.send(job, pdu, _peer)) {
+                _expect = true;
+                _expectSeq = _seq;
+                _seq = static_cast<uint8_t>(_seq + 1u);
             }
-            _next = pending;
+            return;
+        }
+        PongPdu pdu{};
+        pdu.body.conn.conn = _conn;
+        pdu.body.seq = _echo;
+        (void)_proto.send(job, pdu, _peer);
+    }
+
+    void doneBeat() noexcept
+    {
+        if (_phase == Phase::Up && _role == Role::Slave && _pongDue) {
+            (void)armPong(_echo);
+        }
+    }
+
+    bool emit(comm::TxJob& job, Ctrl kind) noexcept
+    {
+        if (kind == Ctrl::Connect) {
+            ConnectPdu pdu{};
+            pdu.body.conn.conn = _conn;
+            pdu.body.periodMs = _period;
+            return _proto.send(job, pdu, _peer);
+        }
+        if (kind == Ctrl::ConnectAck) {
+            ConnectAckPdu pdu{};
+            pdu.body.conn = _conn;
+            return _proto.send(job, pdu, _peer);
+        }
+        if (kind == Ctrl::Disconnect) {
+            DisconnectPdu pdu{};
+            pdu.body.conn = _conn;
+            return _proto.send(job, pdu, _peer);
+        }
+        if (kind == Ctrl::DisconnectAck) {
+            DisconnectAckPdu pdu{};
+            pdu.body.conn = _conn;
+            return _proto.send(job, pdu, _peer);
+        }
+        return false;
+    }
+
+    bool arm(Ctrl kind) noexcept
+    {
+        if (_ctrl.job.status() == comm::Job::Status::Queued) {
+            _ctrl.kind = kind;
             return true;
         }
-        return enqueue(pending);
-    }
-
-    bool enqueue(const Pending& pending) noexcept
-    {
-        _armed = pending;
-        _armed.valid = true;
-        if (!_proto.requestTx(_tx)) {
-            _armed.valid = false;
+        if (_ctrl.job.isBusy()) {
+            return false;
+        }
+        _ctrl.kind = kind;
+        if (!_proto.requestTx(_ctrl.job)) {
+            _ctrl.kind = Ctrl::None;
             return false;
         }
         return true;
     }
 
+    bool armPing() noexcept
+    {
+        if (_beat.job.isBusy() || _phase != Phase::Up || _role != Role::Master) {
+            return false;
+        }
+        return _proto.requestTx(_beat.job);
+    }
+
+    bool armPong(uint8_t seq) noexcept
+    {
+        _echo = seq;
+        _pongDue = false;
+        if (_beat.job.isBusy()) {
+            _pongDue = true;
+            return false;
+        }
+        if (!_proto.requestTx(_beat.job)) {
+            _pongDue = true;
+            return false;
+        }
+        return true;
+    }
+
+    void notePong(uint8_t seq) noexcept
+    {
+        _echo = seq;
+        if (_beat.job.status() == comm::Job::Status::Active) {
+            _pongDue = true;
+            return;
+        }
+        if (_beat.job.status() == comm::Job::Status::Queued) {
+            return;
+        }
+        (void)armPong(seq);
+    }
+
+    void cancelBeat() noexcept
+    {
+        _nextPing.stop();
+        _pongDue = false;
+        if (_beat.job.status() == comm::Job::Status::Queued) {
+            (void)_proto.cancelTx(_beat.job);
+        }
+    }
+
+    void begin(Role who, base::addr_t peer, uint16_t connId, uint8_t periodMs) noexcept
+    {
+        _role = who;
+        _peer = peer;
+        _conn = connId;
+        _period = periodMs;
+        _seq = 0;
+        _expect = false;
+        _pongDue = false;
+        _ackAgain = false;
+        _localClose = false;
+        _told = false;
+        _reason = Stop::None;
+        _ctrl.kind = Ctrl::None;
+    }
+
     void armWatch(MISC::time_t now) noexcept
     {
-        const MISC::time_t window =
-            static_cast<MISC::time_t>(_period) * static_cast<MISC::time_t>(kMissLimit);
+        const MISC::time_t window = static_cast<MISC::time_t>(_period) * static_cast<MISC::time_t>(kMissLimit);
         _deadline.start(now, window);
     }
 
-    /** @a dropTx снимает ещё не начатую передачу. Уже Active кадр доотправляется. */
-    void end(uint16_t* counter, bool dropTx) noexcept
+    void finish(Stop why) noexcept
     {
         _phase = Phase::Idle;
+        _reason = why;
+        _localClose = false;
+        _ackAgain = false;
         _deadline.stop();
-        _nextPing.stop();
-        _pingOut = false;
-        if (dropTx) {
-            _next.valid = false;
-            if (_tx.status() == comm::Job::Status::Queued) {
-                (void)_proto.cancelTx(_tx);
-            }
+        cancelBeat();
+        if (_ctrl.job.status() == comm::Job::Status::Queued) {
+            _ctrl.kind = Ctrl::None;
+            (void)_proto.cancelTx(_ctrl.job);
         }
-        if (counter != nullptr) {
-            ++*counter;
+        tell(why);
+    }
+
+    void tell(Stop why) noexcept
+    {
+        if (!_told) {
+            return;
         }
+        _told = false;
+        _proto.disconnected(*this, why);
     }
 
     void idle() noexcept
@@ -339,56 +507,30 @@ private:
         _phase = Phase::Idle;
         _deadline.stop();
         _nextPing.stop();
-        _pingOut = false;
-        _armed.valid = false;
-        _next.valid = false;
-    }
-
-    [[nodiscard]] bool toSelf(const base::Header& header) const noexcept
-    {
-        return header.route.isUnicast() && header.route.dst == _self;
-    }
-
-    [[nodiscard]] bool mine(const base::Header& header, uint16_t conn) const noexcept
-    {
-        return toSelf(header) && header.route.src == _peer && conn == _conn;
-    }
-
-    static int rank(Op op) noexcept
-    {
-        switch (op) {
-        case Op::Disconnect:
-        case Op::DisconnectAck:
-            return 3;
-        case Op::Connect:
-        case Op::ConnectAck:
-            return 2;
-        case Op::Pong:
-            return 1;
-        case Op::Ping:
-            return 0;
-        default:
-            return 0;
-        }
+        _expect = false;
+        _pongDue = false;
+        _ackAgain = false;
+        _told = false;
+        _ctrl.kind = Ctrl::None;
     }
 
     Proto& _proto;
-    const base::addr_t& _self;
-    comm::TxJob _tx;
-    base::Route _route{};
+    CtrlJob _ctrl;
+    BeatJob _beat;
     base::addr_t _peer{};
     Role _role = Role::Slave;
     Phase _phase = Phase::Idle;
+    Stop _reason = Stop::None;
     uint16_t _conn = 0;
     uint8_t _period = kDefaultPeriodMs;
     uint8_t _seq = 0;
-    uint8_t _waitSeq = 0;
-    bool _pingOut = false;
-    uint16_t _lost = 0;
-    uint16_t _closed = 0;
-    uint16_t _busy = 0;
-    Pending _armed{};
-    Pending _next{};
+    uint8_t _expectSeq = 0;
+    uint8_t _echo = 0;
+    bool _expect = false;
+    bool _pongDue = false;
+    bool _ackAgain = false;
+    bool _localClose = false;
+    bool _told = false;
     MISC::MsTimer _deadline{};
     MISC::MsTimer _nextPing{};
 };

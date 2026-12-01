@@ -37,12 +37,27 @@
 #include <cassert>
 #include <cstddef>
 #include <mutex>
+#include <type_traits>
+#include <utility>
 
 #include "comm/flag_guard.hpp"
 #include "comm/tx_job.hpp"
 #include "ms_timer.hpp"
 
 namespace comm {
+
+/** true, если Upper::onReceive принимает Reader и момент tick. */
+template <typename Upper, typename Reader>
+struct RxAcceptsTime {
+    template <typename U>
+    static auto probe(int)
+        -> decltype(std::declval<U&>().onReceive(std::declval<Reader&>(), MISC::time_t{}), std::true_type{});
+
+    template <typename>
+    static auto probe(...) -> std::false_type;
+
+    static constexpr bool value = decltype(probe<Upper>(0))::value;
+};
 
 template <typename Derived>
 class Transport : private JobList<TxJob> {
@@ -86,7 +101,8 @@ public:
 
     /**
      * Один проход обслуживания. Верхний уровень — аргумент, транспорт его не хранит.
-     * @a Upper предоставляет onReceive(Reader&).
+     * @a Upper предоставляет onReceive(Reader&) либо onReceive(Reader&, time).
+     * Второй аргумент — now этого tick. Старый обработчик с одним аргументом остаётся.
      * Закрытое оборудование не останавливает доставку уже лежащих в _done итогов.
      */
     template <typename Upper>
@@ -99,7 +115,7 @@ public:
         self().onTick(now);
         serviceTxDone();
         JobList<TxJob>::tick();
-        self().receive([&](auto& reader) { upper.onReceive(reader); });
+        self().receive([&](auto& reader) { deliverRx(upper, reader, now); });
         serviceTxReady();
         JobList<TxJob>::tick();
     }
@@ -107,6 +123,16 @@ public:
 protected:
     Transport() = default;
     ~Transport() = default;
+
+    template <typename Upper, typename Reader>
+    static void deliverRx(Upper& upper, Reader& reader, MISC::time_t now)
+    {
+        if constexpr (RxAcceptsTime<Upper, Reader>::value) {
+            upper.onReceive(reader, now);
+        } else {
+            upper.onReceive(reader);
+        }
+    }
 
     [[nodiscard]] Derived& self() noexcept { return static_cast<Derived&>(*this); }
     [[nodiscard]] const Derived& self() const noexcept { return static_cast<const Derived&>(*this); }

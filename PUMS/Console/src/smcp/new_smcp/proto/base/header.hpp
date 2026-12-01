@@ -149,6 +149,16 @@ enum class Priority : uint8_t {
     Max = 0,
 };
 
+/**
+ * Параметры передачи для BaseProtocol. Это не поля кадра и не Route.
+ * peer — собеседник относительно локального узла: при передаче он становится dst.
+ * Собственный адрес, Proto и направление кадра сюда не входят.
+ */
+struct Params {
+    addr_t peer{};
+    Priority prio = Priority::Low;
+};
+
 enum class Proto : uint8_t {
     Ncp = 0,
     Arp = 1,

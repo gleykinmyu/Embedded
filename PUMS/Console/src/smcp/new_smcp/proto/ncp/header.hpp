@@ -50,6 +50,7 @@ struct Header {
     static constexpr size_t kOpBits = 3;
     static constexpr size_t kBits = kOpBits;
     static constexpr uint8_t kOpMax = static_cast<uint8_t>((1u << kOpBits) - 1u);
+    static constexpr auto kId = base::Proto::Ncp;
 
     Op op = Op::Probe;
 

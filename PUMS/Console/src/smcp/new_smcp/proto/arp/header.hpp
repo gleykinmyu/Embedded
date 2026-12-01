@@ -54,6 +54,7 @@ struct Header {
     /** Op и Rsv. Эта часть вместе с Base заполняет CAN ID. */
     static constexpr size_t kPrefixBits = kOpBits + kReservedBits;
     static constexpr size_t kBits = kPrefixBits + Name::kBits;
+    static constexpr auto kId = base::Proto::Arp;
 
     Op op = Op::Req;
     Name name{};

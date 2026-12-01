@@ -45,6 +45,7 @@ struct Header {
     static constexpr size_t kDetailBits = 8;
     static constexpr size_t kReservedBits = 2;
     static constexpr size_t kBits = kDetailBits + kReservedBits;
+    static constexpr auto kId = base::Proto::Fault;
 
     uint8_t detail = 0;
 

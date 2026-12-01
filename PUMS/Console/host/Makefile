@@ -111,9 +111,7 @@ PROTO_CHECK := $(BUILD)/proto_check
 PROTO_IMPL := \
 	$(ROOT)/src/smcp/new_smcp/proto/base/protocol.hpp \
 	$(ROOT)/src/smcp/new_smcp/proto/arp/protocol.hpp \
-	$(ROOT)/src/smcp/new_smcp/proto/arp/service.hpp \
 	$(ROOT)/src/smcp/new_smcp/proto/hb/protocol.hpp \
-	$(ROOT)/src/smcp/new_smcp/proto/hb/service.hpp \
 	$(ROOT)/src/smcp/new_smcp/proto/hb/handler.hpp \
 	$(EMBEDDED)/libs/comm/protocol.hpp
 

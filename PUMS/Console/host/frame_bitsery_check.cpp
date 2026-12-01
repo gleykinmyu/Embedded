@@ -1440,6 +1440,83 @@ void testRoute()
 
 } // namespace
 
+void testTypedHeartBeat()
+{
+    using smcp::proto::base::Header;
+    using smcp::proto::base::Proto;
+    using smcp::proto::hb::BusyPdu;
+    using smcp::proto::hb::ConnectAckPdu;
+    using smcp::proto::hb::ConnectPdu;
+    using smcp::proto::hb::DisconnectAckPdu;
+    using smcp::proto::hb::DisconnectPdu;
+    using smcp::proto::hb::PingPdu;
+    using smcp::proto::hb::PongPdu;
+
+    auto checkPdu = [&](auto& pdu, Header base, const uint8_t* exp, size_t n, size_t frameBits, const char* what) {
+        uint8_t buf[16]{};
+        const auto got = writeWith(buf, sizeof buf, [&](auto& s) {
+            s.object(base);
+            s.object(pdu);
+        });
+        checkPair(got, measureWith([&](auto& s) {
+                      s.object(base);
+                      s.object(pdu);
+                  }),
+                  frameBits, what);
+        check(got.bytes == n, what);
+        expectBytes(buf, got.bytes, exp, what);
+        check(bitsAt(buf, smcp::proto::base::Header::kBits + 3u, 7) == 0u, what);
+    };
+
+    ConnectPdu connect{};
+    connect.body.conn.conn = 7;
+    connect.body.periodMs = 25;
+    const uint8_t connectExp[] = {0x08, 0x01, 0x60, 0x00, 0x38, 0x00, 0xC8};
+    checkPdu(connect, baseOf(Proto::HeartBeat, 0x10, 0x01), connectExp, sizeof connectExp, smcp::proto::hb::kConnectFrameBits,
+             "typed connect");
+
+    PingPdu ping{};
+    ping.body.conn.conn = 7;
+    ping.body.seq = 9;
+    const uint8_t pingExp[] = {0x08, 0x01, 0x6C, 0x00, 0x38, 0x00, 0x48};
+    checkPdu(ping, baseOf(Proto::HeartBeat, 0x10, 0x01), pingExp, sizeof pingExp, smcp::proto::hb::kPingFrameBits, "typed ping");
+
+    PongPdu pong{};
+    pong.body.conn.conn = 7;
+    pong.body.seq = 9;
+    const uint8_t pongExp[] = {0x00, 0x90, 0x70, 0x00, 0x38, 0x00, 0x48};
+    checkPdu(pong, baseOf(Proto::HeartBeat, 0x01, 0x10), pongExp, sizeof pongExp, smcp::proto::hb::kPingFrameBits, "typed pong");
+
+    ConnectAckPdu ack{};
+    ack.body.conn = 4;
+    const uint8_t ackExp[] = {0x00, 0x90, 0x64, 0x00, 0x20, 0x00};
+    checkPdu(ack, baseOf(Proto::HeartBeat, 0x01, 0x10), ackExp, sizeof ackExp, smcp::proto::hb::kConnFrameBits, "typed ack");
+
+    BusyPdu busy{};
+    busy.body.conn = 7;
+    const uint8_t busyExp[] = {0x00, 0x90, 0x68, 0x00, 0x38, 0x00};
+    checkPdu(busy, baseOf(Proto::HeartBeat, 0x01, 0x10), busyExp, sizeof busyExp, smcp::proto::hb::kConnFrameBits, "typed busy");
+
+    DisconnectPdu disc{};
+    disc.body.conn = 4;
+    const uint8_t discExp[] = {0x08, 0x01, 0x74, 0x00, 0x20, 0x00};
+    checkPdu(disc, baseOf(Proto::HeartBeat, 0x10, 0x01), discExp, sizeof discExp, smcp::proto::hb::kConnFrameBits, "typed disc");
+
+    DisconnectAckPdu dack{};
+    dack.body.conn = 4;
+    const uint8_t dackExp[] = {0x00, 0x90, 0x78, 0x00, 0x20, 0x00};
+    checkPdu(dack, baseOf(Proto::HeartBeat, 0x01, 0x10), dackExp, sizeof dackExp, smcp::proto::hb::kConnFrameBits, "typed dack");
+
+    uint8_t wire[16]{};
+    const auto pingWrite = writeWith(wire, sizeof wire, [&](auto& s) { s.object(ping); });
+    PongPdu foreign{};
+    bitsery::custom::Reader reader{bitsery::custom::msb::InputAdapter<>{wire, pingWrite.bytes}};
+    reader.object(foreign);
+    check(reader.adapter().error() == bitsery::ReaderError::InvalidData, "pong rejects ping op");
+    check(foreign.body.seq == 0, "rejected pdu keeps its body");
+    static_assert(sizeof(PingPdu) == sizeof(smcp::proto::hb::Ping), "pdu stores only the body");
+}
+
 int main()
 {
     testRoute();
@@ -1448,6 +1525,7 @@ int main()
     testArp();
     testFault();
     testHeartBeat();
+    testTypedHeartBeat();
     testMessage();
     testSegmentLengths();
     if (g_fail != 0) {

@@ -12,6 +12,7 @@
 
 #include "comm/frame.hpp"
 #include "comm/protocol.hpp"
+#include "comm/iservice.hpp"
 
 #include "comm/flag_guard.hpp"
 #include "comm/tx_job.hpp"
