@@ -127,14 +127,15 @@ Status Transport::transactUnlocked(
         }
     }
 
+    // Кадр без терминатора (CR / ETX / ACK) не ответ: обрезанный или мусорный хвост не успех.
+    // Принятые байты остаются в rx и *rx_len только для диагностики.
     if (rx_len != nullptr) {
         *rx_len = got;
     }
     if (got > 0) {
         emitTrace('R', rx, got);
-        return Status::Ok;
     }
-    return Status::Timeout;
+    return (got >= rx_cap) ? Status::Buffer : Status::Timeout;
 }
 
 } // namespace ccam

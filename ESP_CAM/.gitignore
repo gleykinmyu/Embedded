@@ -18,4 +18,10 @@ status.html.inc
 __pycache__/
 *.pyc
 compile_commands.json
+build/host/
+build/hw/
+build/hw/.session
 sdkconfig.esp32_eth01_ota
+
+# Локальный handoff между чатами Cursor (оркестратор); уберите строку, если хотите версионировать
+.cursor/state/HANDOFF.md

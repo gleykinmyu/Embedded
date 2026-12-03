@@ -25,6 +25,7 @@ private:
     static int cmd_preset(void *ctx, int argc, char **argv);
     static int cmd_pos(void *ctx, int argc, char **argv);
     static int cmd_raw(void *ctx, int argc, char **argv);
+    static int cmd_passwd(void *ctx, int argc, char **argv);
 
     void reg(const char *name, const char *help, const char *hint, int (*fn)(void *, int, char **));
     static uint8_t rate_arg(Ph350Ctrl &pt, int argc, char **argv, int idx);

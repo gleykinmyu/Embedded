@@ -98,14 +98,22 @@ esp_err_t send_json(httpd_req_t *req, const char *status, const char *body)
     return httpd_resp_send(req, body, HTTPD_RESP_USE_STRLEN);
 }
 
-esp_err_t send_error_text(httpd_req_t *req, const char *status, const char *code, const char *message)
+esp_err_t send_error_text(httpd_req_t *req, const char *status, const char *code, const char *message,
+                          const char *details_json = nullptr)
 {
     char esc[160];
     json_escape(message ? message : "", esc, sizeof(esc));
-    char buf[320];
-    const int n = snprintf(buf, sizeof(buf),
-                           "{\"ok\":false,\"error\":{\"code\":\"%s\",\"message\":\"%s\"}}",
-                           code, esc);
+    char buf[448];
+    int n = 0;
+    if (details_json != nullptr && details_json[0] != '\0') {
+        n = snprintf(buf, sizeof(buf),
+                     "{\"ok\":false,\"error\":{\"code\":\"%s\",\"message\":\"%s\",\"details\":%s}}",
+                     code, esc, details_json);
+    } else {
+        n = snprintf(buf, sizeof(buf),
+                     "{\"ok\":false,\"error\":{\"code\":\"%s\",\"message\":\"%s\"}}",
+                     code, esc);
+    }
     if (n <= 0 || static_cast<size_t>(n) >= sizeof(buf)) {
         return ESP_FAIL;
     }
@@ -137,6 +145,31 @@ esp_err_t http_send_error(httpd_req_t *req, HttpError err, const char *message)
 {
     const ErrMap m = map_error(err);
     return send_error_text(req, m.status, m.code, message);
+}
+
+esp_err_t http_send_error_details(httpd_req_t *req, HttpError err, const char *message, const char *details_json)
+{
+    const ErrMap m = map_error(err);
+    return send_error_text(req, m.status, m.code, message, details_json);
+}
+
+esp_err_t http_send_device_failure(httpd_req_t *req, ccam::Status st, const char *details_json)
+{
+    switch (st) {
+    case ccam::Status::Io:
+        return http_send_error_details(req, HttpError::DeviceIo, "device io", details_json);
+    case ccam::Status::Timeout:
+        return http_send_error_details(req, HttpError::DeviceTimeout, "device timeout", details_json);
+    case ccam::Status::Nack:
+    case ccam::Status::Param:
+        /* Тело уже проверено: отказ слоя устройства — не ошибка клиента. */
+        return http_send_error_details(req, HttpError::DeviceRejected, "device rejected", details_json);
+    case ccam::Status::Buffer:
+        return http_send_error_details(req, HttpError::Buffer, "response buffer", details_json);
+    case ccam::Status::Ok:
+        break;
+    }
+    return http_send_error_details(req, HttpError::Internal, "internal", details_json);
 }
 
 esp_err_t http_send_status(httpd_req_t *req, ccam::Status st)

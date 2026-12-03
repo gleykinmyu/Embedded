@@ -24,28 +24,28 @@ function applyOsdLabels(){
   const left=$('osd_left'), right=$('osd_right'), hint=$('osd_hint');
 
   if(studio){
-    /* E650: Item↑ = Menu(DPG); Item↓ = ITEM(DIT); NO / YES(Enter) = значение */
-    osdSetBtn(up, 'menu_sw', 'Item ↑', 'DPG · Menu (Item Up)', true);
+    /* E650: Item↓ = ITEM(DIT); NO / YES(Enter) = значение. Item↑ = Menu (DPG): в REST ключа нет — скрыт. */
+    osdSetBtn(up, 'menu_sw', 'Item ↑', 'DPG · Menu (Item Up)', false);
     osdSetBtn(down, 'item_sw', 'Item ↓', 'DIT · следующая строка (Item Down)', true);
     osdSetBtn(no, 'no_sw', 'NO −', 'DDW · − значение', true);
     osdSetBtn(yes, 'yes_sw', 'YES (Enter)', 'DUP · + значение / Enter', true);
     osdSetBtn(menu, null, null, null, false);
     osdSetBtn(mid, null, null, null, false);
-    if(hint) hint.textContent='E650: Item↑=Menu · Item↓=строки · NO / YES(Enter)=значение';
+    if(hint) hint.textContent='E650: Item↓=строки · NO / YES(Enter)=значение';
   }else{
     /* HE/UE: ↑↓ строки; Enter=DIT; Menu=DPG; ←→ только HE130 (cap) */
     osdSetBtn(up, 'yes_sw', '▲ Up', 'DUP · вверх по меню', true);
     osdSetBtn(down, 'no_sw', '▼ Down', 'DDW · вниз по меню', true);
     osdSetBtn(mid, 'item_sw', 'Enter', 'DIT · вход / выбор', true);
-    osdSetBtn(menu, 'menu_sw', 'Menu', 'DPG · выход', true);
+    osdSetBtn(menu, 'menu_sw', 'Menu', 'DPG · выход', false); /* ключа Menu в REST нет */
     osdSetBtn(yes, null, null, null, false);
     osdSetBtn(no, null, null, null, false);
     if(left){ left.textContent='←'; left.title='DLT · влево'; }
     if(right){ right.textContent='→'; right.title='DRT · вправо'; }
     if(hint){
       hint.textContent=(id==='he130')
-        ?'HE130: ↑↓ строки · ←→ · Enter / Menu'
-        :'PTZ: ↑↓ строки · Enter / Menu';
+        ?'HE130: ↑↓ строки · ←→ · Enter'
+        :'PTZ: ↑↓ строки · Enter';
     }
   }
 }
@@ -57,6 +57,7 @@ function setOsdUi(on){
   if($('osd_off')) $('osd_off').classList.toggle('is-on', !on);
   applyOsdLabels();
 }
+/** Токен записи: choices — value варианта, linear — 2-значный hex кода (bias не применяется). */
 function osdWire(row){
   const el=row.querySelector('[data-osd-val]');
   if(!el) return null;
@@ -71,59 +72,58 @@ function osdShowLab(row){
   const el=row.querySelector('[data-osd-val]');
   if(!p||!lab||!el) return;
   if(p.kind==='choices'){
-    const it=(p.items||[]).find(x=>x.v===el.value);
-    lab.textContent=it?it.l:el.value;
+    const it=(p.choices||[]).find(x=>x.value===el.value);
+    lab.textContent=it?it.label:el.value;
     return;
   }
   const code=parseInt(el.value,10)||0;
-  if(p.lo||p.hi){
+  if(p.low_label||p.high_label){
     lab.textContent=code.toString(16).toUpperCase().padStart(2,'0');
     return;
   }
   const n=code+(p.bias||0);
   lab.textContent=String(n)+(p.unit||'');
 }
+/** Результат GET/PUT /api/camera/osd/{name}: data.value — токен каталога. */
 function osdPaintRow(d,row){
   const res=row.querySelector('.osd-res');
-  if(d&&d.ok&&d.data){
-    const m=String(d.data).match(/:([0-9A-Fa-f]{2})\s*$/);
-    if(m){
-      const code=m[1].toUpperCase();
-      const el=row.querySelector('[data-osd-val]');
-      row._apply=true;
-      if(el&&el.tagName==='SELECT'){
-        if([...el.options].some(o=>o.value===code)) el.value=code;
-        else if(res) res.dataset.outside=code;
-      }else if(el){
-        const n=parseInt(code,16);
-        if(n>=parseInt(el.min,10)&&n<=parseInt(el.max,10)) el.value=String(n);
-        else if(res) res.dataset.outside=code;
-      }
-      row._apply=false;
-      osdShowLab(row);
+  const token=(d&&d.ok&&d.data&&d.data.value!==undefined)?String(d.data.value):null;
+  if(token!==null){
+    const el=row.querySelector('[data-osd-val]');
+    row._apply=true;
+    if(el&&el.tagName==='SELECT'){
+      const o=[...el.options].find(x=>x.value.toUpperCase()===token.toUpperCase());
+      if(o) el.value=o.value;
+      else if(res) res.dataset.outside=token;
+    }else if(el){
+      const n=parseInt(token,16);
+      if(n>=parseInt(el.min,10)&&n<=parseInt(el.max,10)) el.value=String(n);
+      else if(res) res.dataset.outside=token;
     }
+    row._apply=false;
+    osdShowLab(row);
   }
   const bits=[];
-  if(d&&d.data) bits.push(d.data);
+  if(token!==null) bits.push(token);
   if(res&&res.dataset.outside) bits.push('вне шкалы '+res.dataset.outside);
-  if(d&&d.tx) bits.push('TX '+d.tx);
-  if(d&&d.rx) bits.push('RX '+d.rx);
-  else if(d&&d.rx==='') bits.push('RX —');
+  if(d&&!d.ok) bits.push(errText(d));
   if(res){
     delete res.dataset.outside;
-    res.textContent=(d&&d.ok?'ok':'err')+' · '+(bits.join(' · ')||(d&&d.status)||'—');
+    res.textContent=(d&&d.ok?'ok':'err')+' · '+(bits.join(' · ')||'—');
     res.classList.toggle('osd-ok', !!(d&&d.ok));
     res.classList.toggle('osd-bad', !!(d&&!d.ok));
   }
 }
 async function osdExchange(row, kind){
-  const p={v:row.dataset.key};
+  const name=row.dataset.key;
+  let d;
   if(kind==='set'){
     const data=osdWire(row);
-    if(data==null||data==='') return {ok:false,status:'param'};
-    p.data=data;
+    if(data==null||data==='') return paramFail('osd '+name,'нет значения');
+    d=await api('PUT','/api/camera/osd/{name}',{value:data},{path:{name:name},label:'osd '+name,quiet:true});
+  }else{
+    d=await api('GET','/api/camera/osd/{name}',null,{path:{name:name},label:'osd '+name,quiet:true});
   }
-  const d=await call('cam', kind==='set'?'osd_set':'osd_get', p);
   osdPaintRow(d,row);
   return d;
 }
@@ -142,8 +142,8 @@ function osdFillPick(items){
       pick.appendChild(og);
     }
     const o=document.createElement('option');
-    o.value=p.key;
-    o.textContent=p.code+' · '+p.name;
+    o.value=p.name;
+    o.textContent=p.title;
     (og||pick).appendChild(o);
   });
   if(prev && [...pick.options].some(o=>o.value===prev)) pick.value=prev;
@@ -159,6 +159,10 @@ function osdJumpTo(key){
   clearTimeout(row._flashT);
   row._flashT=setTimeout(()=>row.classList.remove('osd-flash'),900);
 }
+function osdEsc(s){
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+/** items — GET /api/camera/osd/catalog: {name,group,title,note?,kind,minimum/maximum/bias/unit | choices[{value,label}]}. */
 function osdBuild(items){
   const list=$('osd_list');
   if(!list) return;
@@ -175,40 +179,35 @@ function osdBuild(items){
     }
     const row=document.createElement('div');
     row.className='osd-row';
-    row.dataset.key=p.key;
+    row.dataset.key=p.name;
     row._param=p;
     let ctrl='';
     if(p.kind==='choices'){
-      ctrl='<select data-osd-val>'+(p.items||[]).map(it=>'<option value="'+it.v+'">'+it.l+'</option>').join('')+'</select>';
+      ctrl='<select data-osd-val>'+(p.choices||[]).map(it=>'<option value="'+osdEsc(it.value)+'">'+osdEsc(it.label)+'</option>').join('')+'</select>';
     }else{
-      const lo=p.lo?(' title="'+p.lo+' … '+(p.hi||'')+'"'):'';
-      ctrl='<input type="range" data-osd-val min="'+p.min+'" max="'+p.max+'" value="'+p.min+'"'+lo+'>';
+      const lo=(p.low_label||p.high_label)?(' title="'+osdEsc(p.low_label||'')+' … '+osdEsc(p.high_label||'')+'"'):'';
+      ctrl='<input type="range" data-osd-val min="'+p.minimum+'" max="'+p.maximum+'" value="'+p.minimum+'"'+lo+'>';
     }
     row.innerHTML=
-      '<div class="osd-head"><span class="osd-name"><span class="osd-code">'+p.code+'</span>'+p.name+'</span>'+
+      '<div class="osd-head"><span class="osd-name">'+osdEsc(p.title)+'</span>'+
       '<button type="button" data-osd="get">Read</button></div>'+
       '<div class="osd-ctl">'+ctrl+'<b class="osd-lab"></b></div>'+
-      (p.note?'<p class="osd-note">'+p.note+'</p>':'')+
+      (p.note?'<p class="osd-note">'+osdEsc(p.note)+'</p>':'')+
       '<p class="osd-res"></p>';
     list.appendChild(row);
     osdShowLab(row);
   });
   osdFillPick(window._osdItems);
 }
-async function loadOsdRanges(){
+async function loadOsdCatalog(){
   const list=$('osd_list');
   if(!list) return;
-  try{
-    const r=await apiFetch('/api/cam?cmd=osd_ranges');
-    const d=await r.json();
-    if(!d||!d.ok||!Array.isArray(d.items)){
-      list.textContent='каталог OSD не пришёл';
-      return;
-    }
-    osdBuild(d.items);
-  }catch(e){
+  const d=await api('GET','/api/camera/osd/catalog',null,{label:'osd catalog',quiet:true});
+  if(!d||!d.ok||!d.data||!Array.isArray(d.data.items)){
     list.textContent='каталог OSD не пришёл';
+    return;
   }
+  osdBuild(d.data.items);
 }
 (function initOsd(){
   const list=$('osd_list');
@@ -255,8 +254,7 @@ async function loadOsdRanges(){
     }finally{
       window._osdBusy=false;
     }
-    if(finished && typeof flashGotAll==='function') flashGotAll('User Menu');
-    else if(finished && window.IptvNote) IptvNote.show('User Menu · все значения получены','ok');
+    if(finished) flashGotAll('User Menu');
   };
   if($('osd_read_stop')) $('osd_read_stop').onclick=()=>{ window._osdStop=true; };
 })();

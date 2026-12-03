@@ -70,6 +70,8 @@ def assemble() -> str:
         read(KIT / "js" / "note.js"),
         "/* === IPTV kit: confirm.js === */",
         read(KIT / "js" / "confirm.js"),
+        "/* === ESP_CAM hold.js === */",
+        read(WWW / "js" / "hold.js"),
         "/* === ESP_CAM app.js === */",
         read(WWW / "js" / "app.js"),
         "/* === ESP_CAM osd.js === */",

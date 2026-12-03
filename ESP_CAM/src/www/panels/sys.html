@@ -2,7 +2,7 @@
   <div class="panel">
     <h2>Models</h2>
     <p class="sub">Класс протокола (NVS). Питание — в шапке. CamTX — если caps.power_cam_tx.</p>
-    <div class="btn-row wrap" data-cap="power_cam_tx">
+    <div class="btn-row wrap" data-cap="power_camera_link">
       <button type="button" class="start" data-cmd="power_on_cam">ON + CamTX</button>
       <button type="button" class="secondary" data-cmd="power_on_nocam">ON no CamTX</button>
     </div>
@@ -51,7 +51,7 @@
     <input type="hidden" id="limax" value="1">
     <input type="hidden" id="limact" value="1">
     <div class="fields">
-      <label class="field" data-cap="tilt_range">Tilt range
+      <label class="field" data-cap="tilt_span">Tilt range
         <select id="tiltr" data-send="tilt_range"><option value="0">190°</option><option value="1">300°</option></select>
       </label>
       <label class="field" data-cap="tally">Tally
@@ -91,11 +91,11 @@
           <option value="0">Off</option><option value="1">On</option>
         </select>
       </label>
-      <label class="field" data-cap="lens_h">lens H
-        <input id="clensh" value="00" data-api="cam" data-send="lens_h" data-send-param="data">
+      <label class="field" data-cap="lens_interface">lens H
+        <input id="clensh" value="00" data-api="cam" data-send="lens_h">
       </label>
       <label class="field">scene data
-        <input id="cscened" value="0" data-api="cam" data-send="scene_data" data-send-param="data">
+        <input id="cscened" value="0" data-api="cam" data-send="scene_data">
       </label>
       <label class="field" data-cap="monitor">dxx
         <input id="cdxx" value="00">
@@ -123,11 +123,11 @@
   <div class="panel">
     <h2>Queries</h2>
     <div class="btn-row wrap">
-      <button type="button" data-cmd="pos_disp" data-cap="pos_disp">Pos disp</button>
-      <button type="button" data-cmd="req_exposure" data-cap="exposure_q">Exposure</button>
+      <button type="button" data-cmd="pos_disp" data-cap="aim_displayed">Pos disp</button>
+      <button type="button" data-cmd="req_exposure" data-cap="exposure_reading">Exposure</button>
       <button type="button" data-cmd="req_error">Error</button>
       <button type="button" data-cmd="req_landing" data-cap="landing">Landing</button>
-      <button type="button" data-cmd="req_ver" data-cap="software_ver">Version</button>
+      <button type="button" data-cmd="req_ver" data-cap="head_version">Version</button>
       <button type="button" data-cmd="req_heater" data-cap="heater">Heater</button>
       <button type="button" data-cmd="req_defrost" data-cap="defroster">Defroster</button>
     </div>
@@ -136,8 +136,8 @@
   <div class="panel">
     <h2>Raw PT</h2>
     <div class="fields fields-compact">
-      <label class="field">cmd <input id="rawcmd" value="O" maxlength="8" spellcheck="false"></label>
-      <label class="field">payload <input id="rawpay" value="1" spellcheck="false"></label>
+      <label class="field">cmd <input id="rawcmd" value="" placeholder="O" maxlength="8" spellcheck="false"></label>
+      <label class="field">payload <input id="rawpay" value="" placeholder="1" spellcheck="false"></label>
     </div>
     <div class="btn-row wrap">
       <button type="button" data-cmd="raw">Transact</button>
@@ -149,7 +149,7 @@
     <h2>Raw Cam</h2>
     <p class="sub">Convertible Oxx/Qxx · без префикса PT.</p>
     <div class="fields fields-compact">
-      <label class="field">cmd <input id="camrawcmd" value="QAW" maxlength="3" spellcheck="false"></label>
+      <label class="field">cmd <input id="camrawcmd" value="" placeholder="QAW" maxlength="3" spellcheck="false"></label>
       <label class="field">data <input id="camrawpay" value="" placeholder="1" spellcheck="false"></label>
     </div>
     <div class="btn-row wrap">

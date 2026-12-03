@@ -43,27 +43,30 @@ esp_err_t invalid(httpd_req_t *req, const char *message)
     return http_send_error(req, HttpError::InvalidParameter, message ? message : "invalid parameter");
 }
 
-esp_err_t gate_operator(httpd_req_t *req)
+bool require_operator(httpd_req_t *req, esp_err_t *sent)
 {
     HttpAuth *auth = auth_of(req);
     if (!auth) {
-        return http_send_error(req, HttpError::Internal, "internal");
+        *sent = http_send_error(req, HttpError::Internal, "internal");
+        return false;
     }
     if (auth->operatorSession(req, false)) {
-        return ESP_OK;
+        return true;
     }
     if (auth->bearerMatches(req)) {
-        return http_send_error(req, HttpError::Forbidden, "forbidden");
+        *sent = http_send_error(req, HttpError::Forbidden, "forbidden");
+        return false;
     }
-    return http_send_error(req, HttpError::Unauthorized, "unauthorized");
+    *sent = http_send_error(req, HttpError::Unauthorized, "unauthorized");
+    return false;
 }
 
-esp_err_t read_object(httpd_req_t *req, HttpBody *body)
+bool require_object(httpd_req_t *req, HttpBody *body, esp_err_t *sent)
 {
     char why[48] = {};
     const esp_err_t rd = http_read_object(req, body, why, sizeof(why));
     if (rd == ESP_OK) {
-        return ESP_OK;
+        return true;
     }
     http_body_free(body);
     if (rd == ESP_FAIL || rd == ESP_ERR_NO_MEM || rd == ESP_ERR_INVALID_SIZE ||
@@ -71,26 +74,11 @@ esp_err_t read_object(httpd_req_t *req, HttpBody *body)
         const bool mem = rd == ESP_ERR_NO_MEM;
         (void)http_send_error(req, mem ? HttpError::Buffer : HttpError::InvalidParameter,
                               mem ? "response buffer" : (why[0] ? why : "invalid parameter"));
-        return ESP_FAIL;
-    }
-    return invalid(req, why[0] ? why : "invalid parameter");
-}
-
-bool json_int(const cJSON *item, int *out)
-{
-    if (!cJSON_IsNumber(item) || !out) {
+        *sent = ESP_FAIL;
         return false;
     }
-    const double v = item->valuedouble;
-    if (v < -2147483648.0 || v > 2147483647.0) {
-        return false;
-    }
-    const int n = item->valueint;
-    if (static_cast<double>(n) != v) {
-        return false;
-    }
-    *out = n;
-    return true;
+    *sent = http_send_error(req, HttpError::InvalidParameter, why[0] ? why : "invalid parameter");
+    return false;
 }
 
 bool token32(const char *s)
@@ -242,9 +230,9 @@ esp_err_t http_auth_login(httpd_req_t *req)
 
 esp_err_t http_auth_logout(httpd_req_t *req)
 {
-    const esp_err_t gate = gate_operator(req);
-    if (gate != ESP_OK) {
-        return gate;
+    esp_err_t sent = ESP_OK;
+    if (!require_operator(req, &sent)) {
+        return sent;
     }
     HttpAuth *auth = auth_of(req);
     if (!auth) {
@@ -255,14 +243,14 @@ esp_err_t http_auth_logout(httpd_req_t *req)
                            "esp_sess=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax") != ESP_OK) {
         return http_send_error(req, HttpError::Internal, "internal");
     }
-    return http_send_ok(req, "{\"applied\":true}");
+    return http_send_ok(req, "{\"delivery\":\"acknowledged\"}");
 }
 
 esp_err_t http_auth_password(httpd_req_t *req)
 {
-    const esp_err_t gate = gate_operator(req);
-    if (gate != ESP_OK) {
-        return gate;
+    esp_err_t sent = ESP_OK;
+    if (!require_operator(req, &sent)) {
+        return sent;
     }
     HttpAuth *auth = auth_of(req);
     if (!auth) {
@@ -270,9 +258,8 @@ esp_err_t http_auth_password(httpd_req_t *req)
     }
 
     HttpBody body;
-    const esp_err_t rd = read_object(req, &body);
-    if (rd != ESP_OK) {
-        return rd;
+    if (!require_object(req, &body, &sent)) {
+        return sent;
     }
     static const char *kKeys[] = {"proof", "new_password_hash", nullptr};
     cJSON *proof = nullptr;
@@ -303,14 +290,14 @@ esp_err_t http_auth_password(httpd_req_t *req)
         return http_send_error(req, HttpError::Internal, "internal");
     }
     http_slide_operator(req);
-    return http_send_ok(req, "{\"applied\":true}");
+    return http_send_ok(req, "{\"delivery\":\"acknowledged\"}");
 }
 
 esp_err_t http_auth_session_ttl(httpd_req_t *req)
 {
-    const esp_err_t gate = gate_operator(req);
-    if (gate != ESP_OK) {
-        return gate;
+    esp_err_t sent = ESP_OK;
+    if (!require_operator(req, &sent)) {
+        return sent;
     }
     HttpAuth *auth = auth_of(req);
     if (!auth) {
@@ -318,9 +305,8 @@ esp_err_t http_auth_session_ttl(httpd_req_t *req)
     }
 
     HttpBody body;
-    const esp_err_t rd = read_object(req, &body);
-    if (rd != ESP_OK) {
-        return rd;
+    if (!require_object(req, &body, &sent)) {
+        return sent;
     }
     static const char *kKeys[] = {"ttl_seconds", nullptr};
     cJSON *ttl = nullptr;
@@ -328,7 +314,7 @@ esp_err_t http_auth_session_ttl(httpd_req_t *req)
         ttl = http_require(body.root, "ttl_seconds", cJSON_Number);
     }
     int sec = 0;
-    const bool in_range = json_int(ttl, &sec) && sec >= static_cast<int>(HttpAuth::kSessTtlMinSec) &&
+    const bool in_range = http_json_int(ttl, &sec) && sec >= static_cast<int>(HttpAuth::kSessTtlMinSec) &&
                           sec <= static_cast<int>(HttpAuth::kSessTtlMaxSec);
     http_body_free(&body);
     if (!in_range) {
@@ -348,9 +334,9 @@ esp_err_t http_auth_session_ttl(httpd_req_t *req)
 
 esp_err_t http_auth_token(httpd_req_t *req)
 {
-    const esp_err_t gate = gate_operator(req);
-    if (gate != ESP_OK) {
-        return gate;
+    esp_err_t sent = ESP_OK;
+    if (!require_operator(req, &sent)) {
+        return sent;
     }
     HttpAuth *auth = auth_of(req);
     if (!auth) {
@@ -361,9 +347,9 @@ esp_err_t http_auth_token(httpd_req_t *req)
 
 esp_err_t http_auth_reissue(httpd_req_t *req)
 {
-    const esp_err_t gate = gate_operator(req);
-    if (gate != ESP_OK) {
-        return gate;
+    esp_err_t sent = ESP_OK;
+    if (!require_operator(req, &sent)) {
+        return sent;
     }
     HttpAuth *auth = auth_of(req);
     if (!auth) {

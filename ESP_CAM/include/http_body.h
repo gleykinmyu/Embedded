@@ -3,6 +3,7 @@
 #include "cJSON.h"
 #include "esp_err.h"
 #include "esp_http_server.h"
+#include "http_json.h"
 
 /** Самое большое тело нового API. Chunked и прочий Transfer-Encoding не принимаются. */
 constexpr size_t kHttpBodyMax = 1024;
@@ -35,11 +36,4 @@ esp_err_t http_frame_status(httpd_req_t *req);
 esp_err_t http_read_object(httpd_req_t *req, HttpBody *out, char *err, size_t err_cap);
 void http_body_free(HttpBody *body);
 
-/** true, если есть поле вне списка или одно имя встретилось дважды. keys кончается nullptr. */
-bool http_reject_unknown(const cJSON *obj, const char *const *keys);
-
-/**
- * Поле нужного типа. JSON null не подходит ни под какой тип.
- * cJSON_True и cJSON_False оба принимаются как логическое значение.
- */
-cJSON *http_require(const cJSON *obj, const char *key, int cjson_type);
+/* http_reject_unknown, http_require, http_json_int и http_parse_object — в http_json.h. */

@@ -1,47 +1,24 @@
 const $=id=>document.getElementById(id);
-/** Страница. Без этого заголовка API с cookie не принимается — голый URL молчит. */
-function apiFetch(url, extraHdr){
-  const headers=Object.assign({'X-Esp-Client':'ui'}, extraHdr||{});
-  return fetch(url,{cache:'no-store',credentials:'same-origin',headers});
+/* ---------- REST-клиент (контракт: api/openapi.yaml) ----------
+ * Все запросы UI идут через api()/apiStream(): пути — литералы-шаблоны
+ * ('/api/presets/{preset}/recall'), параметры отдельно (opt.path / opt.query),
+ * чтобы tools/check_ui_api.py сверял каждую пару method+path с openapi.yaml. */
+const ERR_HINT={
+  ota_busy:'идёт обновление прошивки',
+  camera_unavailable:'камера недоступна (CamTX выкл?)'
+};
+function errEnv(code,message){ return {ok:false,error:{code:code,message:message}}; }
+function errText(env){
+  const e=env&&env.error;
+  if(!e) return 'нет ответа';
+  let t=e.message||e.code||'ошибка';
+  if(e.code&&t.indexOf(e.code)<0) t+=' ['+e.code+']';
+  if(ERR_HINT[e.code]) t=ERR_HINT[e.code]+' · '+t;
+  return t;
 }
-/** Painting UI −150…+150 step5 → wire 00h…3Ch (E650/HE: Data×5). */
-function paintHex(n){
-  let v=parseInt(n,10); if(isNaN(v)) v=0;
-  v=Math.round(v/5);
-  if(v<-30)v=-30; if(v>30)v=30;
-  return (v+30).toString(16).toUpperCase().padStart(2,'0');
-}
-function paintFromWire(code){
-  const c=parseInt(code,10);
-  if(isNaN(c)) return 0;
-  return Math.max(-150,Math.min(150,(c-30)*5));
-}
-function showBar(cmd,d){
-  let t=(d&&d.status)||'—';
-  if(d&&d.data!==undefined&&d.data!=='') t+=' | '+d.data;
-  if(d&&d.tx) t+=' | TX '+d.tx;
-  if(d&&d.rx) t+=' | RX '+d.rx;
-  else if(d&&d.rx==='') t+=' | RX —';
-  if(d&&d.pan!==undefined) t+=' | pan=0x'+d.pan.toString(16).padStart(4,'0')+' tilt=0x'+d.tilt.toString(16).padStart(4,'0');
-  if(d&&d.zoom!==undefined) t+=' z=0x'+Number(d.zoom).toString(16);
-  if(d&&d.focus!==undefined) t+=' f=0x'+Number(d.focus).toString(16);
-  if(d&&d.iris!==undefined) t+=' i=0x'+Number(d.iris).toString(16);
-  if(d&&d.gain!==undefined) t+=' gain='+d.gain+' shut='+d.shutter+' nd='+d.nd;
-  if(d&&d.error!==undefined) t+=' err='+d.error;
-  if(d&&d.preset!==undefined) t+=' preset='+d.preset;
-  if(d&&d.value!==undefined) t+=' value='+d.value;
-  if(d&&d.limit!==undefined) t+=' axis='+d.axis+' limit='+d.limit;
-  if(d&&(d.awc!==undefined||d.model!==undefined||d.version!==undefined||d.gain_db!==undefined||d.gain_mode!==undefined)){
-    const skip={ok:1,status:1,tx:1,rx:1,data:1,stream:1,phase:1,done:1};
-    const lines=Object.keys(d).filter(k=>!skip[k]).map(k=>k+'='+d[k]);
-    const el=$('camparams'); if(el) el.textContent=lines.join('\n');
-    t+=' | params '+lines.length;
-    applyCamParams(d);
-  }
-  const kind=(d&&d.ok)?'ok':(d?'err':'warn');
-  const msg=(cmd?cmd+' · ':'')+t;
-  if(window.IptvNote) IptvNote.show(msg, kind);
-  else {
+function noteShow(msg,kind){
+  if(window.IptvNote) IptvNote.show(msg,kind);
+  else{
     const note=$('note');
     if(note){
       const te=note.querySelector('.note-text')||note;
@@ -50,22 +27,136 @@ function showBar(cmd,d){
       note.classList.remove('hidden');
     }
   }
-  if(d&&d.pan!==undefined && $('pos')){
-    $('pos').textContent='pan 0x'+d.pan.toString(16).padStart(4,'0')+
-      ' tilt 0x'+d.tilt.toString(16).padStart(4,'0')+
-      (d.zoom!==undefined?(' z 0x'+Number(d.zoom).toString(16)):'');
-  }
-  if(d&&d.ok){
-    if(d.zoom!==undefined && $('zoom')) $('zoom').value='0x'+Number(d.zoom).toString(16).toUpperCase().padStart(4,'0');
-    if(d.focus!==undefined && $('focus')) $('focus').value='0x'+Number(d.focus).toString(16).toUpperCase().padStart(4,'0');
-    if(d.iris!==undefined && $('iris')) $('iris').value='0x'+Number(d.iris).toString(16).toUpperCase().padStart(4,'0');
-  }
-  if(cmd==='ptz/preset_map'&&d&&d.ok&&Array.isArray(d.presets)&&window.PresetUI)
-    window.PresetUI.applyMap(d.presets);
-  if(window.PresetUI&&PresetUI.syncFromCtrl&&(d.latest_preset!==undefined||d.at_latest!==undefined||
-      (cmd==='ptz/preset_latest'&&d&&d.ok&&d.preset!==undefined)))
-    PresetUI.syncFromCtrl(d);
 }
+function dataText(d){
+  if(d===undefined||d===null) return 'ok';
+  if(typeof d!=='object') return String(d);
+  let s;
+  try{ s=JSON.stringify(d); }catch(e){ s='ok'; }
+  return s.length>140?s.slice(0,137)+'…':s;
+}
+/** Строка состояния внизу: label + результат конверта. */
+function report(label,env){
+  if(!env||env._stale) return;
+  if(env.ok) noteShow((label?label+' · ':'')+dataText(env.data),'ok');
+  else if(env._http===401) return;
+  else noteShow((label?label+' · ':'')+errText(env),'err');
+}
+function paramFail(label,msg){
+  const env=errEnv('invalid_parameter',msg);
+  report(label,env);
+  return env;
+}
+function buildUrl(path,opt){
+  let u=path;
+  if(opt.path) u=u.replace(/\{(\w+)\}/g,(m,k)=>encodeURIComponent(String(opt.path[k])));
+  if(opt.query){
+    const q=new URLSearchParams();
+    Object.keys(opt.query).forEach(k=>{
+      const v=opt.query[k];
+      if(v===undefined||v===null) return;
+      (Array.isArray(v)?v:[v]).forEach(x=>q.append(k,String(x)));
+    });
+    const s=q.toString();
+    if(s) u+='?'+s;
+  }
+  return u;
+}
+function fetchInit(method,body,opt){
+  /* X-Esp-Client: ui — на всех запросах; без него cookie-сессия не принимается. */
+  const headers=Object.assign({'X-Esp-Client':'ui'},opt.headers||{});
+  const init={method:method,cache:'no-store',credentials:'same-origin',headers:headers};
+  if(body!==undefined&&body!==null){
+    headers['Content-Type']='application/json';
+    init.body=JSON.stringify(body);
+  }
+  if(opt.signal) init.signal=opt.signal;
+  return init;
+}
+async function readEnv(r){
+  let env=null;
+  try{ env=await r.json(); }catch(e){}
+  if(!env||typeof env!=='object') env=errEnv('bad_response','HTTP '+r.status);
+  if(env.ok!==true&&!env.error) env=errEnv('bad_response','HTTP '+r.status);
+  env._http=r.status;
+  return env;
+}
+let _probe401=null;
+/** Единая обработка 401: один раз сверить сессию (гонка cookie), иначе — на экран входа. */
+async function handle401(mark){
+  if(window.AUTH&&AUTH.stale(mark)) return;
+  if(_probe401) return _probe401;
+  _probe401=(async()=>{
+    try{
+      const me=await api('GET','/api/auth/session',null,{quiet:true,noGate:true});
+      if(window.AUTH&&AUTH.stale(mark)) return;
+      if(me&&me.ok&&me.data&&me.data.authenticated){ if(window.AUTH) AUTH.noteSession(me.data); return; }
+      authGateOrDefer('Сессия истекла');
+    }finally{ _probe401=null; }
+  })();
+  return _probe401;
+}
+/** api(method, path, body?, opt?) -> конверт {ok,data} | {ok:false,error}.
+ *  opt: path{}, query{}, headers{}, label, quiet (без строки состояния), quietOk, noGate, timeoutMs. */
+async function api(method,path,body,opt){
+  opt=opt||{};
+  const label=opt.label||'';
+  const mark=window.AUTH?AUTH.mark():0;
+  let env;
+  let timer=null;
+  if(opt.timeoutMs&&!opt.signal){
+    const ac=new AbortController();
+    opt=Object.assign({},opt,{signal:ac.signal});
+    timer=setTimeout(()=>ac.abort(),opt.timeoutMs);
+  }
+  try{
+    const r=await fetch(buildUrl(path,opt),fetchInit(method,body,opt));
+    env=await readEnv(r);
+  }catch(e){
+    env=(e&&e.name==='AbortError')?errEnv('timeout','нет ответа'):errEnv('network','нет связи');
+  }finally{
+    if(timer!==null) clearTimeout(timer);
+  }
+  if(window.AUTH&&AUTH.stale(mark)) return {ok:false,_stale:true,error:{code:'stale',message:'сессия сменилась'}};
+  if(env._http===401&&!opt.noGate) await handle401(mark);
+  if(!opt.quiet&&!(opt.quietOk&&env.ok)) report(label,env);
+  return env;
+}
+/** Потоковый GET (NDJSON). Возвращает {r} при 2xx или {env} при ошибке, {aborted:true} при abort. */
+async function apiStream(method,path,opt){
+  opt=opt||{};
+  const mark=window.AUTH?AUTH.mark():0;
+  let r;
+  try{
+    r=await fetch(buildUrl(path,opt),fetchInit(method,undefined,opt));
+  }catch(e){
+    if(e&&e.name==='AbortError') return {aborted:true};
+    return {env:errEnv('network','нет связи')};
+  }
+  if(!r.ok){
+    const env=await readEnv(r);
+    if(r.status===401&&!opt.noGate) await handle401(mark);
+    return {env:env};
+  }
+  return {r:r};
+}
+function val(id,def=''){ const el=$(id); return el?el.value:def; }
+function bool01(v){ return String(v)==='1'; }
+function hex2(n){ return Math.max(0,Math.min(255,n|0)).toString(16).toUpperCase().padStart(2,'0'); }
+function hex16(s){
+  const t=String(s||'').trim().replace(/^0x/i,'');
+  if(!/^[0-9a-f]{1,4}$/i.test(t)) return null;
+  return parseInt(t,16);
+}
+function hex4(n){ return '0x'+Number(n).toString(16).toUpperCase().padStart(4,'0'); }
+function intOf(v,def){ const n=parseInt(v,10); return isNaN(n)?def:n; }
+/** Painting UI −150…+150 шаг 5 ↔ offset −30…+30 (контракт paint/*). */
+function paintOffset(n){
+  const v=Math.round(intOf(n,0)/5);
+  return Math.max(-30,Math.min(30,v));
+}
+function paintToUi(offset){ return Math.max(-150,Math.min(150,offset*5)); }
+
 function authGateOrDefer(why){
   if(window.AUTH && typeof AUTH.inGateGrace==='function' && AUTH.inGateGrace()) return;
   if(window._ptHold>0){
@@ -74,165 +165,373 @@ function authGateOrDefer(why){
   }
   if(window.AUTH) AUTH.showGate(true, why||'Сессия истекла');
 }
-async function call(api,cmd,extra){
-  const q=new URLSearchParams(Object.assign({cmd},extra||{}));
-  const mark=window.AUTH?AUTH.mark():0;
-  try{
-    const r=await apiFetch('/api/'+api+'?'+q);
-    if(window.AUTH&&AUTH.stale(mark)) return {ok:false,status:'auth'};
-    if(r.status===401 && window.AUTH){
-      /* Gate только из tick. Здесь — один me/retry, без showGate. */
-      let body=null;
-      try{ body=await r.json(); }catch(e){}
-      try{
-        const me=await AUTH.api('me');
-        if(AUTH.stale(mark) || (me&&me._stale)) return {ok:false,status:'auth'};
-        if(me&&me.ok){
-          AUTH.noteLeft(me);
-          const r2=await apiFetch('/api/'+api+'?'+q);
-          if(AUTH.stale(mark)) return {ok:false,status:'auth'};
-          if(r2.status===401) return {ok:false,status:'auth',sess_live:body&&body.sess_live};
-          const d2=await r2.json();
-          showBar(api+'/'+cmd,d2);
-          return d2;
-        }
-      }catch(e){}
-      if(window._ptHold>0) window._authDeferredGate=true;
-      return {ok:false,status:'auth',sess_live:body&&body.sess_live};
-    }
-    const d=await r.json();
-    showBar(api+'/'+cmd,d);
-    return d;
-  }catch(e){
-    showBar(api+'/'+cmd,{ok:false,status:'net'});
+
+/* ---------- Движение: контроллер удержания (js/hold.js) ---------- */
+/** hold-кнопка → ось и знак (pan + вправо, tilt + вверх, zoom + tele, focus + far). Инверсию делает мост. */
+const HOLD_AXIS={
+  pan_left:['pan',-1], pan_right:['pan',1],
+  tilt_up:['tilt',1], tilt_down:['tilt',-1],
+  zoom_tele:['zoom',1], zoom_wide:['zoom',-1],
+  focus_far:['focus',1], focus_near:['focus',-1]
+};
+const holdCtl=HoldController.createHoldController({
+  request:(m,p,b)=>api(m,p,b,{label:p==='/api/motion'?'move':'stop',quietOk:p==='/api/motion',timeoutMs:3000}),
+  getRate:()=>intOf(val('rate','60'),60),
+  onError:()=>{ document.querySelectorAll('[data-hold]').forEach(b=>{ b._down=false; }); },
+  onIdle:()=>endPtHold()
+});
+function beginPtHold(){
+  window._ptHold=(window._ptHold||0)+1;
+  if(window.AUTH&&typeof AUTH.markActive==='function') AUTH.markActive();
+}
+function endPtHold(){
+  window._ptHold=0;
+  if(window._authDeferredGate){
+    window._authDeferredGate=false;
+    if(document.body.classList.contains('login')) return;
+    if(window.AUTH) AUTH.showGate(true,'Сессия истекла');
   }
 }
-function val(id, def=''){ const el=$(id); return el ? el.value : def; }
-function ptParams(){
-  return{
-    rate:val('rate','60'), preset:val('pr','1'),
-    v:val('pan'), v2:val('tilt'), v3:val('zoom'), v4:val('iris'),
-    data:val('focus'), data2:val('rawpay')
-  };
+function releaseAllHolds(force){
+  document.querySelectorAll('[data-hold]').forEach(b=>{ b._down=false; });
+  holdCtl.releaseAll(!!force);
 }
-async function ptz(cmd){
-  const p=ptParams();
-  if(cmd==='preset_mode') p.v=$('prmode').value;
-  if(cmd==='preset_speed') p.v=$('prspd').value;
-  if(cmd==='preset_speed_unit') p.data=$('prunit').value;
-  if(cmd==='lens_ctrl') p.v=$('lensctrl').value;
-  if(cmd==='limit_toggle'||cmd==='limitation'||cmd==='limit_ctrl') p.v=$('limax').value;
-  if(cmd==='limit_ctrl') p.v2=$('limact').value;
-  if(cmd==='set_pt'){p.v=val('apan','0x8000');p.v2=val('atilt','0x8000')}
-  if(cmd==='tilt_range') p.v=$('tiltr').value;
-  if(cmd==='tally') p.v=$('tally').value;
-  if(cmd==='wireless') p.v=$('wl').value;
-  if(cmd==='washer') p.v=$('wash').value;
-  if(cmd==='option') p.v=$('opt').value;
-  if(cmd==='fan'||cmd==='fan2') p.v=$('fan').value;
-  if(cmd==='wiper') p.v=$('wip').value;
-  if(cmd==='raw'||cmd==='raw_send'){p.data=$('rawcmd').value;p.data2=$('rawpay').value}
-  if(cmd==='set_models'){p.data=$('ptmodel').value;p.data2=$('cammodel').value}
-  if(cmd==='set_focus') p.v=$('focus').value;
-  if(cmd==='set_zoom') p.v=$('zoom').value;
-  if(cmd==='set_iris') p.v=$('iris').value;
-  const d=await call('ptz',cmd,p);
-  if(cmd==='set_models'&&d&&d.ok) tick();
+window.addEventListener('blur',()=>releaseAllHolds(false));
+document.addEventListener('visibilitychange',()=>{ if(document.hidden) releaseAllHolds(false); });
+
+/** motion.axes (idle|moving|stop_pending) → подсветка кнопок; stop_failed → предупреждение со STOP. */
+function applyMotionState(mo){
+  if(!mo) return;
+  document.querySelectorAll('[data-hold]').forEach(b=>{
+    const ax=HOLD_AXIS[b.dataset.hold];
+    const st=ax&&mo.axes?mo.axes[ax[0]]:'idle';
+    b.classList.toggle('ax-moving',st==='moving');
+    b.classList.toggle('ax-pend',st==='stop_pending');
+  });
+  const w=$('stop_warn');
+  if(w) w.hidden=!mo.stop_failed;
+}
+
+/* ---------- Лимиты ---------- */
+const LIMIT_AXES=['tilt_up','tilt_down','pan_left','pan_right'];
+const HOLD_LIMIT_AXIS={tilt_up:'tilt_up',tilt_down:'tilt_down',pan_left:'pan_left',pan_right:'pan_right'};
+function setLimitArm(on){
+  window._limitArm=!!on;
+  const b=$('limit_arm');
+  if(b){ b.classList.toggle('armed', !!on); b.setAttribute('aria-pressed', on?'true':'false'); }
+}
+const LIMIT_TITLE={unknown:'лимит неизвестен',clear:'лимита нет',set:'лимит стоит'};
+window._limits={tilt_up:'unknown',tilt_down:'unknown',pan_left:'unknown',pan_right:'unknown'};
+function applyLimits(lim){
+  if(!lim) return;
+  LIMIT_AXES.forEach(ax=>{
+    const s=(lim[ax]==='clear'||lim[ax]==='set')?lim[ax]:'unknown';
+    window._limits[ax]=s;
+    const b=document.querySelector('[data-hold="'+ax+'"]');
+    if(!b) return;
+    b.classList.toggle('lim-set', s==='set');
+    b.classList.toggle('lim-unk', s==='unknown');
+    b.title=LIMIT_TITLE[s];
+  });
+}
+async function fireLimitAxis(axis){
+  setLimitArm(false);
+  const caps=window._caps||{};
+  let d;
+  if(caps.limit_set){
+    /* стоит → снять, иначе поставить */
+    d=await api('PUT','/api/limits/{axis}',{state:window._limits[axis]==='set'?'clear':'set'},
+      {path:{axis:axis},label:'limit '+axis});
+  }else{
+    d=await api('POST','/api/limits/{axis}/toggle',null,{path:{axis:axis},label:'limit '+axis});
+  }
+  if(d&&d.ok&&d.data&&(d.data.state==='set'||d.data.state==='clear')){
+    const next=Object.assign({},window._limits);
+    next[d.data.axis||axis]=d.data.state;
+    applyLimits(next);
+  }
   return d;
 }
-async function cam(cmd, el){
-  const p={};
-  let apiCmd=cmd;
-  if(cmd==='menu_on'){ apiCmd='menu'; p.v='1'; }
-  if(cmd==='menu_off'){ apiCmd='menu'; p.v='0'; }
-  if(cmd==='awc_mode') p.v=$('awc').value;
-  if(cmd==='scene') p.v=$('scene').value;
-  if(cmd==='shutter_mode') p.v=$('shut').value;
-  if(cmd==='synchro'){
-    const el=$('sync');
-    const lo=parseInt(el&&el.min,10)||1;
-    const hi=parseInt(el&&el.max,10)||0x137;
-    const n=Math.max(lo,Math.min(hi,parseInt(el.value,10)||lo));
-    p.data=n.toString(16).toUpperCase().padStart(3,'0');
-  }
-  if(cmd==='gain') p.v=$('cgain').value;
-  if(cmd==='gain_mode'){
-    if($('cgain_mode')&&$('cgain_mode').value==='agc'){ apiCmd='agc'; }
-    else { apiCmd='gain'; p.v=$('cgain')?$('cgain').value:'0'; }
-  }
-  if(cmd==='detail') p.v=$('cdet').value;
-  if(cmd==='hd_detail') p.v=$('chdet').value;
-  if(cmd==='iris_am') p.v=$('ciris').value;
-  if(cmd==='man_iris'){
-    const pct=Math.max(0,Math.min(100,parseInt($('cmiris').value,10)||0));
-    p.v=String(Math.round(pct*65535/100));
-  }
-  if(cmd==='filter') p.v=$('cfilt').value;
-  if(cmd==='colorbar') p.v=$('cbar').value;
-  if(cmd==='menu') p.v=$('cmenu')?$('cmenu').value:p.v;
-  if(cmd==='af') p.v=$('caf').value;
-  if(cmd==='negpos') p.v=$('cneg').value;
-  if(cmd==='fieldframe') p.v=$('cff').value;
-  if(cmd==='chroma'){
-    const s=Math.max(-3,Math.min(3,parseInt($('cchr').value,10)||0));
-    p.v=String(s);
-  }
-  if(cmd==='black_shade') p.v=$('cbsh').value;
-  if(cmd==='r_gain') p.data=paintHex($('crg').value);
-  if(cmd==='b_gain') p.data=paintHex($('cbg').value);
-  if(cmd==='r_ped') p.data=paintHex($('crp').value);
-  if(cmd==='b_ped') p.data=paintHex($('cbp').value);
-  if(cmd==='t_ped') p.data=paintHex($('ctped').value);
-  if(cmd==='gamma') p.data=$('cgam').value;
-  if(cmd==='agc_max') p.data=$('cagc').value;
-  if(cmd==='total_dtl') p.data=$('cdtl').value;
-  if(cmd==='genlock') p.data=$('cgen').value;
-  if(cmd==='dig_gain') p.v=$('cdig')?$('cdig').value:(el&&el.value);
-  if(cmd==='light_area') p.v=$('carea')?$('carea').value:(el&&el.value);
-  if(cmd==='light_peak'){
-    const n=Math.max(0,Math.min(100,parseInt((el&&el.value)||($('cpeak')&&$('cpeak').value)||50,10)));
-    p.data=n.toString(16).toUpperCase().padStart(2,'0');
-  }
-  if(cmd==='dnr3d') p.v=$('c3dnr')?$('c3dnr').value:(el&&el.value);
-  if(cmd==='osd_set'){
-    const src=el||document.activeElement;
-    p.v=(src&&src.dataset&&src.dataset.key)||'';
-    let v=src&&src.value;
-    if(src&&src.type==='range'&&src.dataset.key==='airis'){
-      v=Math.max(0,Math.min(100,parseInt(v,10)||0)).toString(16).toUpperCase().padStart(2,'0');
-    }else if(src&&src.type==='range'&&src.dataset.key==='wclip'){
-      v=Math.max(0,Math.min(15,parseInt(v,10)||0)).toString(16).toUpperCase().padStart(2,'0');
-    }else if(src&&src.type==='range'&&String(src.dataset.key||'').indexOf('mx_')===0){
-      v=Math.max(0,Math.min(62,parseInt(v,10)||0)).toString(16).toUpperCase().padStart(2,'0');
+const limArmBtn=$('limit_arm');
+if(limArmBtn){
+  limArmBtn.addEventListener('click',()=>{
+    setLimitArm(!window._limitArm);
+  });
+}
+/* сброс Limit: клик в пустое (не Limit и не ось PT) */
+document.addEventListener('pointerdown',e=>{
+  if(!window._limitArm) return;
+  const t=e.target;
+  if(!t||!t.closest) return;
+  if(t.closest('#limit_arm')) return;
+  const hold=t.closest('[data-hold]');
+  if(hold && HOLD_LIMIT_AXIS[hold.dataset.hold]) return;
+  setLimitArm(false);
+}, true);
+function bindHold(el){
+  const cmd=el.dataset.hold;
+  const ax=HOLD_AXIS[cmd];
+  el._down=false;
+  const go=ev=>{
+    if(ev.pointerType==='mouse' && ev.button!==0) return;
+    ev.preventDefault();
+    const limAx=HOLD_LIMIT_AXIS[cmd];
+    if(window._limitArm && limAx){
+      try{ el.setPointerCapture(ev.pointerId); }catch(err){}
+      fireLimitAxis(limAx);
+      return;
     }
-    p.data=v||'00';
+    try{ el.setPointerCapture(ev.pointerId); }catch(err){}
+    if(el._down||!ax) return;
+    el._down=true;
+    beginPtHold();
+    if(window.PresetUI&&PresetUI.onHoldMove) PresetUI.onHoldMove(cmd);
+    holdCtl.press(ax[0],ax[1]);
+  };
+  const halt=ev=>{
+    if(!el._down) return;
+    el._down=false;
+    if(ev&&ev.cancelable) ev.preventDefault();
+    holdCtl.release(ax[0]);
+  };
+  el.addEventListener('pointerdown',go);
+  el.addEventListener('pointerup',halt);
+  el.addEventListener('pointercancel',halt);
+  el.addEventListener('lostpointercapture',halt);
+  window.addEventListener('pointerup',halt);
+}
+document.querySelectorAll('[data-hold]').forEach(bindHold);
+
+/* ---------- Головка (PT) ---------- */
+const PATH_NAMES=['normal','diagonal'];
+const SPEED_NAMES=['slow','mid','fast'];
+const SPAN_NAMES=['narrow','wide'];
+const FAN_MODES=['auto','high','mid','low'];
+const WIPER_MODES=['off','fast','slow'];
+function onOff(el){ return bool01(el.value); }
+function showPos(p){
+  if($('pos')) $('pos').textContent='pan '+hex4(p.pan)+' tilt '+hex4(p.tilt);
+}
+function showOptics(o){
+  if(o.zoom!==undefined&&$('zoom')) $('zoom').value=hex4(o.zoom);
+  if(o.focus!==undefined&&$('focus')) $('focus').value=hex4(o.focus);
+  if(o.iris!==undefined&&$('iris')) $('iris').value=hex4(o.iris);
+}
+async function readOptics(label){
+  const d=await api('GET','/api/optics',null,{label:label});
+  if(d.ok) showOptics(d.data);
+  return d;
+}
+async function readAim(view,label){
+  const d=await api('GET','/api/aim',null,{query:{view:view},label:label});
+  if(d.ok) showPos(d.data);
+  return d;
+}
+async function setOptics(keys,label){
+  const body={};
+  for(const k of keys){
+    const n=hex16(val(k==='zoom'?'zoom':(k==='focus'?'focus':'iris')));
+    if(n===null) return paramFail(label,k+': ожидается 0000..FFFF');
+    body[k]=n;
   }
-  if(cmd==='monitor'){p.data=$('cdxx').value;p.data2=$('cmon').value}
-  if(cmd==='lens_h') p.data=$('clensh').value;
-  if(cmd==='scene_data') p.data=$('cscened').value;
-  if(cmd==='raw'||cmd==='raw_send'){
-    p.data=val('camrawcmd','QAW').trim().toUpperCase();
-    p.data2=val('camrawpay','');
+  return api('PATCH','/api/optics',body,{label:label});
+}
+async function sendRaw(kind,await_reply){
+  const head=kind==='head';
+  const command=(head?val('rawcmd'):val('camrawcmd','')).trim();
+  const payload=(head?val('rawpay'):val('camrawpay','')).trim();
+  const label=(head?'raw PT ':'raw Cam ')+(command||'—');
+  if(!command) return paramFail(label,'пустая команда');
+  const body={command:head?command:command.toUpperCase(),await_reply:await_reply};
+  if(payload) body.payload=payload;
+  if(head) return api('POST','/api/diagnostics/protocol/head',body,{label:label});
+  return api('POST','/api/diagnostics/protocol/camera',body,{label:label});
+}
+const PT_CMD={
+  stop:async()=>{ releaseAllHolds(true); },
+  home:()=>api('POST','/api/motion/home',null,{label:'home'}),
+  power_on:()=>api('POST','/api/power',{state:'on'},{label:'power'}),
+  power_off:()=>api('POST','/api/power',{state:'off'},{label:'power'}),
+  power_on_cam:()=>api('POST','/api/power',{state:'on',camera_link:'enable'},{label:'power'}),
+  power_on_nocam:()=>api('POST','/api/power',{state:'on',camera_link:'disable'},{label:'power'}),
+  preset_latest:()=>PresetUI.refreshLatest(true),
+  preset_map:async()=>{
+    const d=await api('GET','/api/presets',null,{label:'presets'});
+    if(d.ok&&window.PresetUI) PresetUI.applyMap(d.data.occupied);
+    return d;
+  },
+  set_pt:()=>{
+    const pan=hex16(val('apan','0x8000')), tilt=hex16(val('atilt','0x8000'));
+    if(pan===null||tilt===null) return paramFail('aim','pan/tilt: ожидается 0000..FFFF');
+    return api('PUT','/api/aim',{pan:pan,tilt:tilt},{label:'aim'});
+  },
+  set_lens:()=>setOptics(['zoom','focus','iris'],'optics'),
+  set_zoom:()=>setOptics(['zoom'],'optics zoom'),
+  set_focus:()=>setOptics(['focus'],'optics focus'),
+  set_iris:()=>setOptics(['iris'],'optics iris'),
+  pos:()=>readAim('control','aim'),
+  pos_disp:()=>readAim('displayed','aim displayed'),
+  get_zoom:()=>readOptics('optics'),
+  get_focus:()=>readOptics('optics'),
+  get_iris:()=>readOptics('optics'),
+  req_lens:()=>readOptics('optics'),
+  req_exposure:()=>api('GET','/api/diagnostics/exposure',null,{label:'exposure'}),
+  req_error:()=>api('GET','/api/diagnostics/fault',null,{label:'fault'}),
+  req_landing:()=>api('GET','/api/diagnostics/landing',null,{label:'landing'}),
+  req_ver:()=>api('GET','/api/diagnostics/head/version',null,{label:'head version'}),
+  req_heater:()=>api('GET','/api/diagnostics/heater',null,{label:'heater'}),
+  req_defrost:()=>api('GET','/api/diagnostics/defroster',null,{label:'defroster'}),
+  fan2:()=>api('PUT','/api/fans/{fan}',{mode:FAN_MODES[intOf(val('fan','0'),0)]||'auto'},
+    {path:{fan:'secondary'},label:'fan 2'}),
+  set_models:async()=>{
+    const d=await api('PUT','/api/bridge/models',{head:val('ptmodel'),camera:val('cammodel')},{label:'models'});
+    if(d.ok) tick();
+    return d;
+  },
+  raw:()=>sendRaw('head',true),
+  raw_send:()=>sendRaw('head',false)
+};
+const PT_SET={
+  preset_mode:el=>api('PUT','/api/presets/travel/path',{path:PATH_NAMES[intOf(el.value,0)]||'normal'},{label:'preset path'}),
+  preset_speed:el=>api('PUT','/api/presets/travel/speed',{speed:SPEED_NAMES[intOf(el.value,0)]||'slow'},{label:'preset speed'}),
+  preset_speed_unit:el=>{
+    const n=parseInt(String(el.value).trim(),16);
+    if(!(n>=0&&n<=4095)) return paramFail('preset speed table','ожидается 000..FFF');
+    return api('PUT','/api/presets/travel/table',{value:n},{label:'preset speed table'});
+  },
+  lens_ctrl:el=>api('PUT','/api/optics/position-control',{enabled:onOff(el)},{label:'lens position control'}),
+  tilt_range:el=>api('PUT','/api/installation/tilt-span',{span:SPAN_NAMES[intOf(el.value,0)]||'narrow'},{label:'tilt span'}),
+  tally:el=>api('PUT','/api/tally',{enabled:onOff(el)},{label:'tally'}),
+  wireless:el=>api('PUT','/api/wireless-control',{enabled:onOff(el)},{label:'wireless'}),
+  washer:el=>api('PUT','/api/washer',{enabled:onOff(el)},{label:'washer'}),
+  option:el=>api('PUT','/api/option-output',{enabled:onOff(el)},{label:'option'}),
+  fan:el=>api('PUT','/api/fans/{fan}',{mode:FAN_MODES[intOf(el.value,0)]||'auto'},{path:{fan:'primary'},label:'fan'}),
+  wiper:el=>api('PUT','/api/wiper',{mode:WIPER_MODES[intOf(el.value,0)]||'off'},{label:'wiper'})
+};
+
+/* ---------- Камера ---------- */
+const SCAN_MODES=['field','frame','frame_2'];
+function irisPosition(){
+  const pct=Math.max(0,Math.min(100,intOf(val('cmiris','50'),50)));
+  return Math.round(pct*65535/100);
+}
+function gainStep(){ return intOf(val('cgain','0'),0); }
+function setIrisMode(){
+  if(val('ciris','0')==='1') return api('PUT','/api/camera/iris',{mode:'auto'},{label:'iris'});
+  return api('PUT','/api/camera/iris',{mode:'manual',position:irisPosition()},{label:'iris'});
+}
+function setGain(){
+  if(val('cgain_mode','manual')==='agc') return api('PUT','/api/camera/gain',{mode:'agc'},{label:'gain'});
+  return api('PUT','/api/camera/gain',{mode:'manual',step:gainStep()},{label:'gain'});
+}
+function osdHex(el){
+  const key=el.dataset.key||'';
+  let v=el.value;
+  if(el.type==='range'){
+    let hi=100;
+    if(key==='wclip') hi=15;
+    else if(key.indexOf('mx_')===0) hi=62;
+    v=hex2(Math.max(0,Math.min(hi,intOf(v,0))));
   }
-  const d=await call('cam',apiCmd,p);
-  if((cmd==='menu_on'||cmd==='menu_off') && d&&d.ok) setOsdUi(cmd==='menu_on');
-  if(cmd==='iris_am'||cmd==='shutter_mode'||cmd==='agc'||cmd==='gain'||cmd==='gain_mode'||cmd==='awc_mode'){
-    if(cmd==='gain_mode'||cmd==='agc'||cmd==='gain'){
-      window._gainAgc=($('cgain_mode')&&$('cgain_mode').value==='agc');
-    }
+  return v;
+}
+function setOsdFromEl(el){
+  const name=el.dataset.key||'';
+  if(!name) return paramFail('osd','нет имени параметра');
+  return api('PUT','/api/camera/osd/{name}',{value:osdHex(el)},{path:{name:name},label:'osd '+name});
+}
+const CAM_CMD={
+  menu_on:async()=>{
+    const d=await api('PUT','/api/camera/menu',{open:true},{label:'menu'});
+    if(d.ok) setOsdUi(true);
+    return d;
+  },
+  menu_off:async()=>{
+    const d=await api('PUT','/api/camera/menu',{open:false},{label:'menu'});
+    if(d.ok) setOsdUi(false);
+    return d;
+  },
+  item_sw:()=>api('POST','/api/camera/menu/keys',{key:'item'},{label:'menu key'}),
+  yes_sw:()=>api('POST','/api/camera/menu/keys',{key:'yes'},{label:'menu key'}),
+  no_sw:()=>api('POST','/api/camera/menu/keys',{key:'no'},{label:'menu key'}),
+  left_sw:()=>api('POST','/api/camera/menu/keys',{key:'left'},{label:'menu key'}),
+  right_sw:()=>api('POST','/api/camera/menu/keys',{key:'right'},{label:'menu key'}),
+  awc_start:()=>api('POST','/api/camera/white-balance/sample',null,{label:'white balance'}),
+  abc_start:()=>api('POST','/api/camera/black-balance/sample',null,{label:'black balance'}),
+  monitor:()=>api('PUT','/api/camera/monitor',{page:val('cdxx','00').trim(),value:val('cmon','0').trim()},{label:'monitor'}),
+  model:async()=>{
+    const d=await api('GET','/api/camera/identity/model',null,{label:'cam model'});
+    if(d.ok&&$('camparams')) $('camparams').textContent='model='+d.data.name;
+    return d;
+  },
+  version:async()=>{
+    const d=await api('GET','/api/camera/identity/version',null,{label:'cam version'});
+    if(d.ok&&$('camparams')) $('camparams').textContent='version='+d.data.version;
+    return d;
+  },
+  raw:()=>sendRaw('camera',true),
+  raw_send:()=>sendRaw('camera',false)
+};
+const CAM_SET={
+  iris_am:el=>setIrisMode(),
+  man_iris:el=>{ if(val('ciris','0')==='1') return null; return setIrisMode(); },
+  light_area:el=>api('PUT','/api/camera/metering/area',{index:intOf(el.value,0)},{label:'metering area'}),
+  light_peak:el=>api('PUT','/api/camera/metering/peak',{balance:Math.max(0,Math.min(100,intOf(el.value,50)))},{label:'metering peak'}),
+  shutter_mode:el=>api('PUT','/api/camera/shutter',{choice:el.value},{label:'shutter'}),
+  synchro:el=>{
+    const lo=intOf(el.min,1), hi=intOf(el.max,0x137);
+    const n=Math.max(lo,Math.min(hi,intOf(el.value,lo)));
+    return api('PUT','/api/camera/synchro-scan',{value:n},{label:'synchro scan'});
+  },
+  gain_mode:el=>setGain(),
+  gain:el=>setGain(),
+  dig_gain:el=>api('PUT','/api/camera/digital-gain',{level:intOf(el.value,0)},{label:'digital gain'}),
+  agc_max:el=>api('PUT','/api/camera/agc-ceiling',{choice:el.value},{label:'agc ceiling'}),
+  scene:el=>api('PUT','/api/camera/scene',{file:intOf(el.value,0)},{label:'scene'}),
+  scene_data:el=>api('PUT','/api/camera/scene/memory',{token:String(el.value).trim()},{label:'scene memory'}),
+  awc_mode:el=>api('PUT','/api/camera/white-balance',{choice:el.value},{label:'white balance'}),
+  chroma:el=>api('PUT','/api/camera/chroma',{level:Math.max(-3,Math.min(3,intOf(el.value,0)))},{label:'chroma'}),
+  negpos:el=>api('PUT','/api/camera/polarity',{negative:onOff(el)},{label:'polarity'}),
+  r_gain:el=>api('PUT','/api/camera/paint/gain',{channel:'red',offset:paintOffset(el.value)},{label:'red gain'}),
+  b_gain:el=>api('PUT','/api/camera/paint/gain',{channel:'blue',offset:paintOffset(el.value)},{label:'blue gain'}),
+  r_ped:el=>api('PUT','/api/camera/paint/pedestal',{channel:'red',offset:paintOffset(el.value)},{label:'red pedestal'}),
+  b_ped:el=>api('PUT','/api/camera/paint/pedestal',{channel:'blue',offset:paintOffset(el.value)},{label:'blue pedestal'}),
+  t_ped:el=>api('PUT','/api/camera/paint/pedestal',{channel:'master',offset:paintOffset(el.value)},{label:'master pedestal'}),
+  detail:el=>api('PUT','/api/camera/detail',{level:intOf(el.value,0)},{label:'detail'}),
+  hd_detail:el=>api('PUT','/api/camera/detail/hd',{level:intOf(el.value,0)},{label:'hd detail'}),
+  total_dtl:el=>api('PUT','/api/camera/detail/master',{choice:el.value},{label:'master detail'}),
+  gamma:el=>api('PUT','/api/camera/gamma',{choice:el.value},{label:'gamma'}),
+  dnr3d:el=>api('PUT','/api/camera/noise-reduction',{level:intOf(el.value,0)},{label:'3D-DNR'}),
+  black_shade:el=>api('PUT','/api/camera/shading',{enabled:onOff(el)},{label:'shading'}),
+  colorbar:el=>api('PUT','/api/camera/bars',{mode:el.value==='bars'?'bars':'picture'},{label:'bars'}),
+  filter:el=>api('PUT','/api/camera/nd-filter',{step:intOf(el.value,0)},{label:'ND filter'}),
+  af:el=>api('PUT','/api/camera/focus',{automatic:onOff(el)},{label:'focus'}),
+  fieldframe:el=>api('PUT','/api/camera/scan',{mode:SCAN_MODES.indexOf(el.value)>=0?el.value:'field'},{label:'scan'}),
+  genlock:el=>api('PUT','/api/camera/genlock',{choice:el.value},{label:'genlock'}),
+  lens_h:el=>api('PUT','/api/camera/lens-interface',{code:String(el.value).trim()},{label:'lens interface'}),
+  osd_set:el=>setOsdFromEl(el)
+};
+/** Переключатели, после которых зависимые поля меняют видимость и перечитываются. */
+const CAM_DEP_TRIGGER={iris_am:1,shutter_mode:1,gain_mode:1,gain:1,awc_mode:1};
+async function camSet(key,el){
+  const fn=CAM_SET[key];
+  if(!fn) return null;
+  const d=await fn(el);
+  if(CAM_DEP_TRIGGER[key]){
+    if(key==='gain_mode'||key==='gain') window._gainAgc=($('cgain_mode')&&$('cgain_mode').value==='agc');
     updateCamDeps({fetchNew:!!(d&&d.ok)});
   }
   return d;
 }
-/** menu_deps из /api/cam?cmd=ranges — единая таблица с прошивкой. */
+/** Зависимости из GET /api/camera/catalog (dependencies[{name,gate}]). */
 function menuDeps(){ return window._menuDeps||[]; }
-function keysForGates(gates){
+function namesForGates(gates){
   const g=new Set(gates||[]);
-  const keys=[];
+  const names=[];
   menuDeps().forEach(e=>{
-    if(e&&e.gate&&g.has(e.gate)&&e.key&&keys.indexOf(e.key)<0) keys.push(e.key);
+    if(e&&e.gate&&g.has(e.gate)&&e.name&&names.indexOf(e.name)<0) names.push(e.name);
   });
-  return keys;
+  return names;
 }
 function evalMenuGate(gate, st){
   if(!gate) return true;
@@ -267,29 +566,95 @@ function abortCamParams(){
     window._camParamsAbort=null;
   }
 }
-async function loadCamParamsScope(scope, gates, only){
-  if(window._camDepsBusy) return;
-  window._camDepsBusy=true;
-  const acc={ok:true,status:'ok'};
+/** Значение потока camera/values → элементы UI (имена — контрактные, см. CameraSampleName). */
+function setSel(id,v){
+  const el=$(id);
+  if(!el||v===undefined||v===null) return;
+  const s=String(v).toLowerCase();
+  const o=[...el.options].find(x=>String(x.value).toLowerCase()===s);
+  if(o) el.value=o.value;
+}
+function setSlide(id,n){
+  const el=$(id);
+  if(!el||typeof n!=='number'||isNaN(n)) return;
+  el.value=String(n);
+  updateSlideLabel(el);
+}
+function applyOsdSample(name,token){
+  document.querySelectorAll('[data-send="osd_set"][data-key="'+name+'"]').forEach(el=>{
+    if(el.tagName==='SELECT') setSel(el.id,token);
+    else{
+      const n=parseInt(String(token),16);
+      if(!isNaN(n)){ el.value=String(n); updateSlideLabel(el); }
+    }
+  });
+}
+const SAMPLE_SEL={
+  shutter:'shut', white_balance:'awc', scene:'scene', master_detail:'cdtl', gamma:'cgam',
+  agc_ceiling:'cagc', genlock:'cgen', nd:'cfilt', detail:'cdet', hd_detail:'chdet',
+  noise_reduction:'c3dnr', digital_gain:'cdig', metering_area:'carea',
+  bars:'cbar', scan:'cff'
+};
+const SAMPLE_SLIDE={
+  synchro:'sync', gain_step:'cgain', metering_peak:'cpeak', chroma:'cchr'
+};
+const SAMPLE_PAINT={
+  red_gain:'crg', blue_gain:'cbg', red_pedestal:'crp', blue_pedestal:'cbp', master_pedestal:'ctped'
+};
+function applyCamValue(name,v){
+  if(typeof name!=='string') return;
+  if(name.indexOf('osd.')===0){ applyOsdSample(name.slice(4),v); return; }
+  if(name==='gain_mode'){
+    window._gainAgc=(v==='agc');
+    setSel('cgain_mode',v);
+  }else if(SAMPLE_SEL[name]){
+    setSel(SAMPLE_SEL[name],v);
+  }else if(SAMPLE_SLIDE[name]){
+    setSlide(SAMPLE_SLIDE[name],Number(v));
+  }else if(SAMPLE_PAINT[name]){
+    setSlide(SAMPLE_PAINT[name],paintToUi(Number(v)));
+  }else if(name==='iris_mode'){
+    setSel('ciris',v==='auto'?'1':'0');
+  }else if(name==='iris'){
+    setSlide('cmiris',Math.max(0,Math.min(100,Math.round(Number(v)*100/65535))));
+  }else if(name==='polarity'){
+    setSel('cneg',v?'1':'0');
+  }else if(name==='focus'){
+    setSel('caf',v?'1':'0');
+  }else if(name==='menu'){
+    setOsdUi(v===true);
+  }
+}
+function flashGotAll(where){
+  noteShow((where?where+' · ':'')+'все значения получены','ok');
+}
+/** GET /api/camera/values: NDJSON, читаем построчно; строки sample применяем сразу. */
+async function streamCameraValues(query,opt){
+  opt=opt||{};
+  abortCamParams();
   const ac=new AbortController();
   window._camParamsAbort=ac;
+  const lines=[];
+  const out={complete:false,ok:false};
   try{
-    let url='/api/cam?cmd=params';
-    if(scope) url+='&scope='+encodeURIComponent(scope);
-    if(gates&&gates.length) url+='&gates='+encodeURIComponent(gates.join(','));
-    if(only&&only.length) url+='&only='+encodeURIComponent(only.join(','));
-    const r=await fetch(url,{cache:'no-store',credentials:'same-origin',
-      headers:{'X-Esp-Client':'ui'},signal:ac.signal});
-    if(!r.ok) throw new Error('http');
-    const ct=(r.headers.get('content-type')||'').toLowerCase();
-    if(!r.body||!ct.includes('ndjson')){
-      const d=await r.json();
-      if(d&&d.ok) applyCamParams(d);
-      return;
-    }
-    const reader=r.body.getReader();
+    const res=await apiStream('GET','/api/camera/values',{query:query,signal:ac.signal});
+    if(res.aborted) return out;
+    if(!res.r){ report(opt.label||'cam/values',res.env); return out; }
+    const reader=res.r.body.getReader();
     const dec=new TextDecoder();
     let buf='';
+    const onLine=line=>{
+      let o;
+      try{ o=JSON.parse(line); }catch(e){ return; }
+      if(!o||typeof o!=='object') return;
+      if(o.event==='sample'){
+        if(o.error!==undefined) lines.push(o.name+' = !'+o.error);
+        else{ lines.push(o.name+' = '+o.value); applyCamValue(o.name,o.value); }
+        const el=$('camparams'); if(el&&opt.show) el.textContent=lines.join('\n');
+      }else if(o.event==='end'){
+        out.ended=true; out.complete=o.complete===true; out.reason=o.reason;
+      }
+    };
     for(;;){
       const {done,value}=await reader.read();
       if(done) break;
@@ -299,25 +664,36 @@ async function loadCamParamsScope(scope, gates, only){
         if(i<0) break;
         const line=buf.slice(0,i).trim();
         buf=buf.slice(i+1);
-        if(!line) continue;
-        let obj;
-        try{ obj=JSON.parse(line); }catch(e){ continue; }
-        Object.assign(acc,obj);
-        if(obj.done) continue;
-        applyCamParams(acc);
+        if(line) onLine(line);
       }
     }
-    if(buf.trim()){
-      try{ Object.assign(acc, JSON.parse(buf.trim())); }catch(e){}
-    }
-    applyCamParams(acc);
+    if(buf.trim()) onLine(buf.trim());
+    out.ok=true;
+    updateCamDeps();
+    if(out.ended&&!out.complete) noteShow((opt.label||'cam/values')+' · чтение прервано: '+(out.reason||'?'),'err');
+    else if(out.ended&&opt.flash) flashGotAll('Camera');
   }catch(e){
+    if(!(e&&e.name==='AbortError')) noteShow((opt.label||'cam/values')+' · '+errText(errEnv('network','нет связи')),'err');
   }finally{
     if(window._camParamsAbort===ac) window._camParamsAbort=null;
-    window._camDepsBusy=false;
   }
+  return out;
 }
-/** Условная видимость + частичный params по таблице menu_deps. */
+async function loadCamParamsScope(scope, gates, names){
+  if(window._camDepsBusy) return;
+  window._camDepsBusy=true;
+  try{
+    await streamCameraValues({scope:scope,name:names&&names.length?names:undefined},{label:'cam/values deps'});
+  }finally{ window._camDepsBusy=false; }
+}
+async function loadCamParams(quiet){
+  if(window._camParamsBusy) return;
+  window._camParamsBusy=true;
+  try{
+    await streamCameraValues({scope:'full'},{label:'cam/values',show:true,flash:true});
+  }finally{ window._camParamsBusy=false; }
+}
+/** Условная видимость + частичное чтение по таблице dependencies. */
 function updateCamDeps(opts){
   opts=opts||{};
   const st=camMenuPrimaryState();
@@ -350,8 +726,8 @@ function updateCamDeps(opts){
     Object.keys(curGates).forEach(g=>{
       if(curGates[g] && !prevGates[g]) newly.push(g);
     });
-    const keys=keysForGates(newly);
-    if(keys.length) loadCamParamsScope('deps', newly, keys);
+    const names=namesForGates(newly);
+    if(names.length) loadCamParamsScope('dependencies', newly, names);
   }
 }
 function updateExposureUi(){ updateCamDeps(); }
@@ -362,7 +738,10 @@ document.querySelectorAll('.tabs .tab').forEach(b=>{
     b.classList.add('active');
     const pan=$(b.dataset.tab);
     if(pan) pan.hidden=false;
-    if(b.dataset.tab==='ptz' && window.PresetUI && PresetUI.refreshLatest) PresetUI.refreshLatest();
+    if(b.dataset.tab==='ptz' && window.PresetUI){
+      if(PresetUI.refreshOccupied) PresetUI.refreshOccupied(true);
+      if(PresetUI.refreshLatest) PresetUI.refreshLatest();
+    }
     if(b.dataset.tab==='cam') loadCamParams(true);
     if(b.dataset.tab==='osd') applyOsdLabels();
   };
@@ -370,20 +749,21 @@ document.querySelectorAll('.tabs .tab').forEach(b=>{
 document.body.addEventListener('click',e=>{
   const b=e.target.closest('[data-cmd]');
   if(!b||b.hasAttribute('data-hold')) return;
-  const api=b.dataset.api||'ptz';
+  const apiName=b.dataset.api||'ptz';
   const cmd=b.dataset.cmd;
-  if(api==='ptz' && /^power_/.test(cmd||'')) abortCamParams();
-  if(api==='cam') cam(cmd); else ptz(cmd);
+  if(apiName==='ptz' && /^power_/.test(cmd||'')) abortCamParams();
+  const fn=(apiName==='cam'?CAM_CMD:PT_CMD)[cmd];
+  if(fn) fn(b);
 });
 function sendFromEl(el){
   const cmd=el.dataset.send; if(!cmd) return;
-  const api=el.dataset.api||'ptz';
-  if(api==='cam') cam(cmd, el); else ptz(cmd);
+  if((el.dataset.api||'ptz')==='cam') camSet(cmd, el);
+  else if(PT_SET[cmd]) PT_SET[cmd](el);
 }
 const _slideDebounce=new WeakMap();
 function updateSlideLabel(el){
   const id=el.id, v=el.value;
-  if(id==='rate'){ spd.textContent=v; return; }
+  if(id==='rate'){ $('spd').textContent=v; return; }
   if(id==='cgain'&&$('cgain_v')) $('cgain_v').textContent=v;
   if(id==='cmiris'&&$('cmiris_v')) $('cmiris_v').textContent=v;
   if(id==='cpeak'&&$('cpeak_v')) $('cpeak_v').textContent=String(parseInt(v,10)-50);
@@ -426,23 +806,24 @@ function onSlideInput(el){
   clearTimeout(_slideDebounce.get(el));
   _slideDebounce.set(el,setTimeout(()=>sendFromEl(el),120));
 }
+async function saveRate(el){
+  window._rateLocal=true;
+  const d=await api('PUT','/api/motion/rate',{rate:Math.max(1,Math.min(100,intOf(el.value,60)))},{label:'rate'});
+  if(!d.ok) window._rateLocal=false;
+}
 document.body.addEventListener('change',e=>{
   const el=e.target.closest('[data-send]');
   if(!el) return;
   if(el.matches('input[type=number]')) return;
   if(el.matches('input[type=range]')){
-    if(el.id==='rate'){
-      window._rateLocal=true;
-      call('ptz','set_rate',{rate:el.value}).then(d=>{ if(!d||!d.ok) window._rateLocal=false; });
-      return;
-    }
+    if(el.id==='rate'){ saveRate(el); return; }
     /* range уже ушёл с debounce на input; на change — догон без дубля если тот же */
     clearTimeout(_slideDebounce.get(el));
     sendFromEl(el);
     return;
   }
   sendFromEl(el);
-  /* ciris/shut/awc/cgain_mode: updateCamDeps({fetchNew}) после успешного cam() */
+  /* ciris/shut/awc/cgain_mode: updateCamDeps({fetchNew}) после успешной записи — в camSet() */
 });
 document.body.addEventListener('input',e=>{
   const el=e.target;
@@ -507,108 +888,7 @@ function initCamSlideResets(){
 initCamSlideResets();
 updateExposureUi();
 setOsdUi(false);
-const HOLD_LIMIT_AXIS={tilt_up:1,tilt_down:2,pan_left:3,pan_right:4};
-function setLimitArm(on){
-  window._limitArm=!!on;
-  const b=$('limit_arm');
-  if(b){ b.classList.toggle('armed', !!on); b.setAttribute('aria-pressed', on?'true':'false'); }
-}
-/** limits[ax-1]: 0 неизвестно, 1 снят, 2 стоит — с контроллера (NVS). */
-const LIMIT_HOLD=['tilt_up','tilt_down','pan_left','pan_right'];
-const LIMIT_TITLE=['лимит неизвестен','лимита нет','лимит стоит'];
-window._limits=[0,0,0,0];
-function applyLimits(arr){
-  if(!Array.isArray(arr)||arr.length!==4) return;
-  window._limits=arr.map(v=>(v===1||v===2)?v:0);
-  LIMIT_HOLD.forEach((hold,i)=>{
-    const b=document.querySelector('[data-hold="'+hold+'"]');
-    if(!b) return;
-    const s=window._limits[i];
-    b.classList.toggle('lim-set', s===2);
-    b.classList.toggle('lim-unk', s===0);
-    b.title=LIMIT_TITLE[s];
-  });
-}
-async function fireLimitAxis(ax){
-  setLimitArm(false);
-  if($('limax')) $('limax').value=String(ax);
-  const caps=window._ptCaps||{};
-  let d;
-  if(caps.limit_ctrl){
-    /* #LC явный: стоит → снять, иначе поставить */
-    if($('limact')) $('limact').value=window._limits[ax-1]===2?'0':'1';
-    d=await ptz('limit_ctrl');
-  } else {
-    d=await ptz('limit_toggle');
-  }
-  if(d&&d.ok&&d.axis===ax&&(d.limit==='set'||d.limit==='release')){
-    const next=window._limits.slice();
-    next[ax-1]=d.limit==='set'?2:1;
-    applyLimits(next);
-  }
-  return d;
-}
-const limArmBtn=$('limit_arm');
-if(limArmBtn){
-  limArmBtn.addEventListener('click',()=>{
-    setLimitArm(!window._limitArm);
-  });
-}
-/* сброс Limit: клик в пустое (не Limit и не ось PT) */
-document.addEventListener('pointerdown',e=>{
-  if(!window._limitArm) return;
-  const t=e.target;
-  if(!t||!t.closest) return;
-  if(t.closest('#limit_arm')) return;
-  const hold=t.closest('[data-hold]');
-  if(hold && HOLD_LIMIT_AXIS[hold.dataset.hold]) return;
-  setLimitArm(false);
-}, true);
-function beginPtHold(){
-  window._ptHold=(window._ptHold||0)+1;
-  if(window.AUTH&&typeof AUTH.markActive==='function') AUTH.markActive();
-}
-function endPtHold(){
-  window._ptHold=Math.max(0,(window._ptHold||0)-1);
-  if(window._ptHold>0) return;
-  if(window._authDeferredGate){
-    window._authDeferredGate=false;
-    if(document.body.classList.contains('login')) return;
-    if(window.AUTH) AUTH.showGate(true,'Сессия истекла');
-  }
-}
-function bindHold(el){
-  const cmd=el.dataset.hold;
-  let down=false;
-  const go=ev=>{
-    if(ev.pointerType==='mouse' && ev.button!==0) return;
-    ev.preventDefault();
-    const limAx=HOLD_LIMIT_AXIS[cmd];
-    if(window._limitArm && limAx){
-      try{ el.setPointerCapture(ev.pointerId); }catch(err){}
-      fireLimitAxis(limAx);
-      return;
-    }
-    try{ el.setPointerCapture(ev.pointerId); }catch(err){}
-    if(down) return;
-    down=true;
-    beginPtHold();
-    if(window.PresetUI&&PresetUI.onHoldMove) PresetUI.onHoldMove(cmd);
-    ptz(cmd);
-  };
-  const halt=async ev=>{
-    if(!down) return;
-    down=false;
-    if(ev) ev.preventDefault();
-    try{ await ptz('stop'); }
-    finally{ endPtHold(); }
-  };
-  el.addEventListener('pointerdown',go);
-  el.addEventListener('pointerup',halt);
-  el.addEventListener('pointercancel',halt);
-  window.addEventListener('pointerup',halt);
-}
-document.querySelectorAll('[data-hold]').forEach(bindHold);
+
 const PresetUI=(()=>{
   const BANKS=10, SLOTS=10, MAX_PRESET=99;
   const OCC_KEY='esp_cam_preset_occ';
@@ -617,10 +897,13 @@ const PresetUI=(()=>{
     pan_left:1, pan_right:1, tilt_up:1, tilt_down:1, zoom_tele:1, zoom_wide:1
   };
   let bank=0, mode='recall', selected=1;
-  /** Подсветка «стоим на пресете» — только при at_latest с контроллера. */
+  /** Подсветка «стоим на пресете» — только при presets.active с контроллера. */
   let latest=0;
-  /** Номер последнего Latest (помнит ESP), даже после сброса at_latest. */
+  /** Номер последнего Latest (помнит ESP), даже после сброса active. */
   let remembered=0;
+  let occKnown=false;
+  /** Пока recall → #S, tick не должен рано включать .latest/.occ. */
+  let recallPending=0;
   const occ=new Array(100).fill(false);
   const banksEl=$('prbanks'), padEl=$('prquick'), info=$('prinfo');
   function absNum(slot){ return bank*SLOTS + slot + 1; }
@@ -643,6 +926,11 @@ const PresetUI=(()=>{
     }catch(e){}
   }
   function syncInfo(){
+    if(recallPending>=1){
+      $('pr').value=String(recallPending);
+      info.textContent='P'+String(recallPending).padStart(2,'0')+' · Recall… · bank '+(bank+1);
+      return;
+    }
     $('pr').value=String(selected);
     const m=mode==='recall'?'Recall':(mode==='save'?'Store…':'Delete…');
     let lat='';
@@ -656,9 +944,12 @@ const PresetUI=(()=>{
       b.hidden=n>MAX_PRESET;
       b.dataset.n=String(n);
       b.textContent=String(n).padStart(2,'0');
-      b.classList.toggle('sel', n===selected);
-      b.classList.toggle('occ', n<=MAX_PRESET && !!occ[n-1] && n!==latest);
-      b.classList.toggle('latest', n===latest);
+      const pending=recallPending>0&&n===recallPending;
+      b.classList.toggle('sel', n===selected&&!pending);
+      b.classList.toggle('occ', n<=MAX_PRESET && !!occ[n-1] && n!==latest && !pending);
+      const litLatest=recallPending?0:latest;
+      b.classList.toggle('latest', n===litLatest);
+      b.classList.toggle('recall-pending', pending);
     });
     padEl.classList.toggle('await-slot', armed());
     banksEl.querySelectorAll('button').forEach((b,i)=>b.classList.toggle('active', i===bank));
@@ -684,43 +975,88 @@ const PresetUI=(()=>{
   function onHoldMove(cmd){
     if(CLEAR_LATEST_HOLD[cmd]) clearLatest();
   }
-  /** Зеркало RAM контроллера: latest_preset + at_latest. */
-  function syncFromCtrl(d){
-    if(!d) return;
-    let n=d.latest_preset!==undefined?Number(d.latest_preset):NaN;
-    if(!(n>=1&&n<=MAX_PRESET) && d.preset!==undefined) n=Number(d.preset);
-    if(n>=1&&n<=MAX_PRESET) remembered=n;
-    else if(d.latest_preset===0) remembered=0;
-    const at=d.at_latest===true || (d.at_latest===undefined && d.preset!==undefined && d.ok);
-    if(at && remembered>=1) markLatest(remembered, false);
-    else clearLatest();
+  /** Зеркало RAM контроллера: presets.latest (число|null) + presets.active. */
+  function syncFromCtrl(number,active,opts){
+    if(recallPending && !(opts&&opts.force)) return;
+    let n=Number(number);
+    if(number!==null&&number!==undefined&&n>=1&&n<=MAX_PRESET) remembered=n;
+    else if(number===null) remembered=0;
+    if(active===true && remembered>=1 && occKnown && occ[remembered-1]){
+      markLatest(remembered, false);
+    }else if(!recallPending){
+      clearLatest();
+    }
   }
   async function askDelete(msg){
     if(window.IptvConfirm && typeof IptvConfirm.ask==='function')
       return IptvConfirm.ask(msg, 'Удалить');
     return window.confirm(msg);
   }
-  /** После Recall: #S → ESP noteLatest + UI. */
+  /** После Recall: #S через REST — сверка слота и occ/latest. */
   async function confirmViaLatest(n){
-    const d=await ptz('preset_latest');
-    if(!d||!d.ok) markLatest(n);
+    const d=await api('GET','/api/presets/latest',null,{label:'latest',quiet:true});
+    if(!d||!d.ok||!d.data) return false;
+    const raw=d.data.number;
+    const gotNum=(raw===null||raw===undefined)?0:Number(raw);
+    const active=d.data.active===true;
+    const match=gotNum===n && gotNum>=1;
+    if(match){
+      occ[n-1]=true;
+      syncFromCtrl(gotNum, active, {force:true});
+    }else{
+      occ[n-1]=false;
+      if(gotNum>=1&&gotNum<=MAX_PRESET) occ[gotNum-1]=true;
+      syncFromCtrl(gotNum>=1?gotNum:null, false, {force:true});
+      clearLatest();
+    }
+    saveOcc();
+    occKnown=true;
+    paintPad();
+    return match;
   }
-  async function refreshLatest(){
-    await ptz('preset_latest');
+  /** GET /api/presets/latest (#S) → latest/active; occ не трогаем. */
+  async function refreshLatest(loud){
+    const d=await api('GET','/api/presets/latest',null,{label:'latest',quiet:!loud});
+    if(d&&d.ok) syncFromCtrl(d.data.number,d.data.active);
+    return d;
+  }
+  /** GET /api/presets → occ map; quiet по умолчанию (arg true). */
+  async function refreshOccupied(quiet){
+    const d=await api('GET','/api/presets',null,{label:'presets',quiet:quiet!==false});
+    if(d&&d.ok) applyMap(d.data.occupied);
+    return d;
   }
   async function runSlot(n){
     if(n<1||n>MAX_PRESET) return;
-    selected=n; $('pr').value=String(n); paintPad();
     if(mode==='recall'){
-      const d=await ptz('preset_recall');
-      if(d&&d.ok){
-        markLatest(n);
-        await confirmViaLatest(n);
+      recallPending=n;
+      clearLatest();
+      paintPad();
+      try{
+        const d=await api('POST','/api/presets/{preset}/recall',null,{path:{preset:n},label:'preset recall',quiet:true});
+        if(d&&d.ok){
+          occ[n-1]=true;
+          occKnown=true;
+          saveOcc();
+          markLatest(n);
+          selected=n;
+          noteShow('preset recall · P'+String(n).padStart(2,'0'),'ok');
+        }else if(d&&!d.ok){
+          occ[n-1]=false;
+          saveOcc();
+          clearLatest();
+          report('preset recall',d);
+        }
+        return d;
+      }finally{
+        recallPending=0;
+        paintPad();
       }
-      return d;
     }
+    selected=n; $('pr').value=String(n);
+    paintPad();
     if(mode==='save'){
-      const d=await ptz('preset_save');
+      const d=await api('PUT','/api/presets/{preset}',null,{path:{preset:n},label:'preset store'});
       if(d&&d.ok){ occ[n-1]=true; markLatest(n); saveOcc(); }
       mode='recall';
       paintPad();
@@ -730,7 +1066,7 @@ const PresetUI=(()=>{
       if(!(await askDelete('Удалить пресет P'+String(n).padStart(2,'0')+'?'))){
         mode='recall'; paintPad(); return;
       }
-      const d=await ptz('preset_delete');
+      const d=await api('DELETE','/api/presets/{preset}',null,{path:{preset:n},label:'preset delete'});
       if(d&&d.ok){
         occ[n-1]=false;
         if(latest===n) latest=0;
@@ -745,6 +1081,7 @@ const PresetUI=(()=>{
   function applyMap(list){
     occ.fill(false);
     (list||[]).forEach(n=>{ if(n>=1&&n<=MAX_PRESET) occ[n-1]=true; });
+    occKnown=true;
     saveOcc();
     paintPad();
   }
@@ -780,79 +1117,77 @@ const PresetUI=(()=>{
     if(!(n>=1&&n<=MAX_PRESET)){ latest=0; paintPad(); return; }
     latest=n;
     remembered=n;
-    occ[n-1]=true;
     selected=n;
     if(switchBank!==false){
       const b=Math.floor((n-1)/SLOTS);
       if(b!==bank) bank=Math.max(0,Math.min(BANKS-1,b));
     }
-    saveOcc();
     paintPad();
   }
-  loadOcc();
+  /* occ — только Map #PE, store/delete и успешный confirmViaLatest; не грузим localStorage. */
   paintPad();
-  const api={applyMap, paintPad, clearArm, markLatest, clearLatest, onHoldMove, refreshLatest, syncFromCtrl};
-  window.PresetUI=api;
-  return api;
+  const pui={applyMap, paintPad, clearArm, markLatest, clearLatest, onHoldMove, refreshLatest, refreshOccupied, syncFromCtrl, confirmViaLatest, rev:'20251203-post409'};
+  window.PresetUI=pui;
+  return pui;
 })();
-function applyInvertUi(d){
-  if(!d) return;
-  if(typeof d.inv_pan==='boolean') $('inv_pan').checked=d.inv_pan;
-  if(typeof d.inv_tilt==='boolean') $('inv_tilt').checked=d.inv_tilt;
-  if(typeof d.inv_zoom==='boolean') $('inv_zoom').checked=d.inv_zoom;
-  if(typeof d.inv_focus==='boolean') $('inv_focus').checked=d.inv_focus;
+function applyInvertUi(o){
+  if(!o) return;
+  if(typeof o.pan==='boolean') $('inv_pan').checked=o.pan;
+  if(typeof o.tilt==='boolean') $('inv_tilt').checked=o.tilt;
+  if(typeof o.zoom==='boolean') $('inv_zoom').checked=o.zoom;
+  if(typeof o.focus==='boolean') $('inv_focus').checked=o.focus;
 }
-function applyCaps(d){
-  window._ptCaps=Object.assign({}, d&&d.pt_caps);
-  const caps=Object.assign({}, window._ptCaps, d&&d.cam_caps);
+/** data-cap — контрактные имена из status.head.capabilities / status.camera.capabilities. */
+function applyCaps(headCaps,camCaps){
+  const caps=Object.assign({}, headCaps, camCaps);
+  window._caps=caps;
   document.querySelectorAll('[data-cap]').forEach(el=>{
     const key=el.getAttribute('data-cap');
     if(caps[key]===undefined){ el.classList.remove('cap-off'); return; }
     el.classList.toggle('cap-off', !caps[key]);
   });
-  /* Limit arm: PH #L или HE #LC */
+  /* Limit arm: toggle или явная установка (limit_set) */
   const lim=$('limit_arm');
-  if(lim && caps.limit_toggle===false && caps.limit_ctrl){
+  if(lim && caps.limit_toggle===false && caps.limit_set){
     lim.classList.remove('cap-off');
   }
   updateCamDeps();
 }
-function applyModels(d){
-  if(!d) return;
-  if(d.pt_id && $('ptmodel')) $('ptmodel').value=d.pt_id;
-  if(d.cam_id && $('cammodel')) $('cammodel').value=d.cam_id;
-  if(d.model||d.cam){
-    const t=(d.model||'')+(d.cam?(' · '+d.cam):'');
+function applyModels(head,cam){
+  if(head.model && $('ptmodel')) $('ptmodel').value=head.model;
+  if(cam.model && $('cammodel')) $('cammodel').value=cam.model;
+  if(head.name||cam.name){
+    const t=(head.name||'')+(cam.name?(' · '+cam.name):'');
     if(t){ $('title').textContent=t; document.title=t; }
   }
   updatePairHint();
   applyOsdLabels();
-  if(d.cam_id && d.cam_id!==window._rangesCamId) loadCamRanges();
+  if(cam.model && cam.model!==window._rangesCamId) loadCamCatalog();
 }
-/** Заполнить select/range из /api/cam?cmd=ranges (ccam camParamCatalog). */
-function fillCamRanges(ranges){
-  if(!ranges) return;
-  Object.keys(ranges).forEach(key=>{
-    const spec=ranges[key];
+/** Заполнить select/range из GET /api/camera/catalog (parameters{name:{kind,...}}). */
+function fillCamRanges(params){
+  if(!params) return;
+  Object.keys(params).forEach(key=>{
+    const spec=params[key];
     const el=document.querySelector('[data-range="'+key+'"]');
     if(!el||!spec) return;
     if(spec.kind==='choices' && el.tagName==='SELECT'){
       const cur=el.value;
       el.innerHTML='';
-      (spec.items||[]).forEach(it=>{
+      (spec.choices||[]).forEach(it=>{
         const o=document.createElement('option');
-        o.value=it.v; o.textContent=it.l;
+        o.value=it.value; o.textContent=it.label!==undefined?it.label:it.value;
         el.appendChild(o);
       });
       if(key==='shutter'){
-        const syn=(spec.items||[]).find(it=>String(it.l||'').toLowerCase()==='synchro');
-        window._shutSynchroV=syn?String(syn.v):'';
+        const syn=(spec.choices||[]).find(it=>String(it.label||'').toLowerCase()==='synchro');
+        window._shutSynchroV=syn?String(syn.value):'';
       }
       if(cur!==''&&cur!=null&&[...el.options].some(o=>o.value===cur)) el.value=cur;
     }else if(spec.kind==='hex_range' && el.type==='range'){
-      el.min=String(spec.min); el.max=String(spec.max);
+      el.min=String(spec.minimum); el.max=String(spec.maximum);
       const v=parseInt(el.value,10);
-      if(isNaN(v)||v<spec.min||v>spec.max) el.value=String(spec.min);
+      if(isNaN(v)||v<spec.minimum||v>spec.maximum) el.value=String(spec.minimum);
       if(key==='synchro'){
         /* ConvertibleProtocol OMS endpoints (E/50Hz preferred for *E models). */
         const cam=(window._rangesCamId||'').toLowerCase();
@@ -865,170 +1200,24 @@ function fillCamRanges(ranges){
         }[cam]||[50.24,15630];
         el.dataset.flo=String(hz[0]); el.dataset.fhi=String(hz[1]);
       }
-      el.title='OMS '+Number(spec.min).toString(16).toUpperCase().padStart(spec.digits||3,'0')
-        +'…'+Number(spec.max).toString(16).toUpperCase().padStart(spec.digits||3,'0');
+      el.title='OMS '+Number(spec.minimum).toString(16).toUpperCase().padStart(spec.digits||3,'0')
+        +'…'+Number(spec.maximum).toString(16).toUpperCase().padStart(spec.digits||3,'0');
       updateSlideLabel(el);
     }
   });
 }
-async function loadCamRanges(){
+async function loadCamCatalog(){
+  if(window._catalogBusy) return;
+  window._catalogBusy=true;
   try{
-    const r=await apiFetch('/api/cam?cmd=ranges');
-    const d=await r.json();
-    if(!d||!d.ok||!d.ranges) return;
-    window._rangesCamId=d.cam_id||'';
-    window._menuDeps=Array.isArray(d.menu_deps)?d.menu_deps:[];
-    fillCamRanges(d.ranges);
+    const d=await api('GET','/api/camera/catalog',null,{label:'camera catalog',quietOk:true});
+    if(!d.ok||!d.data) return;
+    window._rangesCamId=d.data.camera||'';
+    window._menuDeps=Array.isArray(d.data.dependencies)?d.data.dependencies:[];
+    fillCamRanges(d.data.parameters);
     updateCamDeps(); /* seed _depGates по таблице */
-    loadOsdRanges();
-  }catch(e){}
-}
-function setSel(id,v){ const el=$(id); if(el&&v!==undefined&&v!==null&&typeof v!=='string') el.value=String(v); else if(el&&typeof v==='string'&&v!=='timeout'&&v!=='io'&&v!=='nack'&&v!=='param') el.value=v; }
-function flashGotAll(where){
-  const msg=(where?where+' · ':'')+'все значения получены';
-  if(window.IptvNote) IptvNote.show(msg,'ok');
-  else showBar(where||'params',{ok:true,status:'ok'});
-}
-async function loadCamParams(quiet){
-  if(window._camParamsBusy) return;
-  window._camParamsBusy=true;
-  const acc={ok:true,status:'ok'};
-  abortCamParams();
-  const ac=new AbortController();
-  window._camParamsAbort=ac;
-  try{
-    const r=await fetch('/api/cam?cmd=params',{cache:'no-store',credentials:'same-origin',
-      headers:{'X-Esp-Client':'ui'},signal:ac.signal});
-    if(!r.ok) throw new Error('http');
-    /* NDJSON stream: поле за полем; fallback — один JSON (старая прошивка) */
-    const ct=(r.headers.get('content-type')||'').toLowerCase();
-    if(!r.body||!ct.includes('ndjson')){
-      const d=await r.json();
-      if(d&&d.ok) applyCamParams(d);
-      if(quiet){ if(d&&d.ok) flashGotAll('Camera'); }
-      else showBar('cam/params',d);
-      return;
-    }
-    const reader=r.body.getReader();
-    const dec=new TextDecoder();
-    let buf='';
-    for(;;){
-      const {done,value}=await reader.read();
-      if(done) break;
-      buf+=dec.decode(value,{stream:true});
-      for(;;){
-        const i=buf.indexOf('\n');
-        if(i<0) break;
-        const line=buf.slice(0,i).trim();
-        buf=buf.slice(i+1);
-        if(!line) continue;
-        let obj;
-        try{ obj=JSON.parse(line); }catch(e){ continue; }
-        Object.assign(acc,obj);
-        if(obj.done) continue;
-        applyCamParams(acc);
-      }
-    }
-    if(buf.trim()){
-      try{ Object.assign(acc, JSON.parse(buf.trim())); }catch(e){}
-    }
-    applyCamParams(acc);
-    if(quiet){ if(acc.ok!==false) flashGotAll('Camera'); }
-    else showBar('cam/params',acc);
-  }catch(e){
-    if(e&&e.name==='AbortError') return;
-    if(!quiet) showBar('cam/params',{ok:false,status:'net'});
-  }finally{
-    if(window._camParamsAbort===ac) window._camParamsAbort=null;
-    window._camParamsBusy=false;
-  }
-}
-function applyCamParams(d){
-  if(!d||!d.ok) return;
-  setSel('awc',d.awc); setSel('scene',d.scene); setSel('shut',d.shutter);
-  setSel('cdet',d.detail); setSel('cbar',d.colorbar);
-  setSel('caf',d.af); setSel('cfilt',d.filter); setSel('cneg',d.negpos);
-  setSel('cff',d.fieldframe); setSel('ciris',d.iris_am);
-  if(d.menu!==undefined&&d.menu!==null&&d.menu!=='timeout'&&d.menu!=='io'&&d.menu!=='nack'){
-    setOsdUi(String(d.menu)==='1'||d.menu===1);
-  }
-  /* gain_mode из QGU (80h→agc). Числовой d.gain от PT exposure — не режим камеры. */
-  const gmode=(d.gain_mode!==undefined&&d.gain_mode!=='')?d.gain_mode:d.gain;
-  if(gmode==='agc'){
-    window._gainAgc=true;
-    setSel('cgain_mode','agc');
-  }else if(gmode==='manual'||typeof d.gain_db==='number'){
-    window._gainAgc=false;
-    setSel('cgain_mode','manual');
-    if(typeof d.gain_db==='number'&&$('cgain')){
-      $('cgain').value=d.gain_db; if($('cgain_v')) $('cgain_v').textContent=d.gain_db;
-    }
-  }
-  if(typeof d.iris==='number' && $('cmiris')){
-    const pct=Math.max(0,Math.min(100,Math.round(d.iris*100/65535)));
-    $('cmiris').value=pct; if($('cmiris_v')) $('cmiris_v').textContent=pct;
-  }
-  if(d.gamma!==undefined) setSel('cgam',d.gamma);
-  if(d.agc_max!==undefined) setSel('cagc',d.agc_max);
-  if(d.total_dtl!==undefined) setSel('cdtl',d.total_dtl);
-  if(d.genlock!==undefined) setSel('cgen',d.genlock);
-  if(d.hd_detail!==undefined) setSel('chdet',d.hd_detail);
-  if(d.dig_gain!==undefined) setSel('cdig',d.dig_gain);
-  if(d.light_area!==undefined) setSel('carea',d.light_area);
-  if(d.knee!==undefined) setSel('cknee',d.knee);
-  if(d.cdnr!==undefined) setSel('ccdnr',d.cdnr);
-  if(d.atw!==undefined) setSel('catw',d.atw);
-  if(d.dnr3d!==undefined) setSel('c3dnr',d.dnr3d);
-  if(typeof d.light_peak==='number' && $('cpeak')){
-    $('cpeak').value=d.light_peak; if($('cpeak_v')) $('cpeak_v').textContent=d.light_peak-50;
-  }
-  if(d.airis!==undefined && $('airis')){
-    /* wire 00…64h (0…100), UI −50…+50 как Peak/Avg */
-    let a=(typeof d.airis==='number')?d.airis:parseInt(String(d.airis),16);
-    if(!isNaN(a)){
-      if(a>=-50&&a<=50) a=a+50; /* на случай signed из API */
-      a=Math.max(0,Math.min(100,a));
-      $('airis').value=a; if($('airis_v')) $('airis_v').textContent=a-50;
-    }
-  }
-  if(typeof d.wclip==='number' && $('cwclip')){
-    $('cwclip').value=d.wclip; if($('cwclip_v')) $('cwclip_v').textContent=95+d.wclip;
-  }
-  if(typeof d.chroma==='number' && $('cchr')){
-    let s=d.chroma;
-    if(s>=0&&s<=6) s=s-3; /* legacy wire 0…6 */
-    s=Math.max(-3,Math.min(3,s));
-    $('cchr').value=s;
-    if($('cchr_v')) $('cchr_v').textContent=(s>0?'+':'')+s;
-  }
-  if(d.synchro!==undefined && $('sync')){
-    let n=(typeof d.synchro==='number')?d.synchro:parseInt(String(d.synchro),16);
-    if(!isNaN(n)){
-      const lo=parseInt($('sync').min,10)||1;
-      const hi=parseInt($('sync').max,10)||0x137;
-      n=Math.max(lo,Math.min(hi,n));
-      $('sync').value=String(n);
-      updateSlideLabel($('sync'));
-    }
-  }
-  // ORG/OGR: 0x1E=0 → UI=(code-30)*5 (−150…+150)
-  const paintToSlider=(code,id,vid)=>{
-    if(typeof code!=='number'||!$(id)) return;
-    const s=paintFromWire(code);
-    $(id).value=s; if($(vid)) $(vid).textContent=s;
-  };
-  paintToSlider(d.r_gain,'crg','crg_v');
-  paintToSlider(d.b_gain,'cbg','cbg_v');
-  paintToSlider(d.r_ped,'crp','crp_v');
-  paintToSlider(d.b_ped,'cbp','cbp_v');
-  paintToSlider(d.t_ped,'ctped','ctped_v');
-  const mx=(code,id)=>{
-    if(typeof code!=='number'||!$(id)) return;
-    $(id).value=code; if($(id+'_v')) $(id+'_v').textContent=code-31;
-  };
-  mx(d.mx_rg,'cmx_rg'); mx(d.mx_rb,'cmx_rb'); mx(d.mx_gr,'cmx_gr');
-  mx(d.mx_gb,'cmx_gb'); mx(d.mx_br,'cmx_br'); mx(d.mx_bg,'cmx_bg');
-  updateCamDeps();
+    loadOsdCatalog();
+  }finally{ window._catalogBusy=false; }
 }
 const PAIR={ph350:'e650',ph360:'e650',ph650:'e650',ph405:'e650',he130:'he130',he870:'he870',ue150:'ue150'};
 function updatePairHint(){
@@ -1050,96 +1239,93 @@ function updatePairHint(){
 });
 async function saveInvert(){
   window._invLocal=true;
-  const d=await call('ptz','set_invert',{
-    v:$('inv_pan').checked?1:0,
-    v2:$('inv_tilt').checked?1:0,
-    v3:$('inv_zoom').checked?1:0,
-    v4:$('inv_focus').checked?1:0
-  });
-  if(d&&d.ok) applyInvertUi(d);
+  const d=await api('PATCH','/api/installation/axes',{
+    pan:$('inv_pan').checked,
+    tilt:$('inv_tilt').checked,
+    zoom:$('inv_zoom').checked,
+    focus:$('inv_focus').checked
+  },{label:'axis invert'});
+  if(d&&d.ok) applyInvertUi(d.data);
   else window._invLocal=false;
 }
 ['inv_pan','inv_tilt','inv_zoom','inv_focus'].forEach(id=>{
   $(id).addEventListener('change',()=>saveInvert());
 });
-/** Временный мост: новый BridgeStatus → поля, которые страница уже читает. */
-function adaptStatus(data){
-  if(!data||typeof data!=='object') return null;
-  const net=data.network||{};
-  const head=data.head||{};
-  const cam=data.camera||{};
-  const motion=data.motion||{};
-  const orient=motion.orientation||{};
-  const presets=data.presets||{};
-  const limits=data.limits||{};
-  const power=head.power||{};
-  const session=data.session||{};
-  const limitCode={unknown:0,clear:1,set:2};
-  const headNames={
-    absolute_aim:'abs_pt',absolute_aim_speed:'abs_pt_speed',preset_map:'preset_map',
-    preset_options:'preset_opts',limit_set:'limit_ctrl',limit_toggle:'limit_toggle',
-    tally:'tally',fan:'fan',wiper:'wiper',washer:'washer',wireless:'wireless',option:'option',
-    tilt_span:'tilt_range',heater:'heater',defroster:'defroster',aim_control:'pt_pos',
-    aim_displayed:'pos_disp',optics:'lens_q',exposure_reading:'exposure_q',landing:'landing',
-    head_version:'software_ver',power_camera_link:'power_cam_tx'
-  };
-  const camNames={
-    hd_detail:'hd_detail',negative:'neg_pos',scan:'field_frame',chroma:'chroma',
-    black_shade:'black_shade',synchro:'synchro',black_balance:'abc',paint:'paint',
-    genlock:'genlock',gamma:'gamma',agc_ceiling:'agc_max',master_detail:'total_dtl',
-    monitor:'monitor',lens_interface:'lens_h',menu_left_right:'menu_lr'
-  };
-  function remap(src, names){
-    const out={};
-    if(!src) return out;
-    Object.keys(names).forEach(key=>{
-      if(typeof src[key]==='boolean') out[names[key]]=src[key];
-    });
-    return out;
-  }
-  return {
-    link:!!net.link,
-    ip:net.address||'',
-    mask:net.mask||'',
-    gw:net.gateway||'',
-    mac:net.mac||'',
-    uptime_s:data.uptime_seconds,
-    sess_ttl_s:session.ttl_seconds,
-    sess_left_s:session.seconds_left,
-    model:head.name||'',
-    cam:cam.name||'',
-    pt_id:head.model||'',
-    cam_id:cam.model||'',
-    rate:motion.rate,
-    pt_alive:!!head.alive,
-    pt_power:power.code==null?255:power.code,
-    pt_power_s:power.label||'',
-    pt_powered:!!head.powered,
-    pt_optics:!!head.optics_alive,
-    pt_optics_fail:head.optics_fail_count||0,
-    pt_fail:head.fail_count||0,
-    pt_error:head.error_code==null?255:head.error_code,
-    cam_tx:!!cam.transmitter,
-    cam_alive:!!cam.alive,
-    cam_qid:cam.identifier||'',
-    cam_fail:cam.fail_count||0,
-    inv_pan:!!orient.pan,
-    inv_tilt:!!orient.tilt,
-    inv_zoom:!!orient.zoom,
-    inv_focus:!!orient.focus,
-    latest_preset:presets.latest==null?0:presets.latest,
-    at_latest:!!presets.active,
-    limits:[
-      limitCode[limits.tilt_up]||0,
-      limitCode[limits.tilt_down]||0,
-      limitCode[limits.pan_left]||0,
-      limitCode[limits.pan_right]||0
-    ],
-    pt_caps:remap(head.capabilities, headNames),
-    cam_caps:remap(cam.capabilities, camNames)
-  };
-}
 let _tickBusy=false;
+/** Отрисовка GET /api/status (контрактные поля, без промежуточного маппинга). */
+function renderStatus(s){
+  const net=s.network, head=s.head, cam=s.camera, mo=s.motion;
+  const power=head.power||{};
+  const pcode=power.code==null?'—':power.code;
+  const pwr=power.label||power.state||'?';
+  const link=!!net.link;
+  const ptOk=!!head.alive;
+  const camOk=!!cam.alive;
+  const camTx=!!cam.transmitter;
+  if(window.AUTH) AUTH.noteSession(s.session);
+  if($('link')) $('link').textContent=link?'up':'down';
+  if($('badge-eth')){
+    $('badge-eth').textContent='ETH '+(link?'up':'down');
+    $('badge-eth').className='badge '+(link?'on':'off');
+  }
+  if($('badge-pt')){
+    const headOk=!!head.powered;
+    $('badge-pt').textContent=ptOk?(headOk?('PT '+pwr):('PT '+pwr+' · off')):'PT dead';
+    $('badge-pt').className='badge '+(ptOk?(headOk?'on':'warn'):'off');
+  }
+  if($('badge-cam')){
+    let camTxt='Cam —';
+    let camCls='badge muted';
+    if(!ptOk){camTxt='Cam ?';camCls='badge muted';}
+    else if(!camTx){camTxt='Cam off path';camCls='badge muted';}
+    else if(camOk){camTxt='Cam '+(cam.identifier||'ok');camCls='badge on';}
+    else{camTxt='Cam missing';camCls='badge '+(cam.fail_count>0?'off':'warn');}
+    $('badge-cam').textContent=camTxt;
+    $('badge-cam').className=camCls;
+  }
+  if($('linkmini')){
+    $('linkmini').textContent=net.address||'';
+    $('linkmini').title='ETH '+(link?'up':'down')
+      +' · PT '+(ptOk?('alive p'+pcode+' '+pwr):'DEAD')
+      +' · Cam '+(camOk?(cam.identifier||'ok'):(camTx?'missing':'n/a'));
+  }
+  if($('ip')){ $('ip').textContent=net.address;$('mask').textContent=net.mask;$('gw').textContent=net.gateway;$('mac').textContent=net.mac; }
+  if($('net_ip') && document.activeElement!==$('net_ip') && !window._netLocal){
+    $('net_ip').value=net.address||'';
+    if($('net_mask')) $('net_mask').value=net.mask||'';
+    if($('net_gw')) $('net_gw').value=net.gateway||'';
+  }
+  if($('ptm')){ $('ptm').textContent=head.name;$('camm').textContent=cam.name||'—'; }
+  if($('ptlink')){
+    const hasErr=head.error_code!=null&&head.error_code!==255;
+    const err=hasErr?(' · err 0x'+Number(head.error_code).toString(16)):'';
+    const optics=head.optics_alive===true?' · GZ ok':(' · GZ —'+(head.optics_fail_count?('×'+head.optics_fail_count):''));
+    $('ptlink').textContent=ptOk
+      ?('alive · p'+pcode+' ('+pwr+')'+optics+(head.powered?'':' · head off')+err)
+      :('DEAD · fails '+(head.fail_count||0));
+    $('ptlink').style.color=ptOk?(head.powered?(hasErr&&head.error_code!==0?'var(--warn)':'var(--ok)'):'var(--warn)'):'var(--bad)';
+  }
+  if($('camlink')){
+    if(!ptOk) $('camlink').textContent='— (PT dead)';
+    else if(!camTx) $('camlink').textContent='CamTX off (p'+pcode+')';
+    else if(camOk) $('camlink').textContent='alive · QID '+(cam.identifier||'?');
+    else $('camlink').textContent='no reply · fails '+(cam.fail_count||0);
+    $('camlink').style.color=camOk?'var(--ok)':(camTx?'var(--bad)':'');
+  }
+  $('rateinfo').textContent=mo.rate;
+  $('up').textContent=s.uptime_seconds+' s';
+  /* не перетирать слайдер, пока пользователь крутит / уже задал локально */
+  if(mo.rate && !window._rateLocal && document.activeElement!==$('rate')){
+    $('rate').value=mo.rate; $('spd').textContent=mo.rate;
+  }
+  if(!window._invLocal) applyInvertUi(mo.orientation);
+  if(document.activeElement!==$('ptmodel') && document.activeElement!==$('cammodel'))
+    applyModels(head,cam);
+  applyCaps(head.capabilities,cam.capabilities);
+  applyLimits(s.limits);
+  applyMotionState(mo);
+  if(window.PresetUI&&PresetUI.syncFromCtrl) PresetUI.syncFromCtrl(s.presets.latest,s.presets.active);
+}
 async function tick(){
   if(document.body.classList.contains('login') || _tickBusy) return;
   /* grace только глушит открытие gate на 401 — бейджи всё равно обновляем */
@@ -1149,95 +1335,15 @@ async function tick(){
     /* Был жест с прошлого tick (или держим стрелку) → X-Esp-Active, сервер сдвигает idle. */
     const active=window.AUTH&&typeof AUTH.isActive==='function'&&AUTH.isActive();
     const seq=window.AUTH?AUTH._activeSeq:0;
-    const r=await apiFetch('/api/status', active?{'X-Esp-Active':'1'}:null);
+    const env=await api('GET','/api/status',null,{quiet:true,headers:active?{'X-Esp-Active':'1'}:null});
     if(window.AUTH&&AUTH.stale(mark)) return;
-    if(r.ok && active && typeof AUTH.ackActive==='function') AUTH.ackActive(seq);
-    if(r.status===401 && window.AUTH){
-      let body=null;
-      try{ body=await r.json(); }catch(e){}
-      const A=window.AUTH;
-      if(A.inGateGrace && A.inGateGrace()) return;
-      /* Один раз проверить сессию через me (cookie/гонка), не открывать gate сразу. */
-      let me=null;
-      try{
-        me=await A.api('me');
-        if(A.stale(mark) || (me&&me._stale)) return;
-        if(me&&me.ok){ A.noteLeft(me); return; }
-      }catch(e){}
-      if(A.stale(mark)) return;
-      const denied=A.authDenied?A.authDenied(me)||A.authDenied(body):null;
-      const why=denied&&denied.live?'Вход с другого места':'Сессия истекла';
-      authGateOrDefer(why);
+    if(env.ok && active && window.AUTH && typeof AUTH.ackActive==='function') AUTH.ackActive(seq);
+    if(!env.ok){
+      if(env._http!==401) noteShow('status · '+errText(env),'err');
       return;
     }
-    const env=await r.json();
-    const d=env&&env.ok===true&&env.data?adaptStatus(env.data):null;
-    if(!d){ showBar('status',{ok:false,status:'net'}); return; }
-    if(window.AUTH&&typeof window.AUTH.noteLeft==='function') window.AUTH.noteLeft(d);
-    if($('link')) link.textContent=d.link?'up':'down';
-    const ptOk=!!d.pt_alive;
-    const pwr=d.pt_power_s||(d.pt_power===undefined?'?':String(d.pt_power));
-    const camOk=!!d.cam_alive;
-    const camTx=!!d.cam_tx;
-    if($('badge-eth')){
-      $('badge-eth').textContent='ETH '+(d.link?'up':'down');
-      $('badge-eth').className='badge '+(d.link?'on':'off');
-    }
-    if($('badge-pt')){
-      const headOk=!!d.pt_powered;
-      $('badge-pt').textContent=ptOk?(headOk?('PT '+pwr):('PT '+pwr+' · off')):'PT dead';
-      $('badge-pt').className='badge '+(ptOk?(headOk?'on':'warn'):'off');
-    }
-    if($('badge-cam')){
-      let camTxt='Cam —';
-      let camCls='badge muted';
-      if(!ptOk){camTxt='Cam ?';camCls='badge muted';}
-      else if(!camTx){camTxt='Cam off path';camCls='badge muted';}
-      else if(camOk){camTxt='Cam '+(d.cam_qid||'ok');camCls='badge on';}
-      else{camTxt='Cam missing';camCls='badge '+(d.cam_fail>0?'off':'warn');}
-      $('badge-cam').textContent=camTxt;
-      $('badge-cam').className=camCls;
-    }
-    if($('linkmini')){
-      linkmini.textContent=d.ip||'';
-      linkmini.title='ETH '+(d.link?'up':'down')
-        +' · PT '+(ptOk?('alive p'+d.pt_power+' '+pwr):'DEAD')
-        +' · Cam '+(camOk?(d.cam_qid||'ok'):(camTx?'missing':'n/a'));
-    }
-    if($('ip')){ ip.textContent=d.ip;mask.textContent=d.mask;gw.textContent=d.gw;mac.textContent=d.mac; }
-    if($('net_ip') && document.activeElement!==$('net_ip') && !window._netLocal){
-      $('net_ip').value=d.ip||'';
-      if($('net_mask')) $('net_mask').value=d.mask||'';
-      if($('net_gw')) $('net_gw').value=d.gw||'';
-    }
-    if($('ptm')){ ptm.textContent=d.model;camm.textContent=d.cam||'—'; }
-    if($('ptlink')){
-      const err=(d.pt_error!=null&&d.pt_error!==255)?(' · err 0x'+Number(d.pt_error).toString(16)):'';
-      const optics=d.pt_optics===true?' · GZ ok':(d.pt_optics===false?(' · GZ —'+(d.pt_optics_fail?('×'+d.pt_optics_fail):'')):'');
-      $('ptlink').textContent=ptOk
-        ?('alive · p'+d.pt_power+' ('+pwr+')'+optics+(d.pt_powered?'':' · head off')+err)
-        :('DEAD · fails '+(d.pt_fail||0));
-      $('ptlink').style.color=ptOk?(d.pt_powered?(d.pt_error&&d.pt_error!==0&&d.pt_error!==255?'var(--warn)':'var(--ok)'):'var(--warn)'):'var(--bad)';
-    }
-    if($('camlink')){
-      if(!ptOk) $('camlink').textContent='— (PT dead)';
-      else if(!camTx) $('camlink').textContent='CamTX off (p'+d.pt_power+')';
-      else if(camOk) $('camlink').textContent='alive · QID '+(d.cam_qid||'?');
-      else $('camlink').textContent='no reply · fails '+(d.cam_fail||0);
-      $('camlink').style.color=camOk?'var(--ok)':(camTx?'var(--bad)':'');
-    }
-    rateinfo.textContent=d.rate;up.textContent=d.uptime_s+' s';
-    /* не перетирать слайдер, пока пользователь крутит / уже задал локально */
-    if(d.rate && !window._rateLocal && document.activeElement!==rate){
-      rate.value=d.rate; spd.textContent=d.rate;
-    }
-    if(!window._invLocal) applyInvertUi(d);
-    if(document.activeElement!==$('ptmodel') && document.activeElement!==$('cammodel'))
-      applyModels(d);
-    applyCaps(d);
-    applyLimits(d.limits);
-    if(window.PresetUI&&PresetUI.syncFromCtrl) PresetUI.syncFromCtrl(d);
-  }catch(e){showBar('status',{ok:false,status:'net'})}
+    renderStatus(env.data);
+  }catch(e){ noteShow('status · '+errText(errEnv('internal',String(e&&e.message||e))),'err'); }
   finally{ _tickBusy=false; }
 }
 if($('cam_read_params')) $('cam_read_params').onclick=()=>loadCamParams(false);
@@ -1356,31 +1462,21 @@ if($('net_save')) $('net_save').onclick=async()=>{
   if($('net_ip')) $('net_ip').value=ip;
   if($('net_mask')) $('net_mask').value=mask;
   if($('net_gw')) $('net_gw').value=gw;
-  if(!isIpv4(ip)||!isIpv4(mask)||(gw&&!isIpv4(gw))){ showBar('net/set',{ok:false,status:'param'}); return; }
+  if(!isIpv4(ip)||!isIpv4(mask)||(gw&&!isIpv4(gw))){ paramFail('network','неверный IPv4'); return; }
   const msg='Save network settings?\nIP '+ip+'\nMask '+mask+(gw?('\nGateway '+gw):'')+'\nDevice will reboot.';
   const ok=window.IptvConfirm
     ? await IptvConfirm.ask(msg,'Save & reboot',{cancelPrimary:true})
     : window.confirm(msg);
   if(!ok) return;
-  const q=new URLSearchParams({cmd:'set',v:ip,v2:mask});
-  if(gw) q.set('v3',gw);
-  try{
-    const mark=window.AUTH?AUTH.mark():0;
-    const r=await apiFetch('/api/net?'+q);
-    if(window.AUTH&&AUTH.stale(mark)) return;
-    if(r.status===401){
-      /* Gate только из tick — здесь просто выходим. */
-      return;
-    }
-    const d=await r.json();
-    showBar('net/set',d);
-    if(d&&d.ok){
-      window._netLocal=false;
-      const next=location.protocol+'//'+(d.ip||location.hostname)+(location.port?(':'+location.port):'')+'/';
-      showBar('net/set',{ok:true,status:'reboot → '+next});
-      setTimeout(()=>{ try{ location.href=next; }catch(e){} }, 1500);
-    }
-  }catch(e){ showBar('net/set',{ok:false,status:'net'}); }
+  const body={address:ip,mask:mask};
+  if(gw) body.gateway=gw;
+  const d=await api('PUT','/api/network',body,{label:'network'});
+  if(d&&d.ok){
+    window._netLocal=false;
+    const host=(d.data&&d.data.address)||location.hostname;
+    const next=location.protocol+'//'+host+(location.port?(':'+location.port):'')+'/';
+    noteShow('network · reboot → '+next,'ok');
+    setTimeout(()=>{ try{ location.href=next; }catch(e){} }, 1500);
+  }
 };
-/* tick/ranges — после успешного входа (auth.js → AUTH.enterApp) */
-
+/* tick/catalog — после успешного входа (auth.js → AUTH.enterApp) */

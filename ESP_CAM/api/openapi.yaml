@@ -1,11 +1,10 @@
 openapi: 3.1.0
 info:
   title: ESP_CAM Bridge API
-  version: 0.1.0
+  version: 0.2.0
   summary: Semantic HTTP API for the pan/tilt head, the camera, and the bridge.
   description: |
     This document is the only description of the bridge HTTP API.
-    Firmware in this repository does not implement it yet.
 
     The bridge is an ESP32 in front of a pan/tilt head and a camera.
     Clients talk about aim, motion, optics, presets, and picture settings.
@@ -55,6 +54,10 @@ info:
     Success JSON is `{"ok": true, "data": ...}`.
     Errors are `{"ok": false, "error": {"code", "message", "details"?}}`
     and use the HTTP status of the failure. A device failure is not HTTP 200.
+
+    Success `data` may include `delivery`: `transmitted` means the frame was
+    sent on the bus; `acknowledged` means the device confirmed the command.
+    Neither value means the physical action has finished.
 
     `GET /api/camera/values` is the exception. The body is `application/x-ndjson`:
     one JSON object per line, not an array and not the success envelope.
@@ -445,22 +448,30 @@ paths:
       operationId: move
       summary: Move one or more axes
       description: |
-        At least one axis is required. An omitted axis is left as it is,
-        and its movement deadline is not renewed. `stop` on an axis stops
-        that axis immediately and clears its deadline. `rate` is 1 (slow)
-        to 100 (fast); when omitted, the bridge uses the stored default.
+        The whole request is validated before the first bus command.
 
-        A successfully accepted command starts or renews movement on the
-        named axes. The client repeats the command about every 250 ms while
-        movement should continue. The bridge uses a fixed 800 ms safety
-        timeout. Each axis has its own deadline. A repeat that is accepted
-        updates the deadline of each axis named in that command. If an axis
-        is not renewed in time, the bridge stops that axis itself.
+        At least one axis is required. A non-zero speed starts or renews
+        movement on that axis and its 800 ms deadline. Zero stops that axis
+        immediately and clears its deadline. An omitted axis gets no command
+        and its deadline is not renewed. The client should repeat about every
+        250 ms while movement should continue. If an axis is not renewed in
+        time, the bridge sends STOP for that axis itself. The 800 ms value is
+        a bridge timeout, not a guaranteed physical stop time.
 
-        Pan and tilt are applied together when both are directions.
-        Zoom and focus follow. If a later axis fails, earlier axes may
-        already be moving: `details.applied_axes` lists them and
-        `details.failed_axis` names the failure. The client should then stop.
+        Axes are sent as separate frames in order pan, tilt, zoom, focus.
+        The send is not atomic. If one axis fails, later axes are not sent.
+        On failure, `details.applied_axes` lists axes already sent and
+        `details.failed_axis` names the failed axis. The bridge does not roll
+        back axes already sent; they keep their deadlines. The client should
+        call `POST /api/motion/stop`. For the failed axis the bridge keeps
+        retrying STOP (`stop_pending` in status).
+
+        This operation does not use the stored default rate from
+        `PUT /api/motion/rate`. Success means the frames were sent on RS-422.
+        The head does not acknowledge speed commands.
+
+        New movement is rejected with 503 during OTA and while
+        `motion.stop_failed` is true until a full stop is sent successfully.
       x-auth: [operator, service]
       parameters:
         - $ref: "#/components/parameters/UiClientOptional"
@@ -471,9 +482,8 @@ paths:
             schema:
               $ref: "#/components/schemas/MotionCommand"
             example:
-              pan: left
-              tilt: up
-              rate: 30
+              pan: 75
+              tilt: -20
       responses:
         "200":
           description: Axes accepted
@@ -500,10 +510,13 @@ paths:
       operationId: stopMotion
       summary: Stop pan, tilt, zoom, and focus
       description: |
-        No body. This is the release path for a held control. It always
-        targets all four axes, including when the pointer is cancelled.
-        It stops pan, tilt, zoom, and focus immediately and clears every
-        movement deadline.
+        No body. This is the release path for a held control. It is also
+        accepted when new movement is rejected because the last full stop was
+        not sent (`motion.stop_failed`). It always targets all four axes,
+        including when the pointer is cancelled. Success means STOP was sent
+        for all four axes, not that the head has physically stopped. On a send
+        error the response uses the device error code and `motion.stop_failed`
+        becomes true in status.
       x-auth: [operator, service]
       parameters:
         - $ref: "#/components/parameters/UiClientOptional"
@@ -533,7 +546,8 @@ paths:
       description: |
         The home pose is defined by the head. The client does not choose a
         preset. The bridge cancels current velocity holds before home begins.
-        The next status read shows whether a preset is now active.
+        Success means the home command was sent. The bridge does not report
+        when the move finishes.
       x-auth: [operator, service]
       parameters:
         - $ref: "#/components/parameters/UiClientOptional"
@@ -561,8 +575,9 @@ paths:
       operationId: setMotionRate
       summary: Store the default move rate
       description: |
-        Used when a move omits `rate`. This does not move the head.
-        Changing the default rate does not renew a movement lease.
+        Stored button speed for the web UI and CLI. This does not move the head.
+        `POST /api/motion` does not use this value. Changing the default rate
+        does not renew a movement lease.
       x-auth: [operator, service]
       parameters:
         - $ref: "#/components/parameters/UiClientOptional"
@@ -583,6 +598,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /api/power:
     post:
@@ -854,6 +871,10 @@ paths:
       tags: [Presets]
       operationId: getLatestPreset
       summary: Read the preset the head last recalled
+      description: |
+        `number` is the last preset the bridge recalled. `active` is true when
+        no pan, tilt, or zoom motion and no absolute aim has run since then.
+        Neither field proves the head is on that preset.
       x-auth: [operator, service]
       parameters:
         - $ref: "#/components/parameters/UiClientOptional"
@@ -880,6 +901,9 @@ paths:
       tags: [Presets]
       operationId: recallPreset
       summary: Move to a stored preset
+      description: |
+        Success means the recall command was sent. The bridge does not report
+        when the head reaches the preset.
       x-auth: [operator, service]
       parameters:
         - $ref: "#/components/parameters/UiClientOptional"
@@ -1487,6 +1511,8 @@ paths:
         The response repeats the address that will be used after reboot.
         The live address in `GET /api/status` stays unchanged until the reboot,
         which the bridge schedules after this response is sent.
+        The subnet mask must be a contiguous prefix; host bits are written
+        without leading zeros.
       x-auth: [operator, service]
       parameters:
         - $ref: "#/components/parameters/UiClientOptional"
@@ -1549,6 +1575,10 @@ paths:
         evaluated. The client does not send gates. name may be repeated to
         keep a subset.
 
+        A query the bridge cannot parse (unknown key, bad scope, empty or
+        longer than 64 characters name) is 400 invalid_parameter and no line is
+        sent. A name that matches no sample reads nothing.
+
         If the camera transmitter is down before the stream starts, the
         response is 503 JSON camera_unavailable and no line is sent.
         If the link fails mid-stream, the last line is end with complete false.
@@ -1566,6 +1596,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/CameraValueLine"
               x-ndjson: true
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "503":
@@ -3097,7 +3129,15 @@ paths:
         Bypasses the semantic API and capability checks. Allowed only when
         raw access permits this caller. The default is operator, so a service
         token receives 403 protocol_disabled until an operator sets all.
-        command has no leading marker and no terminator.
+        `command` has no leading marker and no terminator.
+
+        Continuous velocity commands are rejected with 400 invalid_parameter
+        because the bridge would not time them out. Use `POST /api/motion`
+        instead. The check uses the letter command name: the leading contiguous
+        letters of `command` and `payload` concatenated as sent on the bus (after
+        an optional `#`), case-insensitive. Rejected names are exactly `P`, `T`,
+        `Z`, `F`, `I`, `PTS`, and `RO`, including forms such as `P50` or `P` with
+        `payload` `50`.
       x-auth: [operator, service]
       parameters:
         - $ref: "#/components/parameters/UiClientOptional"
@@ -3430,11 +3470,10 @@ components:
         data:
           type: object
           additionalProperties: false
-          required: [applied]
+          required: [delivery]
           properties:
-            applied:
-              type: boolean
-              const: true
+            delivery:
+              $ref: "#/components/schemas/Delivery"
     Sha256Hex:
       type: string
       pattern: "^[0-9a-fA-F]{64}$"
@@ -3690,7 +3729,10 @@ components:
           type: [integer, "null"]
           minimum: 0
           maximum: 255
-          description: Null when the head has not reported a fault code.
+          description: |
+            Last fault code read through `GET /api/diagnostics/fault`
+            (getHeadFault). Null if it has not been read since boot or a model
+            change. The bridge does not poll this in the background.
         capabilities: {$ref: "#/components/schemas/HeadCapabilities"}
     CameraSnapshot:
       type: object
@@ -3733,17 +3775,64 @@ components:
         tilt: {type: boolean}
         zoom: {type: boolean}
         focus: {type: boolean}
+    AxisSpeed:
+      type: integer
+      minimum: -100
+      maximum: 100
+      description: |
+        Percent of maximum speed with a sign for direction before orientation
+        is applied. Pan positive is right, negative is left. Tilt positive is
+        up, negative is down. Zoom positive is tele, negative is wide. Focus
+        positive is far, negative is near. Zero is an explicit STOP on that
+        axis. `PATCH /api/installation/axes` inverts each axis once on top of
+        this sign.
+    AxisCommandState:
+      type: string
+      enum: [idle, moving, stop_pending]
+      description: |
+        Bridge command state, not physical motion. idle means no active speed
+        command or STOP was already sent (the head may still be decelerating;
+        motion from preset, home, or aim is not shown here). moving means a
+        non-zero speed was sent and STOP has not been sent yet. stop_pending
+        means STOP send failed and the bridge is retrying STOP.
+    Delivery:
+      type: string
+      enum: [transmitted, acknowledged]
+      description: |
+        transmitted means the frame was fully sent on RS-422 and the device
+        reply is not expected or not checked. acknowledged means the device
+        replied with confirmation for this command. Neither value means the
+        physical operation has finished. For local bridge records (such as the
+        operator password), acknowledged means the value was stored in
+        non-volatile memory.
     MotionSnapshot:
       type: object
       additionalProperties: false
-      required: [rate, orientation]
+      required: [rate, orientation, axes, stop_failed]
       properties:
         rate:
           type: integer
           minimum: 1
           maximum: 100
+          description: |
+            Stored button speed for the web UI and CLI. `POST /api/motion` does
+            not use this value.
         orientation:
           $ref: "#/components/schemas/AxisOrientation"
+        axes:
+          type: object
+          additionalProperties: false
+          required: [pan, tilt, zoom, focus]
+          properties:
+            pan: {$ref: "#/components/schemas/AxisCommandState"}
+            tilt: {$ref: "#/components/schemas/AxisCommandState"}
+            zoom: {$ref: "#/components/schemas/AxisCommandState"}
+            focus: {$ref: "#/components/schemas/AxisCommandState"}
+        stop_failed:
+          type: boolean
+          description: |
+            The last full stop was not sent for all axes. While true, new
+            movement is rejected and `POST /api/motion/stop` is allowed.
     PresetSnapshot:
       type: object
       additionalProperties: false
@@ -3753,7 +3842,16 @@ components:
           type: [integer, "null"]
           minimum: 1
           maximum: 99
-        active: {type: boolean}
+          description: |
+            Last preset number for which the bridge sent recall, or null when
+            none is tracked. Saving or deleting presets can change this. This
+            is not proof the head reached the pose.
+        active:
+          type: boolean
+          description: |
+            True when no pan, tilt, or zoom motion and no absolute aim command
+            has run since that recall. Focus motion does not clear this. This is
+            not proof the head is still on the preset.
     LimitSnapshot:
       type: object
       additionalProperties: false
@@ -3785,26 +3883,36 @@ components:
         - required: [zoom]
         - required: [focus]
       properties:
-        pan: {enum: [left, right, stop]}
-        tilt: {enum: [up, down, stop]}
-        zoom: {enum: [tele, wide, stop]}
-        focus: {enum: [far, near, stop]}
-        rate: {type: integer, minimum: 1, maximum: 100}
+        pan: {$ref: "#/components/schemas/AxisSpeed"}
+        tilt: {$ref: "#/components/schemas/AxisSpeed"}
+        zoom: {$ref: "#/components/schemas/AxisSpeed"}
+        focus: {$ref: "#/components/schemas/AxisSpeed"}
     MotionAccepted:
       type: object
       additionalProperties: false
-      required: [axes, rate]
+      required: [axes, lease_ms, delivery]
       properties:
         axes:
-          type: array
-          minItems: 1
-          uniqueItems: true
-          items: {enum: [pan, tilt, zoom, focus]}
-        rate: {type: integer, minimum: 1, maximum: 100}
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          description: Echo of accepted speeds for axes named in the request.
+          properties:
+            pan: {$ref: "#/components/schemas/AxisSpeed"}
+            tilt: {$ref: "#/components/schemas/AxisSpeed"}
+            zoom: {$ref: "#/components/schemas/AxisSpeed"}
+            focus: {$ref: "#/components/schemas/AxisSpeed"}
+        lease_ms:
+          type: integer
+          const: 800
+        delivery:
+          allOf:
+            - $ref: "#/components/schemas/Delivery"
+          description: Always transmitted for motion.
     StopAccepted:
       type: object
       additionalProperties: false
-      required: [axes]
+      required: [axes, delivery]
       properties:
         axes:
           type: array
@@ -3813,12 +3921,22 @@ components:
           uniqueItems: true
           description: Each of pan, tilt, zoom, and focus, once.
           items: {enum: [pan, tilt, zoom, focus]}
+        delivery:
+          allOf:
+            - $ref: "#/components/schemas/Delivery"
+          description: Always transmitted for stop.
     RateSetting:
       type: object
       additionalProperties: false
       required: [rate]
       properties:
-        rate: {type: integer, minimum: 1, maximum: 100}
+        rate:
+          type: integer
+          minimum: 1
+          maximum: 100
+          description: |
+            Stored button speed for the web UI and CLI. `POST /api/motion` does
+            not use this value.
     PowerCommand:
       oneOf:
         - type: object
@@ -3895,7 +4013,13 @@ components:
           type: [integer, "null"]
           minimum: 1
           maximum: 99
-        active: {type: boolean}
+          description: |
+            Last preset number the bridge recalled, or null when none is tracked.
+        active:
+          type: boolean
+          description: |
+            True when no pan, tilt, or zoom motion and no absolute aim has run
+            since that recall. Neither field proves the head is on the preset.
     PresetNumber:
       type: object
       additionalProperties: false
@@ -4036,6 +4160,8 @@ components:
         Present keys depend on the selected camera. Names are the API names.
         ccam catalog keys map as awc to white_balance, agc_max to agc_ceiling,
         total_dtl to master_detail, and colorbar to bars. The other names match.
+        A key is absent when the capability flag for that parameter (synchro,
+        gamma, agc_ceiling, master_detail, genlock) is false for the model.
       properties:
         white_balance: {$ref: "#/components/schemas/ParameterSpec"}
         scene: {$ref: "#/components/schemas/ParameterSpec"}
@@ -4046,6 +4172,10 @@ components:
         master_detail: {$ref: "#/components/schemas/ParameterSpec"}
         genlock: {$ref: "#/components/schemas/ParameterSpec"}
         bars: {$ref: "#/components/schemas/ParameterSpec"}
+        detail: {$ref: "#/components/schemas/ParameterSpec"}
+        hd_detail: {$ref: "#/components/schemas/ParameterSpec"}
+        nd: {$ref: "#/components/schemas/ParameterSpec"}
+        metering_area: {$ref: "#/components/schemas/ParameterSpec"}
     CameraDependency:
       type: object
       additionalProperties: false
@@ -4155,6 +4285,15 @@ components:
         gamma, agc_ceiling, noise_reduction, shading, bars, polarity, scan,
         digital_gain, metering_area, metering_peak, scene, genlock, focus,
         menu, model, and version. OSD samples use osd.<catalog name>.
+        The bridge emits only what ccam can read. shading is listed but has no
+        ccam read, so it is never emitted.
+        A catalog parameter (shutter, white_balance, scene, gamma, agc_ceiling,
+        master_detail, genlock) is a string token from the catalog. synchro,
+        iris, nd, detail, hd_detail, digital_gain, metering_area, and
+        metering_peak are numbers. gain_step, chroma, and the paint values are
+        signed numbers in the units of their PUT. bars, scan, gain_mode, and
+        iris_mode are the strings their PUT takes. polarity, focus, and menu
+        are booleans. osd.<name> is the OSD catalog token.
     CameraSampleValue:
       type: object
       additionalProperties: false
@@ -4227,6 +4366,11 @@ components:
     OsdWrite:
       type: object
       additionalProperties: false
+      description: |
+        value is the token the OSD catalog publishes. For a choices item it is
+        one of the listed values. For a linear item it is the two-digit
+        hexadecimal code of an integer between minimum and maximum; bias is
+        not applied.
       required: [value]
       properties:
         value:
@@ -4253,6 +4397,10 @@ components:
     MenuKey:
       type: object
       additionalProperties: false
+      description: |
+        enter and item both press ITEM SW (DIT). yes is YES SW (DUP), no is NO SW
+        (DDW), left and right are LEFT SW and RIGHT SW (DLT, DRT). MENU SW (DPG)
+        has no key here; PUT /api/camera/menu opens and closes the menu.
       required: [key]
       properties:
         key: {enum: [enter, item, "yes", "no", left, right]}
@@ -4295,7 +4443,7 @@ components:
       additionalProperties: false
       required: [step]
       properties:
-        step: {type: integer, minimum: 0, maximum: 15}
+        step: {type: integer, minimum: 0, maximum: 3}
     Chroma:
       type: object
       additionalProperties: false
@@ -4321,7 +4469,7 @@ components:
       additionalProperties: false
       required: [level]
       properties:
-        level: {type: integer, minimum: 0, maximum: 255}
+        level: {type: integer, minimum: 0, maximum: 2}
     NoiseReduction:
       type: object
       additionalProperties: false
@@ -4357,7 +4505,7 @@ components:
       additionalProperties: false
       required: [index]
       properties:
-        index: {type: integer, minimum: 0, maximum: 255}
+        index: {type: integer, enum: [0, 1, 5, 6, 7]}
     MeteringPeak:
       type: object
       additionalProperties: false

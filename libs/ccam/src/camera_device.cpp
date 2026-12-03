@@ -1,10 +1,15 @@
 #include "devices/camera_device.hpp"
+#include "catalog/catalog_helpers.hpp"
 #include "protocol/camera_protocol.hpp"
 #include "protocol/choice_lists.hpp"
 
 #include <cstring>
 
 namespace ccam::devices {
+
+namespace {
+Status validateMenuQueryPayload(catalog::MenuBank bank, uint8_t subcode, const char* payload);
+}
 
 CameraDeviceBase::CameraDeviceBase(Transport& transport, GainDbRange gain)
     : transport_(transport)
@@ -144,35 +149,118 @@ Status CameraDeviceBase::waitAck(uint32_t timeout_ms)
     }
 }
 
-void CameraDeviceBase::drainTrailingFrames(uint32_t settle_ms)
+namespace {
+
+bool payloadIsErrorReply(const uint8_t* payload, size_t len)
 {
-    // После ACK камера иногда шлёт ещё <STX>Oxx:…<ETX> — иначе портит следующий set.
+    return payload != nullptr && len >= 3 && payload[0] == 'E' && payload[1] == 'R' &&
+           payload[2] >= '0' && payload[2] <= '9';
+}
+
+bool frameInnerPayload(const uint8_t* frame, size_t frame_len, const uint8_t** payload, size_t* payload_len)
+{
+    if (payload == nullptr || payload_len == nullptr || frame == nullptr || frame_len < 3 ||
+        frame[0] != kStx || frame[frame_len - 1] != kEtx) {
+        return false;
+    }
+    *payload = &frame[1];
+    *payload_len = frame_len - 2;
+    return true;
+}
+
+} // namespace
+
+void CameraDeviceBase::settleAfterWrite(uint32_t settle_ms)
+{
+    constexpr uint32_t kSliceMs = 30;
     const uint32_t t0 = transport_.nowMs();
-    uint32_t last_rx_ms = t0;
-    while (transport_.nowMs() - last_rx_ms < settle_ms) {
-        if (transport_.nowMs() - t0 >= settle_ms * 4u) {
+    while (transport_.nowMs() - t0 < settle_ms) {
+        const uint32_t elapsed = transport_.nowMs() - t0;
+        const uint32_t left = settle_ms - elapsed;
+        const uint32_t slice = left < kSliceMs ? left : kSliceMs;
+        if (slice == 0) {
             break;
         }
         uint8_t buf[kCameraFrameMax];
         size_t n = 0;
-        const Status st =
-            transport_.transact(nullptr, 0, buf, sizeof(buf), &n, settle_ms);
-        if (st != Status::Ok || n == 0) {
-            break;
-        }
-        appendLastRx(buf, n);
-        last_rx_ms = transport_.nowMs();
-        bool only_ack = true;
-        for (size_t i = 0; i < n; ++i) {
-            if (buf[i] != kAck) {
-                only_ack = false;
-                break;
-            }
-        }
-        if (only_ack) {
-            break;
+        const Status st = transport_.transact(nullptr, 0, buf, sizeof(buf), &n, slice);
+        if (st == Status::Ok && n > 0) {
+            appendLastRx(buf, n);
         }
     }
+}
+
+Status CameraDeviceBase::waitWriteComplete(uint32_t timeout_ms)
+{
+    const uint8_t* sent = nullptr;
+    size_t sent_len = 0;
+    if (!frameInnerPayload(last_tx_, last_tx_len_, &sent, &sent_len)) {
+        return Status::Io;
+    }
+
+    const uint32_t t0 = transport_.nowMs();
+    uint8_t frame[kCameraFrameMax];
+    size_t frame_len = 0;
+    bool in_frame = false;
+
+    while (transport_.nowMs() - t0 < timeout_ms) {
+        const uint32_t left = timeout_ms - (transport_.nowMs() - t0);
+        uint8_t buf[kCameraFrameMax];
+        size_t chunk_len = 0;
+        const Status st = transport_.transact(nullptr, 0, buf, sizeof(buf), &chunk_len, left);
+        if (st == Status::Timeout && !in_frame && frame_len == 0) {
+            transport_.purge();
+            return Status::Timeout;
+        }
+        if (st != Status::Ok || chunk_len == 0) {
+            continue;
+        }
+        appendLastRx(buf, chunk_len);
+
+        for (size_t i = 0; i < chunk_len; ++i) {
+            const uint8_t b = buf[i];
+            if (!in_frame) {
+                if (b == kAck) {
+                    continue;
+                }
+                if (b == kStx) {
+                    in_frame = true;
+                    frame_len = 0;
+                    frame[frame_len++] = b;
+                    continue;
+                }
+                continue;
+            }
+            if (frame_len >= sizeof(frame)) {
+                in_frame = false;
+                frame_len = 0;
+                return Status::Buffer;
+            }
+            frame[frame_len++] = b;
+            if (b != kEtx) {
+                continue;
+            }
+
+            in_frame = false;
+            const uint8_t* echo = nullptr;
+            size_t echo_len = 0;
+            if (!frameInnerPayload(frame, frame_len, &echo, &echo_len)) {
+                frame_len = 0;
+                continue;
+            }
+            if (payloadIsErrorReply(echo, echo_len)) {
+                return Status::Nack;
+            }
+            if (sent_len == echo_len && std::memcmp(sent, echo, sent_len) == 0) {
+                settleAfterWrite(120);
+                return Status::Ok;
+            }
+            frame_len = 0;
+        }
+    }
+
+    transport_.purge();
+    return Status::Timeout;
 }
 
 Status CameraDeviceBase::transact(
@@ -194,14 +282,13 @@ Status CameraDeviceBase::transact(
         return st;
     }
 
+    if (response == nullptr || response_cap == 0) {
+        return waitWriteComplete(timeout_ms);
+    }
+
     st = waitAck(timeout_ms);
     if (st != Status::Ok) {
         return st;
-    }
-
-    if (response == nullptr || response_cap == 0) {
-        drainTrailingFrames(60);
-        return Status::Ok;
     }
 
     uint8_t scratch[kCameraFrameMax];
@@ -236,6 +323,10 @@ Status CameraDeviceBase::transact(
         *response_len = total;
     }
 
+    // Ответ камеры заканчивается ETX. Накопленное без завершающего ETX (обрыв, мусор) не успех.
+    if (total > 0 && response[total - 1] != kEtx) {
+        return Status::Timeout;
+    }
     return (total > 0) ? Status::Ok : Status::Timeout;
 }
 
@@ -428,7 +519,11 @@ Status CameraDeviceBase::requestOsdSubcode(
         return st;
     }
 
-    return copyResponsePayload(response, response_len, out, out_cap);
+    st = copyResponsePayload(response, response_len, out, out_cap);
+    if (st != Status::Ok) {
+        return st;
+    }
+    return validateMenuQueryPayload(catalog::MenuBank::Osd, subcode, out);
 }
 
 Status CameraDeviceBase::setMenu(catalog::MenuBank bank, uint8_t subcode, const char* data)
@@ -462,7 +557,11 @@ Status CameraDeviceBase::requestMenu(
         return st;
     }
 
-    return copyResponsePayload(response, response_len, out, out_cap);
+    st = copyResponsePayload(response, response_len, out, out_cap);
+    if (st != Status::Ok) {
+        return st;
+    }
+    return validateMenuQueryPayload(bank, subcode, out);
 }
 
 Status CameraDeviceBase::selectScene(const char* data)
@@ -576,6 +675,46 @@ Status copyDataField(const char* payload, char* out, size_t out_cap)
         out[i] = data[i];
     }
     out[i] = '\0';
+    return Status::Ok;
+}
+
+/** Меню-ответ: префикс Oxx, subcode и поле данных; ER* — отказ камеры (не токен после «:»). */
+Status validateMenuQueryPayload(catalog::MenuBank bank, uint8_t subcode, const char* payload)
+{
+    if (payload == nullptr || payload[0] == '\0') {
+        return Status::Io;
+    }
+    if (payload[0] == 'E' && payload[1] == 'R' && payload[2] >= '0' && payload[2] <= '9') {
+        return Status::Nack;
+    }
+    const char* prefix = catalog::menuSetPrefix(bank);
+    const char* qprefix = catalog::menuQueryPrefix(bank);
+    if (prefix == nullptr) {
+        return Status::Io;
+    }
+    const size_t plen = std::strlen(prefix);
+    if (std::strncmp(payload, prefix, plen) != 0 || payload[plen] != ':') {
+        return Status::Nack;
+    }
+    char sub[3];
+    camFormatSubcode(sub, subcode);
+    const char* after = payload + plen + 1;
+    if (std::strncmp(after, sub, 2) != 0 || after[2] != ':') {
+        return Status::Nack;
+    }
+    const char* wire = after + 3;
+    if (wire[0] == '\0') {
+        return Status::Nack;
+    }
+    if (std::strcmp(wire, prefix) == 0 || (qprefix != nullptr && std::strcmp(wire, qprefix) == 0)) {
+        return Status::Nack;
+    }
+    for (const char* p = wire; *p; ++p) {
+        if ((*p >= '0' && *p <= '9') || (*p >= 'A' && *p <= 'F') || (*p >= 'a' && *p <= 'f')) {
+            continue;
+        }
+        return Status::Nack;
+    }
     return Status::Ok;
 }
 

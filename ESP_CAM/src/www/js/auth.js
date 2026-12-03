@@ -77,18 +77,16 @@ Object.assign(AUTH,{
   mark(){ return this._epoch|0; },
   stale(mark){ return (this._epoch|0)!==mark; },
   bumpEpoch(){ this._epoch=(this._epoch+1)>>>0; },
-  async api(cmd, extra){
-    const mark=this.mark();
-    const q=new URLSearchParams(Object.assign({cmd}, extra||{}));
-    const r=await apiFetch('/api/auth?'+q);
-    let d=null;
-    try{ d=await r.json(); }catch(e){ d={ok:false,status:'net'}; }
-    d._http=r.status;
-    d._stale=this.stale(mark);
-    return d;
+  /** Анонимные вызовы (challenge/login/session) не должны открывать gate по 401. */
+  call(method,path,body,label){
+    return api(method,path,body,{noGate:true,quiet:true,label:label});
   },
   /** Не открывать gate сразу после логина (in-flight 401 / гонка cookie). */
   inGateGrace(){ return Date.now() < (this._gateGraceUntil||0); },
+  clearTokenUi(){
+    if($('auth_token')) $('auth_token').value='';
+    if($('auth_curl')) $('auth_curl').textContent='';
+  },
   showGate(on, err){
     /* Пока форма входа на экране, /api/status больше не крутится.
        Иначе его 401 приходит уже после нового логина и снова выкидывает. */
@@ -97,6 +95,7 @@ Object.assign(AUTH,{
       this.bumpEpoch();
       window._authDeferredGate=false;
       if(window._authTick){ clearInterval(window._authTick); window._authTick=null; }
+      this.clearTokenUi();
     }
     const gate=$('login_gate'), wrap=$('app_wrap');
     if(gate) gate.hidden=!on;
@@ -117,38 +116,32 @@ Object.assign(AUTH,{
     if($('auth_who')) $('auth_who').textContent=t;
     if($('auth_session_hint')) $('auth_session_hint').textContent=t;
   },
-  /** Старый {status:auth} и новый конверт unauthorized. Остальные legacy-ответы не трогает. */
-  authDenied(d){
-    if(!d) return null;
-    if(d.status==='auth') return {live:d.sess_live===true};
-    if(d.ok===false && d.error && d.error.code==='unauthorized') return {live:false};
-    return null;
-  },
-  noteLeft(d){
-    if(!d) return;
-    this.applyTtlUi(d);
-    if(typeof d.sess_left_s==='number'){
-      this.sessLeft=d.sess_left_s;
-      this.setWho(this.user, this.sessTtl, d.sess_left_s);
+  /** {ttl_seconds, seconds_left|null} из status.session / auth/session. */
+  noteSession(s){
+    if(!s) return;
+    this.applyTtlUi(s);
+    if(typeof s.seconds_left==='number'){
+      this.sessLeft=s.seconds_left;
+      this.setWho(this.user, this.sessTtl, s.seconds_left);
     }
   },
-  applyTtlUi(d){
-    if(!d) return;
-    if(typeof d.sess_ttl_s==='number'){
-      this.sessTtl=d.sess_ttl_s;
+  applyTtlUi(s){
+    if(!s) return;
+    if(typeof s.ttl_seconds==='number'){
+      this.sessTtl=s.ttl_seconds;
       if($('auth_sess_ttl')&&document.activeElement!==$('auth_sess_ttl'))
-        $('auth_sess_ttl').value=String(d.sess_ttl_s);
+        $('auth_sess_ttl').value=String(s.ttl_seconds);
     }
   },
   async refreshTokenUi(){
-    const d=await this.api('token');
+    const d=await api('GET','/api/auth/token',null,{quiet:true});
     if(!d||!d.ok) return;
-    this.applyTtlUi(d);
-    if($('auth_token')) $('auth_token').value=d.token||'';
+    const token=d.data.token||'';
+    if($('auth_token')) $('auth_token').value=token;
     const host=location.host||'device';
     if($('auth_curl')){
       $('auth_curl').textContent=
-        'curl -s -H "Authorization: Bearer '+(d.token||'')+'" http://'+host+'/api/status';
+        'curl -s -H "Authorization: Bearer '+token+'" http://'+host+'/api/status';
     }
   },
   async enterApp(){
@@ -157,47 +150,51 @@ Object.assign(AUTH,{
     this.setWho(this.user||'admin', this.sessTtl);
     await this.refreshTokenUi();
     /* Cookie должна прилипнуть до фона — иначе tick/Latest ловят 401 и снова gate. */
-    const me=await this.api('me');
-    if(!me||!me.ok){
+    const me=await this.session();
+    if(!me||!me.ok||!me.data.authenticated){
       this._gateGraceUntil=0;
       this.showGate(true, 'Сессия не установилась');
       return;
     }
-    this.applyTtlUi(me);
-    this.noteLeft(me);
-    this.setWho(this.user||'admin', this.sessTtl, me.sess_left_s);
-    if(typeof loadCamRanges==='function') loadCamRanges();
+    this.noteSession(me.data);
+    this.setWho(this.user||'admin', this.sessTtl, me.data.seconds_left);
+    if(typeof loadCamCatalog==='function') loadCamCatalog();
     if(typeof tick==='function'){
       if(window._authTick){ clearInterval(window._authTick); window._authTick=null; }
       tick();
       window._authTick=setInterval(tick,4000);
     }
-    /* Control открыт по умолчанию — подтянуть Latest (#S) */
+    /* Control открыт по умолчанию — подтянуть Latest */
     if(window.PresetUI && typeof window.PresetUI.refreshLatest==='function')
       window.PresetUI.refreshLatest();
+    if(window.PresetUI && typeof window.PresetUI.refreshOccupied==='function')
+      window.PresetUI.refreshOccupied(true);
   },
+  /** GET /api/auth/session (анонимный зонд). */
+  session(){ return this.call('GET','/api/auth/session',null,'session'); },
   async ensure(){
-    const d=await this.api('me');
-    if(d&&d.ok){
-      this.user=d.user||'admin';
-      this.applyTtlUi(d);
+    const d=await this.session();
+    if(d&&d.ok&&d.data.authenticated&&d.data.method==='operator'){
+      this.user=d.data.user||'admin';
+      this.applyTtlUi(d.data);
       await this.enterApp();
       return true;
     }
-    this.applyTtlUi(d);
+    if(d&&d.ok) this.applyTtlUi(d.data);
     this.showGate(true);
     return false;
   },
+  /** challenge → proof = SHA-256(nonce || SHA-256(salt || password)); next_salt — для смены пароля. */
   async openProof(password){
-    const ch=await this.api('challenge');
-    if(!ch||!ch.ok||!ch.salt||!ch.nonce||!ch.newsalt) return null;
-    const salt=hexToBytes(ch.salt);
-    const nonce=hexToBytes(ch.nonce);
-    const newsalt=hexToBytes(ch.newsalt);
-    if(salt.length!==16||nonce.length!==16||newsalt.length!==16) return null;
+    const ch=await this.call('POST','/api/auth/challenge',null,'challenge');
+    if(!ch||!ch.ok||!ch.data) return null;
+    const salt=hexToBytes(ch.data.salt);
+    const nonce=hexToBytes(ch.data.nonce);
+    const nextSalt=hexToBytes(ch.data.next_salt);
+    if(salt.length!==16||nonce.length!==16||nextSalt.length!==16) return null;
     const ver=sha256(catBytes(salt, utf8Bytes(password)));
     const proof=sha256(catBytes(nonce, ver));
-    return {proof:bytesToHex(proof), newsalt};
+    return {proof:bytesToHex(proof), nextSalt};
   },
   async login(user, pass){
     const opened=await this.openProof(pass);
@@ -206,26 +203,27 @@ Object.assign(AUTH,{
       this.showGate(true, 'Нет ответа');
       return false;
     }
-    const d=await this.api('login',{user, proof:opened.proof});
+    const d=await this.call('POST','/api/auth/login',{user:user, proof:opened.proof},'login');
     if(d&&d.ok){
       this.bumpEpoch();
       window._authDeferredGate=false;
       this._gateGraceUntil=Date.now()+5000;
-      this.user=d.user||user;
-      this.applyTtlUi(d);
+      this.user=d.data.user||user;
+      this.applyTtlUi(d.data);
       if($('login_pass')) $('login_pass').value='';
       await this.enterApp();
       return true;
     }
     this._gateGraceUntil=0;
-    this.showGate(true, 'Неверный логин или пароль');
+    this.showGate(true, (d&&d.error&&d.error.code==='network')?'Нет ответа':'Неверный логин или пароль');
     return false;
   },
   async logout(){
-    await this.api('logout');
+    await api('POST','/api/auth/logout',null,{noGate:true,label:'logout'});
     this.user='';
     this.setWho('');
     if(window._authTick){ clearInterval(window._authTick); window._authTick=null; }
+    this.clearTokenUi();
     this.showGate(true);
     if($('login_pass')) $('login_pass').value='';
   }
@@ -244,12 +242,11 @@ AUTH.sessTtl=300;
   if($('auth_pass_save')) $('auth_pass_save').onclick=async()=>{
     const cur=val('auth_pass_cur','');
     const neu=val('auth_pass_new','');
-    if(!cur||!neu||neu.length>64){ showBar('auth/set_pass',{ok:false,status:'param'}); return; }
+    if(!cur||!neu||neu.length>64){ paramFail('password','пароль: 1…64 символа'); return; }
     const opened=await AUTH.openProof(cur);
-    if(!opened){ showBar('auth/set_pass',{ok:false,status:'net'}); return; }
-    const nh=sha256(catBytes(opened.newsalt, utf8Bytes(neu)));
-    const d=await AUTH.api('set_pass',{proof:opened.proof, hash:bytesToHex(nh)});
-    showBar('auth/set_pass', d);
+    if(!opened){ report('password',errEnv('network','нет ответа')); return; }
+    const nh=sha256(catBytes(opened.nextSalt, utf8Bytes(neu)));
+    const d=await api('PUT','/api/auth/password',{proof:opened.proof, new_password_hash:bytesToHex(nh)},{label:'password'});
     if(d&&d.ok){
       if($('auth_pass_cur')) $('auth_pass_cur').value='';
       if($('auth_pass_new')) $('auth_pass_new').value='';
@@ -264,9 +261,9 @@ AUTH.sessTtl=300;
         $('auth_token').select();
         document.execCommand('copy');
       }
-      showBar('auth/token',{ok:true,status:'copied'});
+      noteShow('token · copied','ok');
     }catch(e){
-      showBar('auth/token',{ok:false,status:'copy'});
+      noteShow('token · copy failed','err');
     }
   };
   if($('auth_token_reissue')) $('auth_token_reissue').onclick=async()=>{
@@ -274,10 +271,9 @@ AUTH.sessTtl=300;
       ? await IptvConfirm.ask('Перевыпустить API token? Старый перестанет работать.','Перевыпустить')
       : window.confirm('Перевыпустить API token?');
     if(!ok) return;
-    const d=await AUTH.api('reissue_token');
-    showBar('auth/reissue_token', d);
+    const d=await api('POST','/api/auth/token/reissue',null,{label:'token'});
     if(d&&d.ok&&$('auth_token')){
-      $('auth_token').value=d.token||'';
+      $('auth_token').value=d.data.token||'';
       await AUTH.refreshTokenUi();
     }
   };
@@ -287,17 +283,16 @@ AUTH.sessTtl=300;
     if(sec<30) sec=30;
     if(sec>300) sec=300;
     if($('auth_sess_ttl')) $('auth_sess_ttl').value=String(sec);
-    const d=await AUTH.api('set_sess_ttl',{v:String(sec)});
-    showBar('auth/set_sess_ttl', d);
+    const d=await api('PUT','/api/auth/session/ttl',{ttl_seconds:sec},{label:'session ttl'});
     if(d&&d.ok){
-      AUTH.applyTtlUi(d);
+      AUTH.applyTtlUi(d.data);
       AUTH.setWho(AUTH.user, AUTH.sessTtl);
     }
   };
   AUTH.ensure();
   /* Keepalive: жест ставит флаг, ближайший tick шлёт /api/status с X-Esp-Active
      и снимает флаг после ответа. Сессия живёт TTL после жеста (+ до одного tick).
-     Gate — только из tick. */
+     Gate — по 401 (api → handle401), с отсрочкой на время удержания. */
   AUTH._activeSeq=0;
   AUTH._activeAcked=0;
   AUTH.markActive=()=>{ AUTH._activeSeq++; };

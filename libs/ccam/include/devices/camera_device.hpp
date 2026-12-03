@@ -205,8 +205,8 @@ protected:
         uint32_t timeout_ms = kCameraRxTimeoutMs);
 
     Status waitAck(uint32_t timeout_ms);
-    /** Слить запоздавшие STX…ETX после ACK (set без query-ответа). */
-    void drainTrailingFrames(uint32_t settle_ms);
+    /** Запись: ACK (если есть) и эхо STX…ETX, совпадающее с TX. */
+    Status waitWriteComplete(uint32_t timeout_ms);
     Status copyResponsePayload(
         const uint8_t* response,
         size_t response_len,
@@ -223,6 +223,8 @@ private:
         char* out,
         size_t out_cap,
         uint32_t timeout_ms = kCameraRxTimeoutMs);
+
+    void settleAfterWrite(uint32_t settle_ms);
 
     Status setOsdSubcode(uint8_t subcode, const char* data);
     Status requestOsdSubcode(

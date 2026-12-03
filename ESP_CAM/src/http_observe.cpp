@@ -244,6 +244,8 @@ esp_err_t http_get_status(httpd_req_t *req)
     Ph350Ctrl &pt = self->pt();
     Ph350Ctrl::HealthView health{};
     pt.copyHealth(health);
+    Ph350Ctrl::MotionView motion{};
+    pt.copyMotion(motion);
     EthLan8720::Live net{};
     self->eth().copyLive(net);
 
@@ -308,7 +310,13 @@ esp_err_t http_get_status(httpd_req_t *req)
     buf.addf( health.optics_fail);
     buf.add(",\"fail_count\":");
     buf.addf( health.fail_count);
-    buf.add(",\"error_code\":null,");
+    buf.add(",\"error_code\":");
+    if (health.head_error_valid) {
+        buf.addf(static_cast<int64_t>(health.head_error_code));
+        buf.add(",");
+    } else {
+        buf.add("null,");
+    }
     add_head_caps(buf, head_caps);
     buf.add("},\"camera\":{\"model\":");
     add_esc(buf, cam_key);
@@ -334,7 +342,18 @@ esp_err_t http_get_status(httpd_req_t *req)
     add_bool(buf, invert.zoom);
     buf.add(",\"focus\":");
     add_bool(buf, invert.focus);
-    buf.add("}},\"presets\":{\"latest\":");
+    /* Снимок осей публикует Ph350Ctrl под замком устройства; здесь шину и замок не ждём. */
+    buf.add("},\"axes\":{");
+    for (size_t i = 0; i < motion_api::kAxisCount; ++i) {
+        buf.add(i == 0 ? "\"" : ",\"");
+        buf.add(motion_api::kAxisNames[i]);
+        buf.add("\":\"");
+        buf.add(motion_api::axisStateName(motion.axes[i]));
+        buf.add("\"");
+    }
+    buf.add("},\"stop_failed\":");
+    add_bool(buf, motion.stop_failed);
+    buf.add("},\"presets\":{\"latest\":");
     if (latest >= 1 && latest <= 99) {
         buf.addf( latest);
     } else {

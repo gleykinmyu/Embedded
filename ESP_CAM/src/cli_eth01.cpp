@@ -5,10 +5,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "boot_diag.h"
 #include "esp_console.h"
+#include "esp_system.h"
 #include "eth_lan8720.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "http_diag_core.hpp"
 #include "http_status.h"
 #include "lwip/inet.h"
 #include "lwip/ip_addr.h"
@@ -62,6 +66,22 @@ int CliEth01::cmd_status(void *ctx, int argc, char **argv) {
     printf("eth=%s ip=%s mac=%s http=%s pt=%s rate=%u\n", cli->eth_.link_up() ? "up" : "down", ip,
            mac, cli->http_.listening() ? "listen" : "down", model, static_cast<unsigned>(rate));
     cli->eth_.print();
+    auto stack_hwm_bytes = [](TaskHandle_t h) -> unsigned {
+        if (h == nullptr) {
+            return 0;
+        }
+        return static_cast<unsigned>(uxTaskGetStackHighWaterMark(h) * sizeof(StackType_t));
+    };
+    printf(
+        "stack_hwm pt_health=%u sess_wd=%u cli=%u bytes\n",
+        stack_hwm_bytes(cli->pt_.healthTaskHandle()),
+        stack_hwm_bytes(cli->http_.sessionWatchTaskHandle()),
+        stack_hwm_bytes(xTaskGetCurrentTaskHandle()));
+    printf(
+        "heap free=%lu min_free=%lu reset_reason=%s\n",
+        static_cast<unsigned long>(esp_get_free_heap_size()),
+        static_cast<unsigned long>(esp_get_minimum_free_heap_size()),
+        bootDiagResetReasonText());
     return 0;
 }
 
@@ -70,6 +90,20 @@ int CliEth01::cmd_ethreset(void *ctx, int argc, char **argv) {
     (void)argv;
     static_cast<CliEth01 *>(ctx)->eth_.reset();
     printf("phy reset\n");
+    return 0;
+}
+
+int CliEth01::cmd_passwd(void *ctx, int argc, char **argv) {
+    if (argc < 2 || strcmp(argv[1], "reset") != 0) {
+        printf("usage: passwd reset\n");
+        return 0;
+    }
+    auto *cli = static_cast<CliEth01 *>(ctx);
+    if (cli->http_.resetPassword()) {
+        printf("password reset to factory\n");
+    } else {
+        printf("password reset failed\n");
+    }
     return 0;
 }
 
@@ -355,10 +389,7 @@ int CliEth01::cmd_home(void *ctx, int argc, char **argv) {
     {
         Ph350Ctrl::DeviceLock dev(cli->pt_);
         if (admit_move(cli->http_, st)) {
-            st = cli->pt_.haltMotion();
-            if (st == ccam::Status::Ok) {
-                st = cli->pt_.pt().goHome();
-            }
+            st = cli->pt_.goHome().status;
         }
     }
     print_st(st);
@@ -398,14 +429,11 @@ int CliEth01::cmd_preset(void *ctx, int argc, char **argv) {
         Ph350Ctrl::DeviceLock dev(cli->pt_);
         if (strcmp(argv[1], "recall") == 0) {
             if (admit_move(cli->http_, st)) {
-                st = cli->pt_.haltMotion();
-                if (st == ccam::Status::Ok) {
-                    st = cli->pt_.pt().recallPreset(static_cast<uint8_t>(n));
-                }
+                st = cli->pt_.recallPreset(static_cast<uint8_t>(n)).status;
             }
             ran = true;
         } else if (strcmp(argv[1], "save") == 0) {
-            st = cli->pt_.pt().savePreset(static_cast<uint8_t>(n));
+            st = cli->pt_.storePreset(static_cast<uint8_t>(n));
             ran = true;
         }
     }
@@ -454,6 +482,10 @@ int CliEth01::cmd_raw(void *ctx, int argc, char **argv) {
         ++cmd;
     }
     const char *payload = (argc >= 3) ? argv[2] : nullptr;
+    if (diag_api::isBlockedVelocityHeadFrame(cmd, payload)) {
+        printf("use pan/tilt commands; raw velocity frames are not tracked by the watchdog\n");
+        return 1;
+    }
     uint8_t rx[ccam::kPtFrameMax] = {};
     size_t n = 0;
     ccam::Status st;
@@ -512,5 +544,6 @@ void CliEth01::begin() {
     reg("preset", "Recall/save preset", "recall|save <1..99>", cmd_preset);
     reg("pos", "Query pan/tilt position", nullptr, cmd_pos);
     reg("raw", "Raw PT cmd (#/CR), print ASCII reply", "<CMD> [payload]", cmd_raw);
+    reg("passwd", "Reset operator password to factory 'admin'", "reset", cmd_passwd);
     ESP_ERROR_CHECK(esp_console_start_repl(repl));
 }

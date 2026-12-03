@@ -14,12 +14,15 @@
 #include "devices/pt_device.hpp"
 #include "devices/pt_link_health.hpp"
 #include "freertos_lock.h"
+#include "http_head_core.hpp"
+#include "http_motion_core.hpp"
 #include "motion_axes.hpp"
 #include "rs422_uart.h"
 #include "transport/transport.hpp"
 #include "transport/types.hpp"
 
 #include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 
@@ -90,8 +93,21 @@ public:
         uint8_t optics_fail{0};
         uint8_t cam_fail{0};
         char cam_id[24]{};
+        bool head_error_valid{false};
+        uint8_t head_error_code{0};
     };
     void copyHealth(HealthView &out) const;
+
+    TaskHandle_t healthTaskHandle() const { return health_task_; }
+    void noteHeadFault(uint8_t code);
+    void clearHeadFault();
+
+    /**
+     * Состояние осей и барьер остановки для GET /api/status. Снимок обновляется под
+     * DeviceLock при каждом изменении MotionAxes; чтение шину и DeviceLock не ждёт.
+     */
+    using MotionView = motion_api::MotionView;
+    void copyMotion(MotionView &out) const;
 
     /**
      * Поколение объектов pt/cam. Читать только под DeviceLock.
@@ -144,6 +160,19 @@ public:
     bool globalStopOpen();
     /** Шесть осей. Состояние обновляется у pan/tilt/zoom/focus. */
     ccam::Status stopLegacy();
+    /**
+     * Home целиком: STOP четырёх осей, goHome головы, затем запрос latest preset (как раньше
+     * в legacy). Вызывающий держит DeviceLock и уже прошёл допуск движения.
+     * delivery — по факту драйвера; сейчас всегда transmitted.
+     */
+    motion_api::HomeResult goHome();
+
+    /** halt → recall → noteLatestPreset (REST, legacy, CLI). */
+    head_api::RecallResult recallPreset(uint8_t preset_1_to_99);
+    ccam::Status storePreset(uint8_t preset_1_to_99);
+    ccam::Status deletePreset(uint8_t preset_1_to_99);
+    /** clearAtLatest, STOP pan/tilt, setPT (IntegratedPtz). */
+    ccam::Status setAbsoluteAim(uint16_t pan, uint16_t tilt);
 
     static const char* statusText(ccam::Status st);
 
@@ -174,6 +203,9 @@ private:
     bool constructDevices(ccam::devices::PtModelId pt, ccam::devices::CameraModelId cam);
     void startHealthTask();
     void publishHealth();
+    /** Под DeviceLock после каждого изменения MotionAxes. */
+    void publishMotion();
+    void saveRate() const;
 
     static constexpr size_t kPtSize = ph350_detail::MaxN<
         sizeof(ccam::devices::Ph350Pt), sizeof(ccam::devices::Ph360Pt),
@@ -215,6 +247,7 @@ private:
     ccam::devices::PtLinkHealth health_{1000, 3};
     mutable portMUX_TYPE health_mux_ = portMUX_INITIALIZER_UNLOCKED;
     HealthView health_view_{};
+    MotionView motion_view_{};
     SemaphoreHandle_t dev_mu_{};
     MotionAxes motion_{};
     uint32_t device_epoch_{0};

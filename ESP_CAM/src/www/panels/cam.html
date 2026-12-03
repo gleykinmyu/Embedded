@@ -38,8 +38,8 @@
           <option value="5">30 dB</option>
         </select>
       </label>
-      <label class="field" id="cagc_field" data-cap="agc_max" data-dep="gain:agc" hidden>AGC max
-        <select id="cagc" data-range="agc_max" data-api="cam" data-send="agc_max" data-send-param="data"></select>
+      <label class="field" id="cagc_field" data-cap="agc_ceiling" data-dep="gain:agc" hidden>AGC max
+        <select id="cagc" data-range="agc_ceiling" data-api="cam" data-send="agc_max"></select>
       </label>
     </div>
     <div id="cmiris_wrap" class="slide" data-dep="iris:manual">
@@ -79,7 +79,7 @@
       </label>
       <label class="field">WhiteBal
         <span class="field-ctrl">
-          <select id="awc" data-range="awc" data-api="cam" data-send="awc_mode"></select>
+          <select id="awc" data-range="white_balance" data-api="cam" data-send="awc_mode"></select>
           <button type="button" id="awc_exec" class="btn-inline" data-api="cam" data-cmd="awc_start" hidden title="OWS">Exec</button>
         </span>
       </label>
@@ -98,12 +98,12 @@
           <span class="slide-val"><b id="cchr_v">0</b></span>
         </span>
       </label>
-      <label class="field" data-cap="neg_pos">Nega/Posi
+      <label class="field" data-cap="negative">Nega/Posi
         <select id="cneg" data-api="cam" data-send="negpos">
           <option value="0">Posi</option><option value="1">Nega</option>
         </select>
       </label>
-      <label class="field" data-cap="abc">ABC
+      <label class="field" data-cap="black_balance">ABC
         <button type="button" class="btn-inline wide" data-api="cam" data-cmd="abc_start">ABC/ABB</button>
       </label>
     </div>
@@ -153,11 +153,11 @@
           <option value="0">Off</option><option value="1">Low</option><option value="2">High</option>
         </select>
       </label>
-      <label class="field" data-cap="total_dtl">Total DTL
-        <select id="cdtl" data-range="total_dtl" data-api="cam" data-send="total_dtl" data-send-param="data"></select>
+      <label class="field" data-cap="master_detail">Total DTL
+        <select id="cdtl" data-range="master_detail" data-api="cam" data-send="total_dtl"></select>
       </label>
       <label class="field" data-cap="gamma">Gamma
-        <select id="cgam" data-range="gamma" data-api="cam" data-send="gamma" data-send-param="data"></select>
+        <select id="cgam" data-range="gamma" data-api="cam" data-send="gamma"></select>
       </label>
       <label class="field">Knee
         <select id="cknee" data-api="cam" data-send="osd_set" data-key="knee">
@@ -190,9 +190,9 @@
     <h2>Output</h2>
     <div class="fields fields-compact">
       <label class="field">Bar
-        <select id="cbar" data-range="colorbar" data-api="cam" data-send="colorbar" title="DCB">
-          <option value="0">Camera</option>
-          <option value="1">Color Bar</option>
+        <select id="cbar" data-api="cam" data-send="colorbar" title="DCB">
+          <option value="picture">Camera</option>
+          <option value="bars">Color Bar</option>
         </select>
       </label>
       <label class="field">ND
@@ -206,13 +206,13 @@
           <option value="0">Off</option><option value="1">On</option>
         </select>
       </label>
-      <label class="field" data-cap="field_frame">Field/Frm
+      <label class="field" data-cap="scan">Field/Frm
         <select id="cff" data-api="cam" data-send="fieldframe">
-          <option value="0">Field</option><option value="1">Frame1</option><option value="2">Frame2</option>
+          <option value="field">Field</option><option value="frame">Frame1</option><option value="frame_2">Frame2</option>
         </select>
       </label>
       <label class="field" data-cap="genlock">Genlock
-        <select id="cgen" data-range="genlock" data-api="cam" data-send="genlock" data-send-param="data"></select>
+        <select id="cgen" data-range="genlock" data-api="cam" data-send="genlock"></select>
       </label>
     </div>
   </div>

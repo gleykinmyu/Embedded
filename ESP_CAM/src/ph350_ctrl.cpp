@@ -7,6 +7,7 @@
 #include "freertos/task.h"
 #include "nvs.h"
 #include "ota_busy.h"
+#include "task_stacks.h"
 #include "transport/types.hpp"
 
 #include <cstdio>
@@ -142,7 +143,9 @@ bool Ph350Ctrl::otaHalt(void *p)
     }
     DeviceLock lock(*self);
     /* otaIsBusy уже true: это не новая скорость, а обязательный STOP до flash. */
-    return self->motion_.haltTracked(*self->pt_, &Ph350Ctrl::nowUs) == ccam::Status::Ok;
+    const ccam::Status st = self->motion_.haltTracked(*self->pt_, &Ph350Ctrl::nowUs);
+    self->publishMotion();
+    return st == ccam::Status::Ok;
 }
 
 Ph350Ctrl::~Ph350Ctrl() {
@@ -183,13 +186,18 @@ void Ph350Ctrl::destroyDevices() {
 bool Ph350Ctrl::constructDevices(ccam::devices::PtModelId pt, ccam::devices::CameraModelId cam) {
     using namespace ccam::devices;
     DeviceLock guard(*this);
-    if (pt_ != nullptr && motion_.haltTracked(*pt_, &Ph350Ctrl::nowUs) != ccam::Status::Ok) {
-        /* StopPending на старом объекте. Не уничтожать его и не менять модель. */
-        return false;
+    if (pt_ != nullptr) {
+        const bool halted = motion_.haltTracked(*pt_, &Ph350Ctrl::nowUs) == ccam::Status::Ok;
+        publishMotion();
+        if (!halted) {
+            /* StopPending на старом объекте. Не уничтожать его и не менять модель. */
+            return false;
+        }
     }
 
     destroyDevices();
     publishHealth();
+    clearHeadFault();
     pt_id_ = pt;
     cam_id_ = cam;
 
@@ -325,6 +333,19 @@ void Ph350Ctrl::copyHealth(HealthView &out) const {
     portEXIT_CRITICAL(&health_mux_);
 }
 
+void Ph350Ctrl::noteHeadFault(uint8_t code) {
+    portENTER_CRITICAL(&health_mux_);
+    health_view_.head_error_valid = true;
+    health_view_.head_error_code = code;
+    portEXIT_CRITICAL(&health_mux_);
+}
+
+void Ph350Ctrl::clearHeadFault() {
+    portENTER_CRITICAL(&health_mux_);
+    health_view_.head_error_valid = false;
+    portEXIT_CRITICAL(&health_mux_);
+}
+
 void Ph350Ctrl::startHealthTask() {
     if (health_alive_) {
         return;
@@ -333,7 +354,8 @@ void Ph350Ctrl::startHealthTask() {
     health_alive_ = true;
     health_.bind(pt_);
     TaskHandle_t task = nullptr;
-    if (xTaskCreate(&Ph350Ctrl::healthTask, "pt_health", 3072, this, 5, &task) != pdPASS) {
+    if (xTaskCreate(&Ph350Ctrl::healthTask, "pt_health", app_tasks::kPtHealthStackWords, this, 5,
+                    &task) != pdPASS) {
         health_run_ = false;
         health_alive_ = false;
         ESP_LOGE(TAG, "health task failed");
@@ -452,8 +474,20 @@ void Ph350Ctrl::setDefaultRate(uint8_t rate_1_to_100, bool persist) {
     }
     rate_ = rate_1_to_100;
     if (persist) {
-        saveSettings();
+        /* Без замка устройства: не ждём шину. rate_ — один байт, NVS API потокобезопасен, а ключ
+           пишется отдельно, чтобы не перезаписать устаревшими invert/model чужую запись. */
+        saveRate();
     }
+}
+
+void Ph350Ctrl::saveRate() const {
+    nvs_handle_t h{};
+    if (nvs_open(kNvsNs, NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
+    (void)nvs_set_u8(h, kKeyRate, rate_);
+    (void)nvs_commit(h);
+    nvs_close(h);
 }
 
 void Ph350Ctrl::noteLatestPreset(uint8_t preset_1_to_99) {
@@ -550,7 +584,9 @@ ccam::Status Ph350Ctrl::driveAxis(pt::Axis axis, int8_t speed, int64_t lease_us)
     if (pt_ == nullptr) {
         return ccam::Status::Io;
     }
-    return motion_.drive(*pt_, &Ph350Ctrl::nowUs, axis, speed, lease_us, !otaIsBusy());
+    const ccam::Status st = motion_.drive(*pt_, &Ph350Ctrl::nowUs, axis, speed, lease_us, !otaIsBusy());
+    publishMotion();
+    return st;
 }
 
 ccam::Status Ph350Ctrl::stopAxis(pt::Axis axis) {
@@ -558,7 +594,9 @@ ccam::Status Ph350Ctrl::stopAxis(pt::Axis axis) {
     if (pt_ == nullptr) {
         return ccam::Status::Io;
     }
-    return motion_.stopAxis(*pt_, &Ph350Ctrl::nowUs, axis);
+    const ccam::Status st = motion_.stopAxis(*pt_, &Ph350Ctrl::nowUs, axis);
+    publishMotion();
+    return st;
 }
 
 ccam::Status Ph350Ctrl::stopAxes(const pt::Axis *axes, size_t count) {
@@ -566,7 +604,9 @@ ccam::Status Ph350Ctrl::stopAxes(const pt::Axis *axes, size_t count) {
     if (pt_ == nullptr) {
         return ccam::Status::Io;
     }
-    return motion_.stopAxes(*pt_, &Ph350Ctrl::nowUs, axes, count);
+    const ccam::Status st = motion_.stopAxes(*pt_, &Ph350Ctrl::nowUs, axes, count);
+    publishMotion();
+    return st;
 }
 
 void Ph350Ctrl::expireMotion() {
@@ -575,6 +615,7 @@ void Ph350Ctrl::expireMotion() {
         return;
     }
     motion_.expire(*pt_, &Ph350Ctrl::nowUs);
+    publishMotion();
 }
 
 ccam::Status Ph350Ctrl::haltMotion() {
@@ -582,7 +623,9 @@ ccam::Status Ph350Ctrl::haltMotion() {
     if (pt_ == nullptr) {
         return ccam::Status::Io;
     }
-    return motion_.haltTracked(*pt_, &Ph350Ctrl::nowUs);
+    const ccam::Status st = motion_.haltTracked(*pt_, &Ph350Ctrl::nowUs);
+    publishMotion();
+    return st;
 }
 
 bool Ph350Ctrl::globalStopOpen() {
@@ -595,7 +638,113 @@ ccam::Status Ph350Ctrl::stopLegacy() {
     if (pt_ == nullptr) {
         return ccam::Status::Io;
     }
-    return motion_.stopLegacy(*pt_, &Ph350Ctrl::nowUs);
+    const ccam::Status st = motion_.stopLegacy(*pt_, &Ph350Ctrl::nowUs);
+    publishMotion();
+    return st;
+}
+
+motion_api::HomeResult Ph350Ctrl::goHome() {
+    DeviceLock guard(*this);
+    motion_api::HomeResult result;
+    if (pt_ == nullptr) {
+        result.status = ccam::Status::Io;
+        return result;
+    }
+    result = motion_api::homeSequence(motion_, *pt_, &Ph350Ctrl::nowUs);
+    publishMotion();
+    if (result.latest >= 1) {
+        noteLatestPreset(result.latest);
+    }
+    return result;
+}
+
+head_api::RecallResult Ph350Ctrl::recallPreset(uint8_t preset_1_to_99) {
+    head_api::RecallResult result;
+    {
+        DeviceLock guard(*this);
+        if (pt_ == nullptr) {
+            result.status = ccam::Status::Io;
+            return result;
+        }
+        auto &head = *pt_;
+        result = head_api::recallSequence([&] { return haltMotion(); },
+                                          [&] { return head.recallPreset(preset_1_to_99); }, [&] {});
+        if (result.status != ccam::Status::Ok) {
+            return result;
+        }
+    }
+    vTaskDelay(pdMS_TO_TICKS(120));
+  {
+        DeviceLock guard(*this);
+        if (pt_ == nullptr) {
+            result.status = ccam::Status::Io;
+            return result;
+        }
+        auto &head = *pt_;
+        uint8_t after = 0;
+        const ccam::Status qs = head.requestLatestPreset(after);
+        result.verified =
+            qs == ccam::Status::Ok && after == preset_1_to_99 && after >= 1;
+        if (result.verified) {
+            noteLatestPreset(after);
+        } else {
+            noteLatestPreset(0);
+        }
+    }
+    return result;
+}
+
+ccam::Status Ph350Ctrl::storePreset(uint8_t preset_1_to_99) {
+    DeviceLock guard(*this);
+    if (pt_ == nullptr) {
+        return ccam::Status::Io;
+    }
+    /* Сохранение пресета не двигает оси и не меняет Hold/Lease. */
+    const ccam::Status st = pt_->savePreset(preset_1_to_99);
+    if (st == ccam::Status::Ok) {
+        noteLatestPreset(preset_1_to_99);
+    }
+    return st;
+}
+
+ccam::Status Ph350Ctrl::deletePreset(uint8_t preset_1_to_99) {
+    DeviceLock guard(*this);
+    if (pt_ == nullptr) {
+        return ccam::Status::Io;
+    }
+    const ccam::Status st = pt_->deletePreset(preset_1_to_99);
+    if (st == ccam::Status::Ok && latestPreset() == preset_1_to_99) {
+        noteLatestPreset(0);
+    }
+    return st;
+}
+
+ccam::Status Ph350Ctrl::setAbsoluteAim(uint16_t pan, uint16_t tilt) {
+    DeviceLock guard(*this);
+    if (pt_ == nullptr) {
+        return ccam::Status::Io;
+    }
+    if (!pt_->capabilities().abs_pt) {
+        return ccam::Status::Param;
+    }
+    auto *ipt = static_cast<ccam::devices::IntegratedPtzBase *>(pt_);
+    return head_api::absoluteAimSequence(
+        [&] { clearAtLatest(); },
+        [&] { return stopAxes(kAimAxes, sizeof(kAimAxes) / sizeof(kAimAxes[0])); },
+        [&] { return ipt->setPT(pt::PT{pan, tilt}); });
+}
+
+void Ph350Ctrl::publishMotion() {
+    const MotionView next = motion_api::snapshotOf(motion_);
+    portENTER_CRITICAL(&health_mux_);
+    motion_view_ = next;
+    portEXIT_CRITICAL(&health_mux_);
+}
+
+void Ph350Ctrl::copyMotion(MotionView &out) const {
+    portENTER_CRITICAL(&health_mux_);
+    out = motion_view_;
+    portEXIT_CRITICAL(&health_mux_);
 }
 
 const char* Ph350Ctrl::statusText(ccam::Status st) {

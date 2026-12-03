@@ -600,6 +600,27 @@ body {
 .pads-pt .pad button.lim-unk {
   border: 1px dashed var(--muted);
 }
+/* motion.axes: ось едет / остановка ещё не подтверждена */
+.pad button.ax-moving {
+  box-shadow: inset 0 0 0 1px var(--ok);
+}
+.pad button.ax-pend {
+  border: 1px dashed var(--warn);
+}
+/* motion.stop_failed */
+.stop-warn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--btn-gap);
+  margin: 6px 0;
+  padding: 4px 8px;
+  border: 1px solid var(--bad);
+  border-radius: 6px;
+  color: var(--bad);
+  font-size: 13px;
+}
+.stop-warn[hidden] { display: none; }
 /* Limit / Home — компактные, по ширине как блок стрелок */
 .ctrl-pt .btn-row {
   display: flex;
@@ -755,6 +776,12 @@ body {
   border-color: var(--ok);
   color: var(--ok);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 70%, transparent);
+}
+.presets button.recall-pending {
+  opacity: 0.72;
+  outline: 1px dashed var(--muted);
+  outline-offset: 1px;
+  cursor: wait;
 }
 
 .camparams {

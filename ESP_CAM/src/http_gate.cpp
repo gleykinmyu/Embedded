@@ -3,7 +3,10 @@
 #include "esp_err.h"
 #include "http_auth.h"
 #include "http_status.h"
+#include "nvs.h"
 #include "ota_busy.h"
+
+#include <cstring>
 
 namespace {
 
@@ -27,6 +30,35 @@ bool authorization_present(httpd_req_t *req)
 
 /* Только задача httpd. Мьютекс не нужен, пока нет второго писателя. */
 RawAccess g_raw = RawAccess::Operator;
+
+constexpr char kRawNvsNs[] = "ph350";
+constexpr char kRawNvsKey[] = "raw_access";
+
+RawAccess raw_from_u8(uint8_t v)
+{
+    switch (v) {
+    case 0:
+        return RawAccess::Disabled;
+    case 2:
+        return RawAccess::All;
+    case 1:
+    default:
+        return RawAccess::Operator;
+    }
+}
+
+uint8_t raw_to_u8(RawAccess access)
+{
+    switch (access) {
+    case RawAccess::Disabled:
+        return 0;
+    case RawAccess::All:
+        return 2;
+    case RawAccess::Operator:
+    default:
+        return 1;
+    }
+}
 
 } // namespace
 
@@ -78,96 +110,6 @@ bool http_ui_client(httpd_req_t *req)
     return auth && auth->fromPage(req);
 }
 
-bool http_head_cap(const ccam::devices::PtCaps &caps, Cap cap)
-{
-    switch (cap) {
-    case Cap::AbsoluteAim:
-        return caps.abs_pt;
-    case Cap::AbsoluteAimSpeed:
-        return caps.abs_pt_speed;
-    case Cap::PresetMap:
-        return caps.preset_map;
-    case Cap::PresetOptions:
-        return caps.preset_opts;
-    case Cap::LimitSet:
-        return caps.limit_ctrl;
-    case Cap::LimitToggle:
-        return caps.limit_toggle;
-    case Cap::Tally:
-        return caps.tally;
-    case Cap::Fan:
-        return caps.fan;
-    case Cap::Wiper:
-        return caps.wiper;
-    case Cap::Washer:
-        return caps.washer;
-    case Cap::Wireless:
-        return caps.wireless;
-    case Cap::Option:
-        return caps.option;
-    case Cap::TiltSpan:
-        return caps.tilt_range;
-    case Cap::Heater:
-        return caps.heater;
-    case Cap::Defroster:
-        return caps.defroster;
-    case Cap::AimControl:
-        return caps.pt_pos;
-    case Cap::AimDisplayed:
-        return caps.pos_disp;
-    case Cap::Optics:
-        return caps.lens_q;
-    case Cap::ExposureReading:
-        return caps.exposure_q;
-    case Cap::Landing:
-        return caps.landing;
-    case Cap::HeadVersion:
-        return caps.software_ver;
-    case Cap::PowerCameraLink:
-        return caps.power_cam_tx;
-    default:
-        return false;
-    }
-}
-
-bool http_cam_cap(const ccam::devices::CamCaps &caps, Cap cap)
-{
-    switch (cap) {
-    case Cap::HdDetail:
-        return caps.hd_detail;
-    case Cap::Negative:
-        return caps.neg_pos;
-    case Cap::Scan:
-        return caps.field_frame;
-    case Cap::Chroma:
-        return caps.chroma;
-    case Cap::BlackShade:
-        return caps.black_shade;
-    case Cap::Synchro:
-        return caps.synchro;
-    case Cap::BlackBalance:
-        return caps.abc;
-    case Cap::Paint:
-        return caps.paint;
-    case Cap::Genlock:
-        return caps.genlock;
-    case Cap::Gamma:
-        return caps.gamma;
-    case Cap::AgcCeiling:
-        return caps.agc_max;
-    case Cap::MasterDetail:
-        return caps.total_dtl;
-    case Cap::Monitor:
-        return caps.monitor;
-    case Cap::LensInterface:
-        return caps.lens_h;
-    case Cap::MenuLeftRight:
-        return caps.menu_lr;
-    default:
-        return false;
-    }
-}
-
 bool http_ota_busy()
 {
     return otaIsBusy();
@@ -183,6 +125,31 @@ void http_set_raw_access(RawAccess access)
     g_raw = access;
 }
 
+void http_load_raw_access()
+{
+    nvs_handle_t h{};
+    if (nvs_open(kRawNvsNs, NVS_READONLY, &h) != ESP_OK) {
+        return;
+    }
+    uint8_t v = 1;
+    if (nvs_get_u8(h, kRawNvsKey, &v) == ESP_OK) {
+        g_raw = raw_from_u8(v);
+    }
+    nvs_close(h);
+}
+
+void http_persist_raw_access(RawAccess access)
+{
+    g_raw = access;
+    nvs_handle_t h{};
+    if (nvs_open(kRawNvsNs, NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
+    (void)nvs_set_u8(h, kRawNvsKey, raw_to_u8(access));
+    (void)nvs_commit(h);
+    nvs_close(h);
+}
+
 bool http_raw_allowed(Caller caller)
 {
     switch (g_raw) {
@@ -194,4 +161,53 @@ bool http_raw_allowed(Caller caller)
         return caller == Caller::Operator || caller == Caller::Service;
     }
     return false;
+}
+
+bool http_pin_caller(httpd_req_t *req, Caller caller, HttpCallerPin *pin)
+{
+    if (!pin || caller == Caller::None) {
+        return false;
+    }
+    HttpAuth *auth = auth_of(req);
+    if (!auth) {
+        return false;
+    }
+    pin->caller = caller;
+    bool ok = false;
+    if (caller == Caller::Operator) {
+        ok = auth->snapshotSession(pin->secret, sizeof(pin->secret));
+    } else if (caller == Caller::Service) {
+        ok = auth->snapshotApiToken(pin->secret, sizeof(pin->secret));
+    }
+    if (!ok) {
+        http_caller_pin_wipe(pin);
+    }
+    return ok;
+}
+
+bool http_caller_pinned(httpd_req_t *req, const HttpCallerPin *pin)
+{
+    if (!pin || pin->caller == Caller::None || pin->secret[0] == '\0') {
+        return false;
+    }
+    HttpAuth *auth = auth_of(req);
+    if (!auth) {
+        return false;
+    }
+    if (pin->caller == Caller::Operator) {
+        return auth->sessionMatchesSnapshot(pin->secret);
+    }
+    if (pin->caller == Caller::Service) {
+        return auth->apiTokenMatchesSnapshot(pin->secret);
+    }
+    return false;
+}
+
+void http_caller_pin_wipe(HttpCallerPin *pin)
+{
+    if (!pin) {
+        return;
+    }
+    pin->caller = Caller::None;
+    memset(pin->secret, 0, sizeof(pin->secret));
 }

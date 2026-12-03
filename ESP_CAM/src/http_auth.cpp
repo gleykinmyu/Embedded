@@ -613,6 +613,58 @@ bool HttpAuth::operatorSession(httpd_req_t *req, bool slide)
     return ok;
 }
 
+bool HttpAuth::snapshotSession(char *out, size_t cap) const
+{
+    if (!out || cap < kSessLen + 1) {
+        return false;
+    }
+    out[0] = '\0';
+    if (mu_ != nullptr) {
+        xSemaphoreTake(mu_, portMAX_DELAY);
+    }
+    bool ok = false;
+    if (sessionValid()) {
+        snprintf(out, cap, "%s", sess_);
+        ok = true;
+    }
+    if (mu_ != nullptr) {
+        xSemaphoreGive(mu_);
+    }
+    return ok;
+}
+
+bool HttpAuth::sessionMatchesSnapshot(const char *snap) const
+{
+    if (!snap || snap[0] == '\0') {
+        return false;
+    }
+    if (mu_ != nullptr) {
+        xSemaphoreTake(mu_, portMAX_DELAY);
+    }
+    const bool ok = sessionValid() && constEq(snap, sess_);
+    if (mu_ != nullptr) {
+        xSemaphoreGive(mu_);
+    }
+    return ok;
+}
+
+bool HttpAuth::snapshotApiToken(char *out, size_t cap) const
+{
+    if (!out || cap < kTokenLen + 1 || api_token_[0] == '\0') {
+        return false;
+    }
+    snprintf(out, cap, "%s", api_token_);
+    return true;
+}
+
+bool HttpAuth::apiTokenMatchesSnapshot(const char *snap) const
+{
+    if (!snap || snap[0] == '\0' || api_token_[0] == '\0') {
+        return false;
+    }
+    return constEq(snap, api_token_);
+}
+
 bool HttpAuth::bearerMatches(httpd_req_t *req) const
 {
     if (!req || api_token_[0] == '\0') {
@@ -765,6 +817,37 @@ bool HttpAuth::motionAdmit(httpd_req_t *req) const
     bool ok = !end_.isPending();
     if (ok && req != nullptr && !bearer) {
         ok = fromPage(req) && sessionValid() && cookieEquals(req);
+    }
+    if (mu_ != nullptr) {
+        xSemaphoreGive(mu_);
+    }
+    return ok;
+}
+
+bool HttpAuth::resetPassword()
+{
+    if (mu_ == nullptr) {
+        mu_ = xSemaphoreCreateMutex();
+    }
+    if (mu_ != nullptr) {
+        xSemaphoreTake(mu_, portMAX_DELAY);
+    }
+    esp_fill_random(salt_, sizeof(salt_));
+    static const char kFactory[] = "admin";
+    const bool hashed =
+        sha256Cat(salt_, sizeof(salt_), reinterpret_cast<const uint8_t *>(kFactory), strlen(kFactory), hash_);
+    bool ok = hashed && storePassword(salt_, hash_);
+    if (ok) {
+        hash_ok_ = true;
+        password_corrupt_ = false;
+        if (sess_[0] != '\0') {
+            end_.note();
+        }
+        clearSession();
+        clearNonce();
+        ESP_LOGI(TAG, "password reset to factory");
+    } else {
+        ESP_LOGW(TAG, "password reset failed");
     }
     if (mu_ != nullptr) {
         xSemaphoreGive(mu_);

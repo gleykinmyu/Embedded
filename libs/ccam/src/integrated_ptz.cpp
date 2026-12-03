@@ -78,8 +78,8 @@ Status IntegratedPtzBase::setPT(const pt::PT& pt)
     size_t n = 0;
     st = transact(
         catalog::PtCmd::PanTiltAbsolute, payload.data(), rx, sizeof(rx), &n, 300);
-    if (st == Status::Timeout) {
-        return Status::Ok; // тишина = норма для P/T
+    if (st == Status::Timeout && n == 0) {
+        return Status::Ok; // тишина = норма для P/T; обрезанный кадр (n > 0) тишиной не считается
     }
     if (st != Status::Ok) {
         return st;

@@ -1,4 +1,4 @@
-#include "device_guard.hpp"
+﻿#include "device_guard.hpp"
 #include "devices/pt_device.hpp"
 #include "transport/transport.hpp"
 
@@ -263,10 +263,99 @@ void test_partial_write()
     expect(stream.events == "FPWW", "tx done not claimed for a short frame");
 }
 
+/** Фейковый UART: read() отдаёт заготовленные куски по одному; пустая очередь = тишина (время идёт). */
+class ChunkStream final : public BIF::IByteStream {
+public:
+    std::vector<std::string> chunks;
+    size_t next{0};
+    int reads_with_data{0};
+
+    size_t write(const uint8_t *, size_t size) override { return size; }
+    size_t read(uint8_t *buffer, size_t maxSize) override
+    {
+        if (next >= chunks.size()) {
+            g_ms += 10;
+            return 0;
+        }
+        const std::string &c = chunks[next];
+        size_t n = c.size() < maxSize ? c.size() : maxSize;
+        std::memcpy(buffer, c.data(), n);
+        if (n == c.size()) {
+            ++next;
+        } else {
+            chunks[next] = c.substr(n);
+        }
+        ++reads_with_data;
+        return n;
+    }
+    size_t available() const override { return 0; }
+    size_t availableForWrite() const override { return 64; }
+    void purge() override {}
+    void purgeOutput() override {}
+    bool flushTx() override { return true; }
+    void flush() override {}
+    bool open(uint32_t) override { return true; }
+    void close() override {}
+    bool isOpen() override { return true; }
+    Status getStatus() override { return Status::OK; }
+    void clearErrors() override {}
+};
+
+ccam::Status run_rx(const std::vector<std::string> &chunks, size_t cap, size_t *n, std::string *got,
+                    size_t *unread_chunks = nullptr)
+{
+    g_ms = 0;
+    DepthLock lock;
+    ChunkStream stream;
+    stream.chunks = chunks;
+    ccam::Transport bus(stream, &now_ms, lock);
+    uint8_t rx[32] = {};
+    *n = 99;
+    const uint8_t tx[] = {'#', 'O', '\r'};
+    const ccam::Status st = bus.transact(tx, sizeof(tx), rx, cap, n, 100);
+    got->assign(reinterpret_cast<char *>(rx), *n);
+    if (unread_chunks != nullptr) {
+        *unread_chunks = stream.chunks.size() - stream.next;
+    }
+    return st;
+}
+
+void test_transact_frame_end()
+{
+    size_t n = 0;
+    std::string got;
+
+    expect(run_rx({"p1\r"}, 16, &n, &got) == ccam::Status::Ok && got == "p1\r", "rx full frame with CR is ok");
+    expect(run_rx({std::string("\x02Q:\x03", 4)}, 16, &n, &got) == ccam::Status::Ok &&
+               got == std::string("\x02Q:\x03", 4),
+           "rx camera frame ending with ETX is ok");
+    expect(run_rx({std::string("\x06", 1)}, 16, &n, &got) == ccam::Status::Ok && n == 1 && got[0] == 0x06,
+           "rx single ACK is ok");
+
+    expect(run_rx({"p1"}, 16, &n, &got) != ccam::Status::Ok, "rx partial frame without terminator is not ok");
+    expect(run_rx({"p1"}, 16, &n, &got) == ccam::Status::Timeout && n == 2 && got == "p1",
+           "rx partial frame is timeout, bytes kept for diagnostics");
+    expect(run_rx({"abcdefgh"}, 4, &n, &got) == ccam::Status::Buffer,
+           "rx full buffer without terminator is buffer error");
+    expect(run_rx({}, 16, &n, &got) == ccam::Status::Timeout && n == 0, "rx empty is timeout");
+
+    expect(run_rx({"p", "1", "0", "\r"}, 16, &n, &got) == ccam::Status::Ok && got == "p10\r",
+           "rx frame in chunks with terminator at the end is ok");
+    expect(run_rx({"p1", "0"}, 16, &n, &got) == ccam::Status::Timeout && got == "p10",
+           "rx chunks without terminator are timeout");
+
+    size_t unread = 0;
+    expect(run_rx({"p1\r", "p2\r"}, 16, &n, &got, &unread) == ccam::Status::Ok && got == "p1\r" && unread == 1,
+           "rx stops at first terminator, next frame is not read");
+    expect(run_rx({"p1\rp2\r"}, 16, &n, &got) == ccam::Status::Ok && got == "p1\r" && n == 3,
+           "rx trims bytes after the first terminator");
+}
+
 } // namespace
 
 int main()
 {
+    test_transact_frame_end();
     test_guard();
     test_stop_all();
     test_stop_continues();

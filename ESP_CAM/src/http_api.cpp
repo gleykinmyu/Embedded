@@ -5,8 +5,15 @@
 #include "cJSON.h"
 #include "esp_log.h"
 #include "http_auth.h"
+#include "http_camera.h"
+#include "http_diag.h"
 #include "http_gate.h"
+#include "http_head.h"
+#include "http_head_core.hpp"
+#include "http_motion.h"
 #include "http_observe.h"
+#include "http_setup.h"
+#include "http_setup_core.hpp"
 #include "http_reply.h"
 #include "http_session.h"
 #include "http_status.h"
@@ -185,23 +192,8 @@ esp_err_t dispatch_table(httpd_req_t *req, const char *prefix, const Step *steps
 
 bool preset_number(const char *s, const char **rest)
 {
-    if (!s || s[0] < '1' || s[0] > '9') {
-        return false;
-    }
-    int value = 0;
-    const char *p = s;
-    while (*p >= '0' && *p <= '9') {
-        value = value * 10 + (*p - '0');
-        if (value > 99) {
-            return false;
-        }
-        ++p;
-    }
-    if (value < 1) {
-        return false;
-    }
-    *rest = p;
-    return true;
+    uint8_t ignored = 0;
+    return head_api::parsePresetPathSegment(s, rest, &ignored);
 }
 
 bool osd_name(const char *s)
@@ -232,80 +224,80 @@ const Step kAuth[] = {
 };
 
 const Step kMotion[] = {
-    {"stop", HTTP_POST, Access::Either, false},
-    {"home", HTTP_POST, Access::Either, false},
-    {"rate", HTTP_PUT, Access::Either, false},
+    {"stop", HTTP_POST, Access::Either, false, http_motion_stop},
+    {"home", HTTP_POST, Access::Either, false, http_motion_home},
+    {"rate", HTTP_PUT, Access::Either, false, http_motion_rate},
 };
 
 const Step kOptics[] = {
-    {"position-control", HTTP_PUT, Access::Either, false},
+    {"position-control", HTTP_PUT, Access::Either, false, http_put_optics_position_control},
 };
 
 const Step kPresets[] = {
-    {"latest", HTTP_GET, Access::Either, false},
-    {"travel/path", HTTP_PUT, Access::Either, false},
-    {"travel/speed", HTTP_PUT, Access::Either, false},
-    {"travel/table", HTTP_PUT, Access::Either, false},
+    {"latest", HTTP_GET, Access::Either, false, http_get_presets_latest},
+    {"travel/path", HTTP_PUT, Access::Either, false, http_put_preset_travel_path},
+    {"travel/speed", HTTP_PUT, Access::Either, false, http_put_preset_travel_speed},
+    {"travel/table", HTTP_PUT, Access::Either, false, http_put_preset_travel_table},
 };
 
 const Step kInstall[] = {
-    {"axes", HTTP_PATCH, Access::Either, false},
-    {"tilt-span", HTTP_PUT, Access::Either, false},
+    {"axes", HTTP_PATCH, Access::Either, false, http_patch_installation_axes},
+    {"tilt-span", HTTP_PUT, Access::Either, false, http_put_installation_tilt_span},
 };
 
 const char *kLimitAxes[] = {"tilt_up", "tilt_down", "pan_left", "pan_right", nullptr};
 
 const Step kCamera[] = {
-    {"catalog", HTTP_GET, Access::Either, false},
-    {"values", HTTP_GET, Access::Either, false},
-    {"identity/model", HTTP_GET, Access::Either, false},
-    {"identity/version", HTTP_GET, Access::Either, false},
-    {"osd/catalog", HTTP_GET, Access::Either, false},
-    {"menu", HTTP_PUT, Access::Either, false},
-    {"menu/keys", HTTP_POST, Access::Either, false},
-    {"shutter", HTTP_PUT, Access::Either, false},
-    {"synchro-scan", HTTP_PUT, Access::Either, false},
-    {"gain", HTTP_PUT, Access::Either, false},
-    {"iris", HTTP_PUT, Access::Either, false},
-    {"nd-filter", HTTP_PUT, Access::Either, false},
-    {"white-balance", HTTP_PUT, Access::Either, false},
-    {"white-balance/sample", HTTP_POST, Access::Either, false},
-    {"black-balance/sample", HTTP_POST, Access::Either, false},
-    {"chroma", HTTP_PUT, Access::Either, false},
-    {"paint/gain", HTTP_PUT, Access::Either, false},
-    {"paint/pedestal", HTTP_PUT, Access::Either, false},
-    {"detail", HTTP_PUT, Access::Either, false},
-    {"detail/hd", HTTP_PUT, Access::Either, false},
-    {"detail/master", HTTP_PUT, Access::Either, false},
-    {"gamma", HTTP_PUT, Access::Either, false},
-    {"noise-reduction", HTTP_PUT, Access::Either, false},
-    {"shading", HTTP_PUT, Access::Either, false},
-    {"bars", HTTP_PUT, Access::Either, false},
-    {"polarity", HTTP_PUT, Access::Either, false},
-    {"scan", HTTP_PUT, Access::Either, false},
-    {"digital-gain", HTTP_PUT, Access::Either, false},
-    {"metering/area", HTTP_PUT, Access::Either, false},
-    {"metering/peak", HTTP_PUT, Access::Either, false},
-    {"scene", HTTP_PUT, Access::Either, false},
-    {"scene/memory", HTTP_PUT, Access::Either, false},
-    {"genlock", HTTP_PUT, Access::Either, false},
-    {"agc-ceiling", HTTP_PUT, Access::Either, false},
-    {"monitor", HTTP_PUT, Access::Either, false},
-    {"lens-interface", HTTP_PUT, Access::Either, false},
-    {"focus", HTTP_PUT, Access::Either, false},
+    {"catalog", HTTP_GET, Access::Either, false, http_camera_get_catalog},
+    {"values", HTTP_GET, Access::Either, false, http_camera_get_values},
+    {"identity/model", HTTP_GET, Access::Either, false, http_camera_get_model},
+    {"identity/version", HTTP_GET, Access::Either, false, http_camera_get_version},
+    {"osd/catalog", HTTP_GET, Access::Either, false, http_camera_get_osd_catalog},
+    {"menu", HTTP_PUT, Access::Either, false, http_camera_put_menu},
+    {"menu/keys", HTTP_POST, Access::Either, false, http_camera_post_menu_key},
+    {"shutter", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"synchro-scan", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"gain", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"iris", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"nd-filter", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"white-balance", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"white-balance/sample", HTTP_POST, Access::Either, false, http_camera_sample_white},
+    {"black-balance/sample", HTTP_POST, Access::Either, false, http_camera_sample_black},
+    {"chroma", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"paint/gain", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"paint/pedestal", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"detail", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"detail/hd", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"detail/master", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"gamma", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"noise-reduction", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"shading", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"bars", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"polarity", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"scan", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"digital-gain", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"metering/area", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"metering/peak", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"scene", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"scene/memory", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"genlock", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"agc-ceiling", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"monitor", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"lens-interface", HTTP_PUT, Access::Either, false, http_camera_write},
+    {"focus", HTTP_PUT, Access::Either, false, http_camera_write},
 };
 
 const Step kDiag[] = {
-    {"exposure", HTTP_GET, Access::Either, false},
-    {"fault", HTTP_GET, Access::Either, false},
-    {"landing", HTTP_GET, Access::Either, false},
-    {"head/version", HTTP_GET, Access::Either, false},
-    {"heater", HTTP_GET, Access::Either, false},
-    {"defroster", HTTP_GET, Access::Either, false},
-    {"protocol", HTTP_GET, Access::Either, false},
-    {"protocol", HTTP_PUT, Access::Operator, false},
-    {"protocol/head", HTTP_POST, Access::Either, true},
-    {"protocol/camera", HTTP_POST, Access::Either, true},
+    {"exposure", HTTP_GET, Access::Either, false, http_diag_get_exposure},
+    {"fault", HTTP_GET, Access::Either, false, http_diag_get_fault},
+    {"landing", HTTP_GET, Access::Either, false, http_diag_get_landing},
+    {"head/version", HTTP_GET, Access::Either, false, http_diag_get_head_version},
+    {"heater", HTTP_GET, Access::Either, false, http_diag_get_heater},
+    {"defroster", HTTP_GET, Access::Either, false, http_diag_get_defroster},
+    {"protocol", HTTP_GET, Access::Either, false, http_diag_get_protocol_access},
+    {"protocol", HTTP_PUT, Access::Operator, false, http_diag_put_protocol_access},
+    {"protocol/head", HTTP_POST, Access::Either, true, http_diag_post_head_frame},
+    {"protocol/camera", HTTP_POST, Access::Either, true, http_diag_post_camera_frame},
 };
 
 esp_err_t on_auth(httpd_req_t *req)
@@ -321,7 +313,7 @@ esp_err_t on_motion(httpd_req_t *req)
     if (enter(req) != ESP_OK) {
         return ESP_FAIL;
     }
-    return finish(req, Access::Either, false);
+    return http_motion_move(req);
 }
 
 esp_err_t on_motion_tail(httpd_req_t *req)
@@ -337,7 +329,7 @@ esp_err_t on_power(httpd_req_t *req)
     if (enter(req) != ESP_OK) {
         return ESP_FAIL;
     }
-    return finish(req, Access::Either, false);
+    return http_post_power(req);
 }
 
 esp_err_t on_aim(httpd_req_t *req)
@@ -345,7 +337,13 @@ esp_err_t on_aim(httpd_req_t *req)
     if (enter(req) != ESP_OK) {
         return ESP_FAIL;
     }
-    return finish(req, Access::Either, false);
+    if (req->method == HTTP_GET) {
+        return http_get_aim(req);
+    }
+    if (req->method == HTTP_PUT) {
+        return http_put_aim(req);
+    }
+    return http_send_method_not_allowed(req);
 }
 
 esp_err_t on_optics(httpd_req_t *req)
@@ -353,7 +351,13 @@ esp_err_t on_optics(httpd_req_t *req)
     if (enter(req) != ESP_OK) {
         return ESP_FAIL;
     }
-    return finish(req, Access::Either, false);
+    if (req->method == HTTP_GET) {
+        return http_get_optics(req);
+    }
+    if (req->method == HTTP_PATCH) {
+        return http_patch_optics(req);
+    }
+    return http_send_method_not_allowed(req);
 }
 
 esp_err_t on_optics_tail(httpd_req_t *req)
@@ -369,7 +373,10 @@ esp_err_t on_presets(httpd_req_t *req)
     if (enter(req) != ESP_OK) {
         return ESP_FAIL;
     }
-    return finish(req, Access::Either, false);
+    if (req->method == HTTP_GET) {
+        return http_get_presets(req);
+    }
+    return http_send_method_not_allowed(req);
 }
 
 esp_err_t on_presets_tail(httpd_req_t *req)
@@ -382,25 +389,33 @@ esp_err_t on_presets_tail(httpd_req_t *req)
         return http_send_error(req, HttpError::NotFound, "not found");
     }
     Hit hit = Hit::Missing;
-    if (find_step(kPresets, sizeof(kPresets) / sizeof(kPresets[0]), tail, req->method, &hit)) {
-        return finish(req, Access::Either, false);
+    const Step *step = find_step(kPresets, sizeof(kPresets) / sizeof(kPresets[0]), tail, req->method, &hit);
+    if (hit == Hit::Ok && step) {
+        if (step->handle) {
+            return step->handle(req);
+        }
+        return finish(req, step->access, step->raw);
     }
     if (hit == Hit::Method) {
         return http_send_method_not_allowed(req);
     }
     const char *rest = nullptr;
-    if (!preset_number(tail, &rest)) {
+    uint8_t preset = 0;
+    if (!head_api::parsePresetPathSegment(tail, &rest, &preset)) {
         return http_send_error(req, HttpError::NotFound, "not found");
     }
     if (rest[0] == '\0') {
-        if (req->method == HTTP_PUT || req->method == HTTP_DELETE) {
-            return finish(req, Access::Either, false);
+        if (req->method == HTTP_PUT) {
+            return http_put_preset_store(req, preset);
+        }
+        if (req->method == HTTP_DELETE) {
+            return http_delete_preset(req, preset);
         }
         return http_send_method_not_allowed(req);
     }
     if (strcmp(rest, "/recall") == 0) {
         if (req->method == HTTP_POST) {
-            return finish(req, Access::Either, false);
+            return http_post_preset_recall(req, preset);
         }
         return http_send_method_not_allowed(req);
     }
@@ -438,15 +453,26 @@ esp_err_t on_limits(httpd_req_t *req)
     if (!known_token(tail, kLimitAxes, &rest)) {
         return http_send_error(req, HttpError::NotFound, "not found");
     }
+    char axis_name[24];
+    const size_t axis_len = static_cast<size_t>(rest - tail);
+    if (axis_len >= sizeof(axis_name)) {
+        return http_send_error(req, HttpError::NotFound, "not found");
+    }
+    std::memcpy(axis_name, tail, axis_len);
+    axis_name[axis_len] = '\0';
+    ccam::LimitAxis axis{};
+    if (!setup_api::parseLimitAxisPath(axis_name, &axis)) {
+        return http_send_error(req, HttpError::NotFound, "not found");
+    }
     if (rest[0] == '\0') {
         if (req->method == HTTP_PUT) {
-            return finish(req, Access::Either, false);
+            return http_put_limit(req, axis);
         }
         return http_send_method_not_allowed(req);
     }
     if (strcmp(rest, "/toggle") == 0) {
         if (req->method == HTTP_POST) {
-            return finish(req, Access::Either, false);
+            return http_post_limit_toggle(req, axis);
         }
         return http_send_method_not_allowed(req);
     }
@@ -474,15 +500,63 @@ esp_err_t on_fan(httpd_req_t *req)
     if (req->method != HTTP_PUT) {
         return http_send_method_not_allowed(req);
     }
-    return finish(req, Access::Either, false);
+    return http_put_fan(req, strcmp(tail, "secondary") == 0);
 }
 
-esp_err_t on_exact_either(httpd_req_t *req)
+esp_err_t on_tally(httpd_req_t *req)
 {
     if (enter(req) != ESP_OK) {
         return ESP_FAIL;
     }
-    return finish(req, Access::Either, false);
+    return http_put_tally(req);
+}
+
+esp_err_t on_wireless(httpd_req_t *req)
+{
+    if (enter(req) != ESP_OK) {
+        return ESP_FAIL;
+    }
+    return http_put_wireless_control(req);
+}
+
+esp_err_t on_washer(httpd_req_t *req)
+{
+    if (enter(req) != ESP_OK) {
+        return ESP_FAIL;
+    }
+    return http_put_washer(req);
+}
+
+esp_err_t on_option(httpd_req_t *req)
+{
+    if (enter(req) != ESP_OK) {
+        return ESP_FAIL;
+    }
+    return http_put_option_output(req);
+}
+
+esp_err_t on_wiper(httpd_req_t *req)
+{
+    if (enter(req) != ESP_OK) {
+        return ESP_FAIL;
+    }
+    return http_put_wiper(req);
+}
+
+esp_err_t on_bridge_models(httpd_req_t *req)
+{
+    if (enter(req) != ESP_OK) {
+        return ESP_FAIL;
+    }
+    return http_put_bridge_models(req);
+}
+
+esp_err_t on_network(httpd_req_t *req)
+{
+    if (enter(req) != ESP_OK) {
+        return ESP_FAIL;
+    }
+    return http_put_network(req);
 }
 
 esp_err_t on_camera(httpd_req_t *req)
@@ -497,14 +571,20 @@ esp_err_t on_camera(httpd_req_t *req)
     Hit hit = Hit::Missing;
     const Step *step = find_step(kCamera, sizeof(kCamera) / sizeof(kCamera[0]), tail, req->method, &hit);
     if (hit == Hit::Ok && step) {
+        if (step->handle) {
+            return step->handle(req);
+        }
         return finish(req, step->access, step->raw);
     }
     if (hit == Hit::Method) {
         return http_send_method_not_allowed(req);
     }
     if (strncmp(tail, "osd/", 4) == 0 && strcmp(tail, "osd/catalog") != 0 && osd_name(tail + 4)) {
-        if (req->method == HTTP_GET || req->method == HTTP_PUT) {
-            return finish(req, Access::Either, false);
+        if (req->method == HTTP_GET) {
+            return http_camera_get_osd(req);
+        }
+        if (req->method == HTTP_PUT) {
+            return http_camera_put_osd(req);
         }
         return http_send_method_not_allowed(req);
     }
@@ -542,7 +622,7 @@ bool http_api_register(httpd_handle_t server, void *ctx)
         return false;
     }
     const httpd_method_t any = static_cast<httpd_method_t>(HTTP_ANY);
-    /* status + 14 точных + 9 HTTP_ANY. Вместе с 5 старыми слотами это 29 из 48. */
+    /* GET / в http_status; status + 14 точных + 9 HTTP_ANY. */
     return add(server, "/api/status", HTTP_GET, http_get_status, ctx) &&
            add(server, "/api/auth/*", any, on_auth, ctx) &&
            add(server, "/api/motion", HTTP_POST, on_motion, ctx) &&
@@ -558,13 +638,13 @@ bool http_api_register(httpd_handle_t server, void *ctx)
            add(server, "/api/limits/*", any, on_limits, ctx) &&
            add(server, "/api/installation/*", any, on_install, ctx) &&
            add(server, "/api/fans/*", any, on_fan, ctx) &&
-           add(server, "/api/tally", HTTP_PUT, on_exact_either, ctx) &&
-           add(server, "/api/wireless-control", HTTP_PUT, on_exact_either, ctx) &&
-           add(server, "/api/washer", HTTP_PUT, on_exact_either, ctx) &&
-           add(server, "/api/option-output", HTTP_PUT, on_exact_either, ctx) &&
-           add(server, "/api/wiper", HTTP_PUT, on_exact_either, ctx) &&
-           add(server, "/api/bridge/models", HTTP_PUT, on_exact_either, ctx) &&
-           add(server, "/api/network", HTTP_PUT, on_exact_either, ctx) &&
+           add(server, "/api/tally", HTTP_PUT, on_tally, ctx) &&
+           add(server, "/api/wireless-control", HTTP_PUT, on_wireless, ctx) &&
+           add(server, "/api/washer", HTTP_PUT, on_washer, ctx) &&
+           add(server, "/api/option-output", HTTP_PUT, on_option, ctx) &&
+           add(server, "/api/wiper", HTTP_PUT, on_wiper, ctx) &&
+           add(server, "/api/bridge/models", HTTP_PUT, on_bridge_models, ctx) &&
+           add(server, "/api/network", HTTP_PUT, on_network, ctx) &&
            add(server, "/api/camera/*", any, on_camera, ctx) &&
            add(server, "/api/diagnostics/*", any, on_diag, ctx);
 }

@@ -1,3 +1,4 @@
+#include "boot_diag.h"
 #include "cli_eth01.h"
 #include "eth_lan8720.h"
 #include "http_status.h"
@@ -88,6 +89,7 @@ void maybe_factory_reset()
 } // namespace
 
 extern "C" void app_main(void) {
+    bootDiagInit();
     esp_err_t nvs = nvs_flash_init();
     if (nvs == ESP_ERR_NVS_NO_FREE_PAGES || nvs == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());

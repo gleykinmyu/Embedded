@@ -1,6 +1,8 @@
 #pragma once
 
 #include "devices/device_caps.hpp"
+#include "http_auth.h"
+#include "http_cap.hpp"
 #include "esp_http_server.h"
 
 /**
@@ -9,46 +11,6 @@
  * sessionActive() здесь не используется.
  */
 enum class Caller { None, Operator, Service };
-
-enum class Cap {
-    AbsoluteAim,
-    AbsoluteAimSpeed,
-    PresetMap,
-    PresetOptions,
-    LimitSet,
-    LimitToggle,
-    Tally,
-    Fan,
-    Wiper,
-    Washer,
-    Wireless,
-    Option,
-    TiltSpan,
-    Heater,
-    Defroster,
-    AimControl,
-    AimDisplayed,
-    Optics,
-    ExposureReading,
-    Landing,
-    HeadVersion,
-    PowerCameraLink,
-    HdDetail,
-    Negative,
-    Scan,
-    Chroma,
-    BlackShade,
-    Synchro,
-    BlackBalance,
-    Paint,
-    Genlock,
-    Gamma,
-    AgcCeiling,
-    MasterDetail,
-    Monitor,
-    LensInterface,
-    MenuLeftRight,
-};
 
 enum class RawAccess { Disabled, Operator, All };
 
@@ -70,12 +32,24 @@ bool http_operator(httpd_req_t *req);
 void http_slide_operator(httpd_req_t *req);
 bool http_ui_client(httpd_req_t *req);
 
-bool http_head_cap(const ccam::devices::PtCaps &caps, Cap cap);
-bool http_cam_cap(const ccam::devices::CamCaps &caps, Cap cap);
+/**
+ * Идентичность вызывающего до первого чанка/тела ответа.
+ * После httpd_resp_send(_chunk) заголовки запроса в esp_http_server недоступны.
+ */
+struct HttpCallerPin {
+    Caller caller{Caller::None};
+    char secret[HttpAuth::kTokenLen + 1]{};
+};
+
+bool http_pin_caller(httpd_req_t *req, Caller caller, HttpCallerPin *pin);
+bool http_caller_pinned(httpd_req_t *req, const HttpCallerPin *pin);
+void http_caller_pin_wipe(HttpCallerPin *pin);
 
 bool http_ota_busy();
 
-/** Пока только RAM, по умолчанию Operator. NVS появится вместе с PUT политики. */
+/** RAM, по умолчанию Operator; PUT сохраняет в NVS (ph350/raw_access). */
 RawAccess http_raw_access();
 void http_set_raw_access(RawAccess access);
+void http_load_raw_access();
+void http_persist_raw_access(RawAccess access);
 bool http_raw_allowed(Caller caller);

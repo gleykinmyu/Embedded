@@ -61,6 +61,8 @@ public:
     void logout();
     /** proof старого пароля, hash = hex SHA-256(newsalt || новый пароль). */
     AuthWrite setPassword(const char *proof_hex, const char *new_hash_hex);
+    /** Заводской пароль admin в NVS; token и TTL не трогает. */
+    bool resetPassword();
     /** false — token в RAM и NVS не заменён. Новый token отличается от прежнего. */
     bool reissueToken();
     /**
@@ -88,6 +90,13 @@ public:
      * Mutex отпускается до возврата.
      */
     bool motionAdmit(httpd_req_t *req) const;
+    /** Живая cookie-сессия: копия sess_ для проверки потока без заголовков запроса. */
+    bool snapshotSession(char *out, size_t cap) const;
+    /** sess_ всё ещё жива и совпадает со снимком. */
+    bool sessionMatchesSnapshot(const char *snap) const;
+    /** Текущий API token для проверки Bearer-потока без заголовков. */
+    bool snapshotApiToken(char *out, size_t cap) const;
+    bool apiTokenMatchesSnapshot(const char *snap) const;
 
 private:
     void load();

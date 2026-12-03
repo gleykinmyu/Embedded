@@ -11,7 +11,8 @@
 | `index.html` | каркас, вкладки, placeholders |
 | `panels/*.html` | Control / Camera / Paint / System |
 | `css/app.css` | PTZ-pads, пресеты, sticky note |
-| `js/app.js` | логика управления |
+| `js/hold.js` | контроллер удержания движения (без DOM; тест `tools/test_ui_hold.mjs`) |
+| `js/app.js` | логика управления; весь обмен через `api(method, path, body, opt)` (REST, `api/openapi.yaml`) |
 | `vendor/iptv-ui/kit/` | IPTV UI kit |
 | `status.html` | **сборка** (`tools/build_www.py`) — превью, не в git |
 
@@ -26,4 +27,5 @@ CMake: `build_www.py` → `pio_idf_embed_txt` → линковка. Подроб
 PIO+IDF: [`libs/cmake/README.md`](../../../libs/cmake/README.md).
 
 Диапазоны shutter/gamma/AGC/… — в `ccam` (`cam_param_ranges`), UI:
-`/api/cam?cmd=ranges`.
+`GET /api/camera/catalog`. UI обращается только к путям из `api/openapi.yaml`;
+проверка: `python tools/check_ui_api.py`.

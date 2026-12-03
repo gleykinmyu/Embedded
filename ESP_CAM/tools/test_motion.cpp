@@ -562,15 +562,32 @@ void test_session_gate_edges()
 void test_call_sites()
 {
     expect(source_has("src/ph350_ctrl.cpp", "Скорость по умолчанию не меняет Hold/Lease"), "default rate leaves lease alone");
-    expect(source_has("src/http_status.cpp", "Сохранение пресета не двигает оси"), "preset save leaves lease alone");
+    expect(source_has("src/ph350_ctrl.cpp", "Сохранение пресета не двигает оси") &&
+               source_has("src/http_head.cpp", "storePreset") &&
+               source_has("src/cli_eth01.cpp", "storePreset"),
+           "preset save uses shared storePreset");
     expect(source_has("src/ota_espota.cpp", "otaHaltMotion"), "ota asks for a halt");
     expect(source_has("src/ph350_ctrl.cpp", "haltTracked"), "model change halts the old object");
-    expect(source_has("src/http_status.cpp", "haltMotion"), "home and recall use the four-axis stop");
+    expect(source_has("src/ph350_ctrl.cpp", "haltMotion") &&
+               source_has("src/ph350_ctrl.cpp", "recallPreset"),
+           "recall uses the four-axis stop");
+    expect(source_has("src/http_motion_core.cpp", "haltTracked(head, now)") &&
+               source_has("src/ph350_ctrl.cpp", "motion_api::homeSequence"),
+           "home halts the four axes through the shared sequence");
+    expect(source_has("src/cli_eth01.cpp", "pt_.goHome()") &&
+               source_has("src/http_motion.cpp", "ctrl->goHome()"),
+           "cli and rest home use Ph350Ctrl::goHome");
+    expect(source_has("src/cli_eth01.cpp", "pt_.recallPreset") &&
+               source_has("src/http_head.cpp", "recallPreset"),
+           "cli and rest recall use Ph350Ctrl::recallPreset");
+    expect(source_has("src/http_motion.cpp", "admitMotion"), "rest motion passes the session gate");
     expect(source_has("src/http_status.cpp", "admitMotion"), "http motion passes the session gate");
     expect(source_has("src/cli_eth01.cpp", "admit_move"), "cli motion passes the session gate");
     expect(!source_has("src/http_auth.cpp", "DeviceLock"), "auth mutex is not taken while waiting for DeviceLock");
     expect(!source_has("src/motion_axes.hpp", "stopOwned"), "axis state has no session owner");
-    expect(source_has("src/http_status.cpp", "stopAxes(Ph350Ctrl::kAimAxes, 2)"), "aim stops pan and tilt");
+    expect(source_has("src/ph350_ctrl.cpp", "stopAxes(kAimAxes") &&
+               source_has("src/http_head.cpp", "setAbsoluteAim"),
+           "aim stops pan and tilt through shared setAbsoluteAim");
 }
 
 } // namespace

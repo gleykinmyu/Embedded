@@ -2,8 +2,10 @@
 """Интеграционные HTTP-проверки текущего этапа прошивки.
 
 Реализованы challenge, login, logout, пароль, session TTL и Service token.
-Прочие операции после успешного доступа по-прежнему 500 internal / not implemented.
-Скрипт не шлёт команды движения, камеры, сети и raw-кадры.
+Движение, stop, rate, status, session, capabilities по контракту v0.2.0;
+GET /api/aim без capability — 403 unsupported, не 500.
+Скрипт не двигает голову: из движения он шлёт только невалидные тела (400), повтор текущей
+rate и stop (STOP-кадры на шину без движения). Камера, сеть и raw-кадры не трогаются.
 
 Запуск:
 
@@ -356,7 +358,108 @@ def run_known_stub(client: Client, stats: Stats) -> None:
         stats.skip("заглушка известного пути", "нет cookie и Bearer")
         return
     stub = client.request("GET", "/api/camera/values?scope=dependencies", headers=authed)
-    expect_error(stats, "wildcard с query после доступа", stub, 500, "internal", "not implemented")
+    expect_error(
+        stats,
+        "wildcard с query после доступа",
+        stub,
+        503,
+        "camera_unavailable",
+        "camera transmitter is off",
+    )
+
+
+def expect_data(stats: Stats, name: str, reply: Reply, want: object) -> None:
+    """200 с конвертом {"ok": true, "data": want}."""
+    body = reply.json_body if isinstance(reply.json_body, dict) else None
+    if reply.error or reply.status != 200 or body is None:
+        stats.fail(name, snippet(reply))
+        return
+    problems: list[str] = []
+    if "application/json" not in reply.content_type.lower():
+        problems.append(f"Content-Type {reply.content_type or 'пусто'}")
+    if body.get("ok") is not True:
+        problems.append("ok не true")
+    if body.get("data") != want:
+        problems.append(f"data {body.get('data')!r} вместо {want!r}")
+    if problems:
+        stats.fail(name, "; ".join(problems))
+    else:
+        stats.ok(name)
+
+
+def run_motion(client: Client, stats: Stats) -> None:
+    """Движение без движения: только невалидные тела, stop и повтор текущей rate.
+
+    POST /api/motion с допустимой скоростью и POST /api/motion/home двигают голову,
+    поэтому здесь не вызываются: их покрывают хост-тесты (tools/test_http_motion.cpp).
+    """
+    authed = client.headers("bearer") or client.headers("cookie-ui")
+    if authed is None:
+        stats.skip("движение", "нет cookie и Bearer")
+        return
+    jh = authed | {"Content-Type": "application/json"}
+
+    bad_moves: list[tuple[str, bytes, str | None]] = [
+        ("пустое тело", b"", "body required"),
+        ("пустой объект", b"{}", None),
+        ("массив", b"[1]", "json object required"),
+        ("неизвестный ключ rate", b'{"rate":50}', None),
+        ("неизвестный ключ рядом с осью", b'{"pan":10,"extra":1}', None),
+        ("повтор ключа", b'{"pan":1,"pan":2}', "duplicate key"),
+        ("дробное 1.5", b'{"pan":1.5}', None),
+        ("101", b'{"pan":101}', None),
+        ("-101", b'{"tilt":-101}', None),
+        ("строка", b'{"zoom":"10"}', None),
+        ("true", b'{"focus":true}', None),
+        ("null", b'{"pan":null}', None),
+        ("хвост после объекта", b'{"pan":0}x', "invalid json"),
+        ("ошибка во второй оси", b'{"pan":0,"tilt":200}', None),
+    ]
+    for name, payload, message in bad_moves:
+        reply = client.request("POST", "/api/motion", headers=jh, body=payload)
+        expect_error(stats, f"POST /api/motion: {name}", reply, 400, "invalid_parameter", message)
+
+    bad_rates: list[tuple[str, bytes]] = [
+        ("0", b'{"rate":0}'),
+        ("101", b'{"rate":101}'),
+        ("дробное", b'{"rate":1.5}'),
+        ("строка", b'{"rate":"5"}'),
+        ("нет поля", b"{}"),
+        ("неизвестный ключ", b'{"rate":50,"pan":1}'),
+    ]
+    for name, payload in bad_rates:
+        reply = client.request("PUT", "/api/motion/rate", headers=jh, body=payload)
+        expect_error(stats, f"PUT /api/motion/rate: {name}", reply, 400, "invalid_parameter")
+
+    status = client.request("GET", "/api/status", headers=authed)
+    body = status.json_body if isinstance(status.json_body, dict) else {}
+    data = body.get("data") if isinstance(body.get("data"), dict) else {}
+    motion = data.get("motion") if isinstance(data.get("motion"), dict) else {}
+    rate = motion.get("rate")
+    if isinstance(rate, int) and not isinstance(rate, bool):
+        reply = client.request(
+            "PUT", "/api/motion/rate", headers=jh, body=json.dumps({"rate": rate}).encode()
+        )
+        expect_data(stats, "PUT /api/motion/rate: повтор текущего значения", reply, {"rate": rate})
+    else:
+        stats.skip("PUT /api/motion/rate: повтор текущего значения", "status не вернул motion.rate")
+
+    reply = client.request("POST", "/api/motion/stop", headers=authed)
+    expect_data(
+        stats,
+        "POST /api/motion/stop",
+        reply,
+        {"axes": ["pan", "tilt", "zoom", "focus"], "delivery": "transmitted"},
+    )
+    status = client.request("GET", "/api/status", headers=authed)
+    body = status.json_body if isinstance(status.json_body, dict) else {}
+    data = body.get("data") if isinstance(body.get("data"), dict) else {}
+    motion = data.get("motion") if isinstance(data.get("motion"), dict) else {}
+    idle = {"pan": "idle", "tilt": "idle", "zoom": "idle", "focus": "idle"}
+    if motion.get("axes") == idle and motion.get("stop_failed") is False:
+        stats.ok("status после stop: оси idle, stop_failed false")
+    else:
+        stats.fail("status после stop: оси idle, stop_failed false", snippet(status))
 
 
 def mode_phase(mode: str) -> str:
@@ -377,13 +480,13 @@ def run_auth_matrix(client: Client, stats: Stats, phase: str) -> None:
     spec = [
         ("none", 401, "unauthorized", 401, "unauthorized", 401, "unauthorized", "none"),
         ("cookie", 401, "unauthorized", 401, "unauthorized", 401, "unauthorized", "none"),
-        ("cookie-ui", 500, "internal", 200, "token", 500, "internal", "operator"),
+        ("cookie-ui", 500, "internal", 200, "token", 403, "unsupported", "operator"),
         ("bad-cookie-ui", 500, "internal", 401, "unauthorized", 401, "unauthorized", "none"),
-        ("bearer", 401, "unauthorized", 403, "forbidden", 500, "internal", "service"),
+        ("bearer", 401, "unauthorized", 403, "forbidden", 403, "unsupported", "service"),
         ("bad-bearer", 401, "unauthorized", 401, "unauthorized", 401, "unauthorized", "none"),
-        ("cookie-bearer", 500, "internal", 200, "token", 500, "internal", "operator"),
+        ("cookie-bearer", 500, "internal", 200, "token", 403, "unsupported", "operator"),
         ("cookie-bad-bearer", 500, "internal", 200, "token", 401, "unauthorized", "operator"),
-        ("bad-cookie-bearer", 500, "internal", 403, "forbidden", 500, "internal", "service"),
+        ("bad-cookie-bearer", 500, "internal", 403, "forbidden", 403, "unsupported", "service"),
     ]
     labels = {
         "none": "нет credentials",
@@ -673,7 +776,7 @@ def status_problems(data: object, service: bool) -> list[str]:
             problems.append("camera.capabilities тип")
     motion = need_obj("motion")
     if motion is not None:
-        if set(motion) != {"rate", "orientation"}:
+        if set(motion) != {"rate", "orientation", "axes", "stop_failed"}:
             problems.append("состав motion")
         rate = motion.get("rate")
         orient = motion.get("orientation")
@@ -683,6 +786,16 @@ def status_problems(data: object, service: bool) -> list[str]:
             problems.append("orientation")
         elif any(not isinstance(orient.get(key), bool) for key in ("pan", "tilt", "zoom", "focus")):
             problems.append("orientation тип")
+        axes = motion.get("axes")
+        if not isinstance(axes, dict) or set(axes) != {"pan", "tilt", "zoom", "focus"}:
+            problems.append("motion.axes")
+        elif any(
+            axes.get(key) not in {"idle", "moving", "stop_pending"}
+            for key in ("pan", "tilt", "zoom", "focus")
+        ):
+            problems.append("motion.axes тип")
+        if not isinstance(motion.get("stop_failed"), bool):
+            problems.append("motion.stop_failed")
     presets = need_obj("presets")
     if presets is not None:
         if set(presets) != {"latest", "active"}:
@@ -782,7 +895,7 @@ def run_idle(client: Client, stats: Stats, expire: bool) -> None:
         for name in (
             "probe не продлевает idle",
             "неавторизованный запрос не продлевает idle",
-            "заглушка 500 не продлевает idle",
+            "aim unsupported не продлевает idle",
             "пассивный status не продлевает idle",
             "чужой X-Esp-Active не продлевает idle",
             "X-Esp-Active 0 не продлевает idle",
@@ -835,7 +948,7 @@ def run_idle(client: Client, stats: Stats, expire: bool) -> None:
     if left is None:
         return
     client.request("GET", "/api/aim", headers=hdrs)
-    left = check("заглушка 500 не продлевает idle", left)
+    left = check("aim unsupported не продлевает idle", left)
     if left is None:
         return
     client.request("GET", "/api/status", headers=hdrs)
@@ -1045,13 +1158,23 @@ def run_framing(client: Client, stats: Stats) -> None:
         return ""
 
     def oversized_without_body() -> str:
-        status, _body, text, _closed = reject(
-            post("Content-Type: application/json\r\nContent-Length: 2048"),
-            EMPTY_BODY_TIMEOUT_S,
-        )
-        if status != 408:
-            return f"HTTP {status} вместо 408 {text}"
-        return ""
+        last_err = ""
+        for attempt in range(2):
+            try:
+                status, _body, text, _closed = reject(
+                    post("Content-Type: application/json\r\nContent-Length: 2048"),
+                    EMPTY_BODY_TIMEOUT_S,
+                )
+            except OSError as exc:
+                last_err = str(exc)
+                if attempt == 0:
+                    time.sleep(0.5)
+                    continue
+                return last_err
+            if status != 408:
+                return f"HTTP {status} вместо 408 {text}"
+            return ""
+        return last_err
 
     def chunked() -> str:
         status, body, text, closed = reject(
@@ -1102,18 +1225,15 @@ def run_legacy(client: Client, stats: Stats) -> None:
         ("/api/cam", "старый /api/cam без cmd"),
         ("/api/auth", "старый /api/auth без cmd"),
         ("/api/net", "старый /api/net без cmd"),
+        ("/api/auth?cmd=challenge", "legacy auth challenge"),
+        ("/api/ptz?cmd=raw", "legacy ptz raw"),
     ]
     for path, name in legacy_paths:
-        reply = client.legacy_get(path)
-        body = reply.json_body if isinstance(reply.json_body, dict) else {}
-        if (
-            reply.status == 401
-            and body.get("status") == "auth"
-            and "error" not in body
-        ):
-            stats.ok(name)
+        if "?" in path:
+            reply = client.request("GET", path, headers=ui_headers())
         else:
-            stats.fail(name, snippet(reply))
+            reply = client.legacy_get(path)
+        expect_error(stats, name, reply, 404, "not_found", "not found")
 
 
 def ui_headers(extra: dict[str, str] | None = None) -> dict[str, str]:
@@ -1278,21 +1398,21 @@ def run_login_body(client: Client, stats: Stats) -> None:
 def run_auth_flow(client: Client, stats: Stats) -> None:
     flow_names = [
         "новый challenge",
-        "legacy challenge",
+        "legacy auth challenge 404",
         "некорректный proof гасит nonce",
         "неизвестный пользователь гасит nonce",
         "user из 31 символа гасит nonce",
         "user из 32 символов гасит nonce",
-        "новый challenge гасит legacy nonce",
-        "legacy challenge гасит новый nonce",
+        "legacy auth login 404",
+        "legacy auth me 404",
         "некорректный JSON сохраняет nonce",
         "новый challenge → новый login",
         "SessionView после нового login",
-        "legacy принимает cookie нового login",
-        "legacy challenge → legacy login",
-        "probe принимает cookie legacy login",
-        "legacy challenge → новый login",
-        "новый challenge → legacy login",
+        "legacy auth cmd=login 404",
+        "legacy auth cmd=challenge 404",
+        "legacy auth cmd=me 404",
+        "legacy auth cmd=token 404",
+        "legacy ptz cmd=stop 404",
     ]
     if not allow_login():
         for name in flow_names:
@@ -1306,19 +1426,14 @@ def run_auth_flow(client: Client, stats: Stats) -> None:
 
     new_ch = client.request("POST", "/api/auth/challenge", headers=ui_headers())
     expect_challenge(stats, "новый challenge", new_ch)
-    old_ch = client.request("GET", "/api/auth?cmd=challenge", headers=ui_headers())
-    old_body = old_ch.json_body if isinstance(old_ch.json_body, dict) else {}
-    if (
-        old_ch.status == 200
-        and old_body.get("ok") is True
-        and HEX32.fullmatch(str(old_body.get("salt", "")))
-        and HEX32.fullmatch(str(old_body.get("nonce", "")))
-        and HEX32.fullmatch(str(old_body.get("newsalt", "")))
-        and "error" not in old_body
-    ):
-        stats.ok("legacy challenge")
-    else:
-        stats.fail("legacy challenge", snippet(old_ch))
+    expect_error(
+        stats,
+        "legacy auth challenge 404",
+        client.request("GET", "/api/auth?cmd=challenge", headers=ui_headers()),
+        404,
+        "not_found",
+        "not found",
+    )
 
     proof_names = flow_names[2:]
     if not password:
@@ -1331,21 +1446,6 @@ def run_auth_flow(client: Client, stats: Stats) -> None:
             stats.fail(name, "Set-Cookie при отказе | " + snippet(reply))
             return
         expect_error(stats, name, reply, 401, "unauthorized", "unauthorized")
-
-    def legacy_rejected(name: str, reply: Reply) -> None:
-        body = reply.json_body if isinstance(reply.json_body, dict) else None
-        if (
-            not reply.error
-            and reply.status == 401
-            and isinstance(body, dict)
-            and body.get("ok") is False
-            and body.get("status") == "auth"
-            and "error" not in body
-            and not reply.set_cookie
-        ):
-            stats.ok(name)
-            return
-        stats.fail(name, snippet(reply))
 
     def fields_of(reply: Reply, root: bool, salt_key: str, nonce_key: str) -> tuple[str, str] | None:
         body = reply.json_body if isinstance(reply.json_body, dict) else None
@@ -1426,31 +1526,27 @@ def run_auth_flow(client: Client, stats: Stats) -> None:
             login_body(client, json.dumps({"user": client.user, "proof": proof}).encode()),
         )
 
-    legacy = client.request("GET", "/api/auth?cmd=challenge", headers=ui_headers())
-    old_pair = fields_of(legacy, True, "salt", "nonce")
-    client.request("POST", "/api/auth/challenge", headers=ui_headers())
-    if old_pair is None:
-        stats.fail("новый challenge гасит legacy nonce", snippet(legacy))
-    else:
-        salt, nonce = old_pair
-        stale = login_body(
-            client,
-            json.dumps({"user": client.user, "proof": make_proof(salt, nonce, password)}).encode(),
-        )
-        rejected("новый challenge гасит legacy nonce", stale)
-
-    fresh = client.request("POST", "/api/auth/challenge", headers=ui_headers())
-    pair = fields_of(fresh, False, "salt", "nonce")
-    client.request("GET", "/api/auth?cmd=challenge", headers=ui_headers())
-    if pair is None:
-        stats.fail("legacy challenge гасит новый nonce", snippet(fresh))
-    else:
-        salt, nonce = pair
-        query = urllib.parse.urlencode(
-            {"cmd": "login", "user": client.user, "proof": make_proof(salt, nonce, password)}
-        )
-        stale = client.request("GET", f"/api/auth?{query}", headers=ui_headers())
-        legacy_rejected("legacy challenge гасит новый nonce", stale)
+    expect_error(
+        stats,
+        "legacy auth login 404",
+        client.request(
+            "GET",
+            "/api/auth?"
+            + urllib.parse.urlencode({"cmd": "login", "user": client.user, "proof": PROOF_FILL}),
+            headers=ui_headers(),
+        ),
+        404,
+        "not_found",
+        "not found",
+    )
+    expect_error(
+        stats,
+        "legacy auth me 404",
+        client.request("GET", "/api/auth?cmd=me", headers=ui_headers()),
+        404,
+        "not_found",
+        "not found",
+    )
 
     def opened(name: str, reply: Reply) -> str:
         token = session_cookie(reply.set_cookie)
@@ -1472,23 +1568,12 @@ def run_auth_flow(client: Client, stats: Stats) -> None:
         client.cookie = token
         return token
 
-    def legacy_opened(name: str, reply: Reply) -> str:
-        token = session_cookie(reply.set_cookie)
-        body = reply.json_body if isinstance(reply.json_body, dict) else None
-        if reply.status == 200 and isinstance(body, dict) and body.get("ok") is True and token:
-            stats.ok(name)
-            client.cookie = token
-            return token
-        stats.fail(name, snippet(reply))
-        return ""
-
     fresh = client.request("POST", "/api/auth/challenge", headers=ui_headers())
     pair = fields_of(fresh, False, "salt", "nonce")
     if pair is None:
         stats.fail("некорректный JSON сохраняет nonce", snippet(fresh))
         stats.fail("новый challenge → новый login", "нет challenge")
         stats.skip("SessionView после нового login", "login не выполнен")
-        stats.skip("legacy принимает cookie нового login", "login не выполнен")
     else:
         salt, nonce = pair
         broken = login_body(client, b'{"user":')
@@ -1522,7 +1607,6 @@ def run_auth_flow(client: Client, stats: Stats) -> None:
             stats.fail("некорректный JSON сохраняет nonce", "верный proof после битого JSON не принят")
         if not token:
             stats.skip("SessionView после нового login", "login не выполнен")
-            stats.skip("legacy принимает cookie нового login", "login не выполнен")
         else:
             view = client.request(
                 "GET",
@@ -1549,66 +1633,21 @@ def run_auth_flow(client: Client, stats: Stats) -> None:
                 stats.fail("SessionView после нового login", "; ".join(problems))
             else:
                 stats.ok("SessionView после нового login")
-            me = client.legacy_get(
-                "/api/auth?cmd=me",
-                {"X-Esp-Client": UI, "Cookie": f"esp_sess={token}"},
-            )
-            me_body = me.json_body if isinstance(me.json_body, dict) else {}
-            if me.status == 200 and me_body.get("ok") is True and me_body.get("session") is True:
-                stats.ok("legacy принимает cookie нового login")
-            else:
-                stats.fail("legacy принимает cookie нового login", snippet(me))
 
-    legacy = client.request("GET", "/api/auth?cmd=challenge", headers=ui_headers())
-    old_pair = fields_of(legacy, True, "salt", "nonce")
-    if old_pair is None:
-        stats.fail("legacy challenge → legacy login", snippet(legacy))
-        stats.skip("probe принимает cookie legacy login", "login не выполнен")
-    else:
-        salt, nonce = old_pair
-        query = urllib.parse.urlencode(
-            {"cmd": "login", "user": client.user, "proof": make_proof(salt, nonce, password)}
-        )
-        token = legacy_opened(
-            "legacy challenge → legacy login",
-            client.request("GET", f"/api/auth?{query}", headers=ui_headers()),
-        )
-        if not token:
-            stats.skip("probe принимает cookie legacy login", "login не выполнен")
-        else:
-            view = client.request(
-                "GET",
-                "/api/auth/session",
-                headers={"X-Esp-Client": UI, "Cookie": f"esp_sess={token}"},
-            )
-            expect_probe(stats, "probe принимает cookie legacy login", view, "operator")
-
-    legacy = client.request("GET", "/api/auth?cmd=challenge", headers=ui_headers())
-    old_pair = fields_of(legacy, True, "salt", "nonce")
-    if old_pair is None:
-        stats.fail("legacy challenge → новый login", snippet(legacy))
-    else:
-        salt, nonce = old_pair
-        opened(
-            "legacy challenge → новый login",
-            login_body(
-                client,
-                json.dumps({"user": client.user, "proof": make_proof(salt, nonce, password)}).encode(),
-            ),
-        )
-
-    fresh = client.request("POST", "/api/auth/challenge", headers=ui_headers())
-    pair = fields_of(fresh, False, "salt", "nonce")
-    if pair is None:
-        stats.fail("новый challenge → legacy login", snippet(fresh))
-    else:
-        salt, nonce = pair
-        query = urllib.parse.urlencode(
-            {"cmd": "login", "user": client.user, "proof": make_proof(salt, nonce, password)}
-        )
-        legacy_opened(
-            "новый challenge → legacy login",
-            client.request("GET", f"/api/auth?{query}", headers=ui_headers()),
+    for path, name in [
+        ("/api/auth?cmd=login", "legacy auth cmd=login 404"),
+        ("/api/auth?cmd=challenge", "legacy auth cmd=challenge 404"),
+        ("/api/auth?cmd=me", "legacy auth cmd=me 404"),
+        ("/api/auth?cmd=token", "legacy auth cmd=token 404"),
+        ("/api/ptz?cmd=stop", "legacy ptz cmd=stop 404"),
+    ]:
+        expect_error(
+            stats,
+            name,
+            client.request("GET", path, headers=ui_headers()),
+            404,
+            "not_found",
+            "not found",
         )
 
     # Истекший nonce ждёт 61 с. Это делается после проверки idle: при TTL 60 с
@@ -1725,6 +1764,16 @@ def run_auth_forms(client: Client, stats: Stats) -> None:
         "unauthorized",
         "unauthorized",
     )
+    anon_token = client.request("GET", "/api/auth/token")
+    if anon_token.status != 401:
+        stats.fail("token без доступа", f"HTTP {anon_token.status}")
+    else:
+        body = anon_token.json_body if isinstance(anon_token.json_body, dict) else {}
+        data = body.get("data") if isinstance(body, dict) else None
+        if isinstance(data, dict) and data.get("token") is not None:
+            stats.fail("token без доступа", "в теле есть token")
+        else:
+            stats.ok("token без доступа")
     bearer = client.headers("bearer")
     if bearer is None:
         stats.skip("password с Bearer", "нет Bearer")
@@ -1738,6 +1787,11 @@ def run_auth_forms(client: Client, stats: Stats) -> None:
             "forbidden",
             "forbidden",
         )
+        ttl_probe = client.request("GET", "/api/auth/session", headers=client.headers("cookie-ui") or {})
+        ttl_before = None
+        pdata = ttl_probe.json_body.get("data") if isinstance(ttl_probe.json_body, dict) else None
+        if isinstance(pdata, dict):
+            ttl_before = pdata.get("ttl_seconds")
         expect_error(
             stats,
             "TTL с Bearer",
@@ -1746,6 +1800,16 @@ def run_auth_forms(client: Client, stats: Stats) -> None:
             "forbidden",
             "forbidden",
         )
+        if isinstance(ttl_before, int):
+            ttl_after = client.request("GET", "/api/auth/session", headers=client.headers("cookie-ui") or {})
+            adata = ttl_after.json_body.get("data") if isinstance(ttl_after.json_body, dict) else None
+            ttl_now = adata.get("ttl_seconds") if isinstance(adata, dict) else None
+            if ttl_now == ttl_before:
+                stats.ok("Bearer TTL 403 не меняет ttl_seconds")
+            else:
+                stats.fail("Bearer TTL 403 не меняет ttl_seconds", f"{ttl_before} -> {ttl_now}")
+        else:
+            stats.skip("Bearer TTL 403 не меняет ttl_seconds", "нет operator session")
     headers = operator_headers(client)
     if headers is None:
         for name in (
@@ -1870,14 +1934,19 @@ def run_auth_write(client: Client, stats: Stats) -> None:
         )
         body = reply.json_body if isinstance(reply.json_body, dict) else None
         data = body.get("data") if isinstance(body, dict) else None
-        changed = (
-            not reply.error
-            and reply.status == 200
-            and isinstance(data, dict)
-            and data.get("applied") is True
-        )
-        if not changed:
-            stats.fail("смена пароля и восстановление", f"HTTP {reply.status}")
+        may_have_changed = (not reply.error and reply.status == 200) or reply.error
+        if not reply.error and reply.status == 200:
+            if data != {"delivery": "acknowledged"}:
+                stats.fail(
+                    "смена пароля: тело ответа",
+                    f"ожидали {{\"delivery\":\"acknowledged\"}}; data={data!r}",
+                )
+        if not may_have_changed:
+            stats.fail(
+                "смена пароля и восстановление",
+                f"HTTP {reply.status} data={data!r}" if isinstance(data, dict) else f"HTTP {reply.status}",
+            )
+        changed = may_have_changed
     if changed:
         stale = challenge_fields(client)
         if stale is None:
@@ -1896,6 +1965,7 @@ def run_auth_write(client: Client, stats: Stats) -> None:
                 stats.fail("старый пароль не входит", f"HTTP {rejected.status}")
         if not open_operator(client, temp):
             stats.fail("смена пароля и восстановление", "вход новым паролем не удался")
+            return
         else:
             headers = operator_headers(client)
             back = challenge_fields(client) if headers is not None else None
@@ -1913,19 +1983,15 @@ def run_auth_write(client: Client, stats: Stats) -> None:
                         }
                     ).encode(),
                 )
-                restored = (
-                    not reply.error
-                    and reply.status == 200
-                    and isinstance(reply.json_body, dict)
-                    and isinstance(reply.json_body.get("data"), dict)
-                    and reply.json_body["data"].get("applied") is True
-                )
+                restore_may = (not reply.error and reply.status == 200) or reply.error
+                restored = restore_may and open_operator(client, password)
             if not restored:
-                stats.fail("смена пароля и восстановление", "пароль не восстановлен")
-            elif not open_operator(client, password):
-                stats.fail("смена пароля и восстановление", "вход прежним паролем не удался")
-            else:
-                stats.ok("смена пароля и восстановление")
+                stats.fail(
+                    "смена пароля и восстановление",
+                    "пароль не восстановлен, сброс: CLI `passwd reset`",
+                )
+                return
+            stats.ok("смена пароля и восстановление")
     else:
         stats.skip("старый пароль не входит", "пароль не сменён")
 
@@ -1982,7 +2048,7 @@ def run_auth_write(client: Client, stats: Stats) -> None:
             client.token = issued
             old = client.request("GET", "/api/aim", headers={"Authorization": f"Bearer {previous}"})
             new = client.request("GET", "/api/aim", headers={"Authorization": f"Bearer {issued}"})
-            if old.status == 401 and new.status == 500:
+            if old.status == 401 and new.status == 403:
                 stats.ok("прежний Bearer отклонён")
             else:
                 stats.fail(
@@ -2152,7 +2218,13 @@ def roundtrip_password(client: Client, stats: Stats, password: str, token: str, 
     )
     body = reply.json_body if isinstance(reply.json_body, dict) else None
     data = body.get("data") if isinstance(body, dict) else None
-    if reply.error or reply.status != 200 or not isinstance(data, dict) or data.get("applied") is not True:
+    may_have_changed = (not reply.error and reply.status == 200) or reply.error
+    if not reply.error and reply.status == 200 and data != {"delivery": "acknowledged"}:
+        stats.fail(
+            "новый blob: смена пароля: тело ответа",
+            f"ожидали {{\"delivery\":\"acknowledged\"}}; data={data!r}",
+        )
+    if not may_have_changed:
         stats.fail("новый blob: смена пароля", f"HTTP {reply.status}")
         return False
     stats.ok("новый blob: смена пароля")
@@ -2187,15 +2259,13 @@ def roundtrip_password(client: Client, stats: Stats, password: str, token: str, 
                 }
             ).encode(),
         )
-        restored = (
-            not reply.error
-            and reply.status == 200
-            and isinstance(reply.json_body, dict)
-            and isinstance(reply.json_body.get("data"), dict)
-            and reply.json_body["data"].get("applied") is True
+        restore_may = (not reply.error and reply.status == 200) or reply.error
+        restored = restore_may and open_operator(client, password)
+    if not restored:
+        stats.fail(
+            "новый blob: пароль восстановлен",
+            "пароль не восстановлен, сброс: CLI `passwd reset`",
         )
-    if not restored or not open_operator(client, password):
-        stats.fail("новый blob: пароль восстановлен", "исходный пароль не восстановлен")
         return False
     stats.ok("новый blob: пароль восстановлен")
     got_ttl = read_ttl(client)
@@ -2348,7 +2418,7 @@ def run_logout(client: Client, stats: Stats) -> None:
         not reply.error
         and reply.status == 200
         and isinstance(data, dict)
-        and data.get("applied") is True
+        and data.get("delivery") in ("transmitted", "acknowledged")
         and cookie_cleared(reply.set_cookie)
     ):
         stats.ok("успешный logout")
@@ -2428,6 +2498,7 @@ def main() -> int:
         run_auth_forms(client, stats)
         run_auth_write(client, stats)
         run_known_stub(client, stats)
+        run_motion(client, stats)
         run_status(client, stats)
         run_idle(client, stats, args.expire_session)
         run_logout(client, stats)

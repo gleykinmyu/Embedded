@@ -2,6 +2,7 @@
 
 #include "esp_http_server.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "http_auth.h"
 
 class EthLan8720;
@@ -15,6 +16,8 @@ public:
     bool listening() const { return srv_ != nullptr; }
     HttpAuth &auth() { return auth_; }
     const HttpAuth &auth() const { return auth_; }
+    bool resetPassword() { return auth_.resetPassword(); }
+    TaskHandle_t sessionWatchTaskHandle() const { return sess_wd_task_; }
     EthLan8720 &eth() { return eth_; }
     Ph350Ctrl &pt() { return pt_; }
 
@@ -26,25 +29,17 @@ public:
 
 private:
     esp_err_t on_root(httpd_req_t *req);
-    esp_err_t on_ptz(httpd_req_t *req);
-    esp_err_t on_cam(httpd_req_t *req);
-    esp_err_t on_auth(httpd_req_t *req);
-    esp_err_t on_net(httpd_req_t *req);
 
-    esp_err_t require_auth(httpd_req_t *req, bool slide = true);
     /** Обрыв cookie-сессии → стоп pan/tilt/zoom/focus (браузер мог держать стрелку). */
     static void sessionWatchTask(void *arg);
 
     static HttpStatus &self(httpd_req_t *req);
     static esp_err_t root_get(httpd_req_t *req);
-    static esp_err_t ptz_get(httpd_req_t *req);
-    static esp_err_t cam_get(httpd_req_t *req);
-    static esp_err_t auth_get(httpd_req_t *req);
-    static esp_err_t net_get(httpd_req_t *req);
 
     EthLan8720 &eth_;
     Ph350Ctrl &pt_;
     HttpAuth auth_{};
     httpd_handle_t srv_{};
     SemaphoreHandle_t mu_{};
+    TaskHandle_t sess_wd_task_{nullptr};
 };
