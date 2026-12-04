@@ -31,3 +31,8 @@ cJSON *http_require(const cJSON *obj, const char *key, int cjson_type);
  * 1e2 и 100.0 — целые и принимаются (JSON Schema integer).
  */
 bool http_json_int(const cJSON *item, int *out);
+
+
+/** Общий JSON ошибки. Невалидный объект details не добавляется. */
+bool http_render_error(const char *code, const char *message, const char *details_json,
+                       char *out, size_t cap);

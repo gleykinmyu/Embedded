@@ -2,13 +2,13 @@
 
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "mbedtls/sha256.h"
 #include "nvs.h"
-#include "nvs_flash.h"
 
 static const char *TAG = "auth";
 static const char *kNs = "auth";
@@ -30,6 +30,19 @@ static_assert(sizeof(PasswordRecord) == HttpAuth::kSaltLen + HttpAuth::kHashLen,
 static constexpr int64_t kNonceTtlUs = 60LL * 1000000LL;
 
 namespace {
+
+class AuthLock {
+public:
+    explicit AuthLock(SemaphoreHandle_t mu)
+        : mu_(mu && xSemaphoreTake(mu, portMAX_DELAY) == pdTRUE ? mu : nullptr) {}
+    ~AuthLock() { if (mu_) { xSemaphoreGive(mu_); } }
+    explicit operator bool() const { return mu_ != nullptr; }
+    AuthLock(const AuthLock &) = delete;
+    AuthLock &operator=(const AuthLock &) = delete;
+
+private:
+    SemaphoreHandle_t mu_;
+};
 
 void fillAlnum(char *out, size_t len)
 {
@@ -141,7 +154,7 @@ bool rawEq(const uint8_t *a, const uint8_t *b, size_t n)
 
 void HttpAuth::mintSession()
 {
-    if (sessionValid()) {
+    if (sess_[0] != '\0') {
         end_.note();
     }
     fillAlnum(sess_, kSessLen);
@@ -150,13 +163,13 @@ void HttpAuth::mintSession()
 
 void HttpAuth::touchSession()
 {
-    sess_touch_us_.store(esp_timer_get_time(), std::memory_order_release);
+    sess_touch_us_ = esp_timer_get_time();
 }
 
 void HttpAuth::clearSession()
 {
     sess_[0] = '\0';
-    sess_touch_us_.store(0, std::memory_order_release);
+    sess_touch_us_ = 0;
 }
 
 bool HttpAuth::sessionValid() const
@@ -164,7 +177,7 @@ bool HttpAuth::sessionValid() const
     if (sess_[0] == '\0') {
         return false;
     }
-    const int64_t touch = sess_touch_us_.load(std::memory_order_acquire);
+    const int64_t touch = sess_touch_us_;
     if (touch <= 0) {
         return false;
     }
@@ -180,16 +193,18 @@ bool HttpAuth::sessionValid() const
 
 bool HttpAuth::sessionActive() const
 {
-    return sessionValid();
+    const AuthLock lock(mu_);
+    return lock && sessionValid();
 }
 
 uint32_t HttpAuth::sessionRemainSec() const
 {
-    if (!sessionValid()) {
+    const AuthLock lock(mu_);
+    if (!lock || !sessionValid()) {
         return 0;
     }
     const uint32_t ttl = sess_ttl_sec_.load(std::memory_order_relaxed);
-    const int64_t touch = sess_touch_us_.load(std::memory_order_acquire);
+    const int64_t touch = sess_touch_us_;
     const int64_t age_us = esp_timer_get_time() - touch;
     const int64_t ttl_us = static_cast<int64_t>(ttl) * 1000000LL;
     if (age_us < 0) {
@@ -227,13 +242,11 @@ void HttpAuth::sealPlain(const char *pass)
     if (!pass || pass[0] == '\0' || strlen(pass) >= kPassMax) {
         return;
     }
-    esp_fill_random(salt_, sizeof(salt_));
-    hash_ok_ = sha256Cat(salt_, sizeof(salt_), reinterpret_cast<const uint8_t *>(pass),
-                          strlen(pass), hash_);
-    if (!hash_ok_) {
-        return;
-    }
-    if (save()) {
+    PasswordRecord next{};
+    esp_fill_random(next.salt, sizeof(next.salt));
+    if (sha256Cat(next.salt, sizeof(next.salt), reinterpret_cast<const uint8_t *>(pass),
+                  strlen(pass), next.hash) && applyPassword(next.salt, next.hash)) {
+        eraseLegacyPassword();
         ESP_LOGI(TAG, "password sealed");
     } else {
         ESP_LOGW(TAG, "password hash not stored");
@@ -271,18 +284,22 @@ PwRead read_password(nvs_handle_t h, PasswordRecord *out)
     return PwRead::Corrupt;
 }
 
-bool read_legacy_password(nvs_handle_t h, PasswordRecord *out)
+PwRead read_legacy_password(nvs_handle_t h, PasswordRecord *out)
 {
     size_t ns = HttpAuth::kSaltLen;
     size_t nh = HttpAuth::kHashLen;
     const esp_err_t salt = nvs_get_blob(h, kSalt, out->salt, &ns);
     const esp_err_t hash = nvs_get_blob(h, kHash, out->hash, &nh);
-    return salt == ESP_OK && hash == ESP_OK && ns == HttpAuth::kSaltLen && nh == HttpAuth::kHashLen;
+    if (salt == ESP_ERR_NVS_NOT_FOUND && hash == ESP_ERR_NVS_NOT_FOUND) {
+        return PwRead::Absent;
+    }
+    return salt == ESP_OK && hash == ESP_OK && ns == HttpAuth::kSaltLen && nh == HttpAuth::kHashLen
+        ? PwRead::Ready : PwRead::Corrupt;
 }
 
 } // namespace
 
-void HttpAuth::load()
+bool HttpAuth::load()
 {
     snprintf(user_, sizeof(user_), "admin");
     api_token_[0] = '\0';
@@ -293,19 +310,31 @@ void HttpAuth::load()
     memset(hash_, 0, sizeof(hash_));
 
     nvs_handle_t h{};
-    if (nvs_open(kNs, NVS_READONLY, &h) != ESP_OK) {
-        return;
+    const esp_err_t opened = nvs_open(kNs, NVS_READONLY, &h);
+    if (opened == ESP_ERR_NVS_NOT_FOUND) {
+        return true;
+    }
+    if (opened != ESP_OK) {
+        password_corrupt_ = true;
+        ESP_LOGE(TAG, "auth NVS read failed: %s", esp_err_to_name(opened));
+        return false;
     }
     size_t n = sizeof(user_);
     if (nvs_get_str(h, kUser, user_, &n) != ESP_OK || user_[0] == '\0') {
         snprintf(user_, sizeof(user_), "admin");
     }
     n = sizeof(api_token_);
-    if (nvs_get_str(h, kTok, api_token_, &n) != ESP_OK) {
+    const esp_err_t token_rc = nvs_get_str(h, kTok, api_token_, &n);
+    const bool token_missing = token_rc == ESP_ERR_NVS_NOT_FOUND;
+    if (token_rc != ESP_OK || n != sizeof(api_token_)) {
         api_token_[0] = '\0';
+        if (!token_missing) {
+            ESP_LOGW(TAG, "API token unreadable");
+        }
     }
     uint32_t ttl = 0;
-    if (nvs_get_u32(h, kTtl, &ttl) == ESP_OK) {
+    const esp_err_t ttl_rc = nvs_get_u32(h, kTtl, &ttl);
+    if (ttl_rc == ESP_OK) {
         if (ttl < kSessTtlMinSec) {
             ttl = kSessTtlMinSec;
         }
@@ -313,118 +342,29 @@ void HttpAuth::load()
             ttl = kSessTtlMaxSec;
         }
         sess_ttl_sec_.store(ttl, std::memory_order_relaxed);
+    } else if (ttl_rc != ESP_ERR_NVS_NOT_FOUND) {
+        ESP_LOGW(TAG, "session TTL unreadable");
+        sess_ttl_sec_.store(kSessTtlMinSec, std::memory_order_relaxed);
     }
 
     PasswordRecord rec{};
     const PwRead pw = read_password(h, &rec);
-    if (pw == PwRead::Corrupt) {
+    const PwRead read = pw == PwRead::Absent ? read_legacy_password(h, &rec) : pw;
+    nvs_close(h);
+    if (read == PwRead::Corrupt) {
         password_corrupt_ = true;
-        nvs_close(h);
         ESP_LOGW(TAG, "password record unreadable, legacy keys left untouched");
-        return;
-    }
-    if (pw == PwRead::Ready) {
+    } else if (read == PwRead::Ready) {
         memcpy(salt_, rec.salt, sizeof(salt_));
         memcpy(hash_, rec.hash, sizeof(hash_));
         hash_ok_ = true;
-        nvs_close(h);
-        eraseLegacyPassword();
-        return;
-    }
-
-    const bool legacy = read_legacy_password(h, &rec);
-    nvs_close(h);
-    if (!legacy) {
-        return;
-    }
-    memcpy(salt_, rec.salt, sizeof(salt_));
-    memcpy(hash_, rec.hash, sizeof(hash_));
-    hash_ok_ = true;
-    if (!storePassword(salt_, hash_)) {
-        ESP_LOGW(TAG, "password migration not stored, legacy keys kept");
-        return;
-    }
-    eraseLegacyPassword();
-}
-
-namespace {
-
-bool nvs_visible(esp_err_t set)
-{
-    return set == ESP_OK || set == ESP_ERR_NVS_REMOVE_FAILED;
-}
-
-bool nvs_put_blob(nvs_handle_t h, const char *key, const void *data, size_t len)
-{
-    if (!data || len == 0 || len > sizeof(PasswordRecord)) {
-        return false;
-    }
-    if (!nvs_visible(nvs_set_blob(h, key, data, len))) {
-        return false;
-    }
-    uint8_t got[sizeof(PasswordRecord)];
-    size_t n = len;
-    return nvs_get_blob(h, key, got, &n) == ESP_OK && n == len && memcmp(got, data, len) == 0;
-}
-
-bool nvs_put_str(nvs_handle_t h, const char *key, const char *value)
-{
-    if (!value || value[0] == '\0' || strlen(value) > HttpAuth::kUserMaxLen) {
-        return false;
-    }
-    if (!nvs_visible(nvs_set_str(h, key, value))) {
-        return false;
-    }
-    char got[HttpAuth::kUserMaxLen + 1];
-    size_t n = sizeof(got);
-    return nvs_get_str(h, key, got, &n) == ESP_OK && constEq(got, value);
-}
-
-bool nvs_put_u32(nvs_handle_t h, const char *key, uint32_t value)
-{
-    if (!nvs_visible(nvs_set_u32(h, key, value))) {
-        return false;
-    }
-    uint32_t got = 0;
-    return nvs_get_u32(h, key, &got) == ESP_OK && got == value;
-}
-
-} // namespace
-
-bool HttpAuth::save() const
-{
-    nvs_handle_t h{};
-    if (nvs_open(kNs, NVS_READWRITE, &h) != ESP_OK) {
-        ESP_LOGW(TAG, "nvs open fail");
-        return false;
-    }
-    bool ok = nvs_put_str(h, kUser, user_);
-    if (ok && hash_ok_) {
-        PasswordRecord rec{};
-        memcpy(rec.salt, salt_, sizeof(rec.salt));
-        memcpy(rec.hash, hash_, sizeof(rec.hash));
-        ok = nvs_put_blob(h, kPw, &rec, sizeof(rec));
-    }
-    if (ok) {
-        const esp_err_t erased = nvs_erase_key(h, kPass);
-        if (erased != ESP_OK && erased != ESP_ERR_NVS_NOT_FOUND) {
-            ok = false;
+        if (pw == PwRead::Ready || storePassword(salt_, hash_)) {
+            eraseLegacyPassword();
+        } else {
+            ESP_LOGW(TAG, "password migration not stored, legacy keys kept");
         }
     }
-    if (ok && api_token_[0] != '\0' && !nvs_put_str(h, kTok, api_token_)) {
-        ok = false;
-    }
-    if (ok && !nvs_put_u32(h, kTtl, sess_ttl_sec_.load(std::memory_order_relaxed))) {
-        ok = false;
-    }
-    if (ok) {
-        (void)nvs_commit(h);
-    }
-    nvs_close(h);
-    if (!ok) {
-        ESP_LOGW(TAG, "nvs save failed");
-    }
-    return ok;
+    return token_missing;
 }
 
 bool HttpAuth::storePassword(const uint8_t *salt, const uint8_t *hash) const
@@ -440,10 +380,7 @@ bool HttpAuth::storePassword(const uint8_t *salt, const uint8_t *hash) const
         ESP_LOGW(TAG, "nvs open fail");
         return false;
     }
-    const bool ok = nvs_put_blob(h, kPw, &rec, sizeof(rec));
-    if (ok) {
-        (void)nvs_commit(h);
-    }
+    const bool ok = nvs_set_blob(h, kPw, &rec, sizeof(rec)) == ESP_OK && nvs_commit(h) == ESP_OK;
     nvs_close(h);
     return ok;
 }
@@ -455,28 +392,17 @@ void HttpAuth::eraseLegacyPassword() const
         ESP_LOGW(TAG, "legacy password keys not erased");
         return;
     }
-    uint8_t scratch[HttpAuth::kHashLen];
-    size_t n = sizeof(scratch);
-    const bool salt_there = nvs_get_blob(h, kSalt, scratch, &n) != ESP_ERR_NVS_NOT_FOUND;
-    n = sizeof(scratch);
-    const bool hash_there = nvs_get_blob(h, kHash, scratch, &n) != ESP_ERR_NVS_NOT_FOUND;
-    memset(scratch, 0, sizeof(scratch));
-    if (!salt_there && !hash_there) {
-        nvs_close(h);
-        return;
-    }
     bool ok = true;
-    if (salt_there) {
-        const esp_err_t erased = nvs_erase_key(h, kSalt);
-        ok = erased == ESP_OK || erased == ESP_ERR_NVS_NOT_FOUND;
+    bool changed = false;
+    for (const char *key : {kPass, kSalt, kHash}) {
+        const esp_err_t erased = nvs_erase_key(h, key);
+        changed |= erased == ESP_OK;
+        ok &= erased == ESP_OK || erased == ESP_ERR_NVS_NOT_FOUND;
     }
-    if (hash_there) {
-        const esp_err_t erased = nvs_erase_key(h, kHash);
-        ok = ok && (erased == ESP_OK || erased == ESP_ERR_NVS_NOT_FOUND);
+    if (changed) {
+        ok &= nvs_commit(h) == ESP_OK;
     }
-    if (ok) {
-        (void)nvs_commit(h);
-    } else {
+    if (!ok) {
         ESP_LOGW(TAG, "legacy password keys not erased");
     }
     nvs_close(h);
@@ -492,10 +418,7 @@ bool HttpAuth::storeToken(const char *token) const
         ESP_LOGW(TAG, "nvs open fail");
         return false;
     }
-    const bool ok = nvs_put_str(h, kTok, token);
-    if (ok) {
-        (void)nvs_commit(h);
-    }
+    const bool ok = nvs_set_str(h, kTok, token) == ESP_OK && nvs_commit(h) == ESP_OK;
     nvs_close(h);
     return ok;
 }
@@ -507,46 +430,44 @@ bool HttpAuth::storeTtl(uint32_t sec) const
         ESP_LOGW(TAG, "nvs open fail");
         return false;
     }
-    const bool ok = nvs_put_u32(h, kTtl, sec);
-    if (ok) {
-        (void)nvs_commit(h);
-    }
+    const bool ok = nvs_set_u32(h, kTtl, sec) == ESP_OK && nvs_commit(h) == ESP_OK;
     nvs_close(h);
     return ok;
 }
 
-void HttpAuth::begin()
+bool HttpAuth::begin()
 {
-    if (mu_ == nullptr) {
-        mu_ = xSemaphoreCreateMutex();
+    if (mu_) {
+        return true;
     }
-    load();
+    mu_ = xSemaphoreCreateMutex();
+    if (!mu_) {
+        ESP_LOGE(TAG, "auth mutex allocation failed");
+        return false;
+    }
+    const bool token_missing = load();
     if (password_corrupt_) {
         ESP_LOGW(TAG, "password record corrupt, factory password not sealed");
     } else if (!hash_ok_) {
         char plain[kPassMax] = {};
-        snprintf(plain, sizeof(plain), "admin");
         nvs_handle_t h{};
-        if (nvs_open(kNs, NVS_READONLY, &h) == ESP_OK) {
+        esp_err_t rc = nvs_open(kNs, NVS_READONLY, &h);
+        if (rc == ESP_OK) {
             size_t n = sizeof(plain);
-            if (nvs_get_str(h, kPass, plain, &n) != ESP_OK || plain[0] == '\0') {
-                snprintf(plain, sizeof(plain), "admin");
-            }
+            rc = nvs_get_str(h, kPass, plain, &n);
             nvs_close(h);
         }
-        sealPlain(plain);
+        if (rc == ESP_ERR_NVS_NOT_FOUND) {
+            snprintf(plain, sizeof(plain), "admin");
+        }
+        if (rc == ESP_OK || rc == ESP_ERR_NVS_NOT_FOUND) {
+            sealPlain(plain);
+        } else {
+            ESP_LOGW(TAG, "legacy password unreadable");
+        }
         memset(plain, 0, sizeof(plain));
-    } else {
-        /* Хеш уже есть — старый ключ pass больше не нужен. */
-        nvs_handle_t h{};
-        if (nvs_open(kNs, NVS_READWRITE, &h) == ESP_OK) {
-            if (nvs_erase_key(h, kPass) == ESP_OK) {
-                (void)nvs_commit(h);
-            }
-            nvs_close(h);
-        }
     }
-    if (api_token_[0] == '\0') {
+    if (token_missing) {
         char minted[kTokenLen + 1];
         fillAlnum(minted, kTokenLen);
         if (!storeToken(minted)) {
@@ -560,6 +481,7 @@ void HttpAuth::begin()
     clearNonce();
     ESP_LOGI(TAG, "auth ready user=%s ttl=%us", user_,
              static_cast<unsigned>(sess_ttl_sec_.load(std::memory_order_relaxed)));
+    return true;
 }
 
 bool HttpAuth::fromPage(httpd_req_t *req) const
@@ -574,154 +496,134 @@ bool HttpAuth::fromPage(httpd_req_t *req) const
     return strcmp(mark, "ui") == 0;
 }
 
-bool HttpAuth::cookieEquals(httpd_req_t *req) const
+bool HttpAuth::cookieEqualsLocked(httpd_req_t *req) const
 {
     if (!req || sess_[0] == '\0') {
         return false;
     }
     char cookie[kSessLen + 8] = {};
     size_t sz = sizeof(cookie);
-    if (httpd_req_get_cookie_val(req, "esp_sess", cookie, &sz) != ESP_OK) {
-        return false;
-    }
-    return constEq(cookie, sess_);
+    return httpd_req_get_cookie_val(req, "esp_sess", cookie, &sz) == ESP_OK &&
+           constEq(cookie, sess_);
+}
+
+bool HttpAuth::cookieEquals(httpd_req_t *req) const
+{
+    const AuthLock lock(mu_);
+    return lock && cookieEqualsLocked(req);
 }
 
 bool HttpAuth::cookieMatches(httpd_req_t *req) const
 {
-    return sessionValid() && cookieEquals(req);
+    const AuthLock lock(mu_);
+    return lock && sessionValid() && cookieEqualsLocked(req);
+}
+
+bool HttpAuth::operatorSessionLocked(httpd_req_t *req) const
+{
+    return fromPage(req) && sessionValid() && cookieEqualsLocked(req);
 }
 
 bool HttpAuth::operatorSession(httpd_req_t *req, bool slide)
 {
-    if (!fromPage(req)) {
+    const AuthLock lock(mu_);
+    if (!lock || !operatorSessionLocked(req)) {
         return false;
     }
-    if (mu_ != nullptr) {
-        xSemaphoreTake(mu_, portMAX_DELAY);
+    if (slide) {
+        touchSession();
     }
-    bool ok = false;
-    if (sessionValid() && cookieEquals(req)) {
-        if (slide) {
-            touchSession();
-        }
-        ok = true;
-    }
-    if (mu_ != nullptr) {
-        xSemaphoreGive(mu_);
-    }
-    return ok;
+    return true;
 }
 
-bool HttpAuth::snapshotSession(char *out, size_t cap) const
+bool HttpAuth::snapshotSession(httpd_req_t *req, char *out, size_t cap) const
 {
-    if (!out || cap < kSessLen + 1) {
+    const AuthLock lock(mu_);
+    if (!lock || !out || cap < kSessLen + 1 || !operatorSessionLocked(req)) {
         return false;
     }
-    out[0] = '\0';
-    if (mu_ != nullptr) {
-        xSemaphoreTake(mu_, portMAX_DELAY);
-    }
-    bool ok = false;
-    if (sessionValid()) {
-        snprintf(out, cap, "%s", sess_);
-        ok = true;
-    }
-    if (mu_ != nullptr) {
-        xSemaphoreGive(mu_);
-    }
-    return ok;
+    memcpy(out, sess_, sizeof(sess_));
+    return true;
 }
 
 bool HttpAuth::sessionMatchesSnapshot(const char *snap) const
 {
-    if (!snap || snap[0] == '\0') {
-        return false;
-    }
-    if (mu_ != nullptr) {
-        xSemaphoreTake(mu_, portMAX_DELAY);
-    }
-    const bool ok = sessionValid() && constEq(snap, sess_);
-    if (mu_ != nullptr) {
-        xSemaphoreGive(mu_);
-    }
-    return ok;
+    const AuthLock lock(mu_);
+    return lock && snap && sessionValid() && constEq(snap, sess_);
 }
 
-bool HttpAuth::snapshotApiToken(char *out, size_t cap) const
+AuthWrite HttpAuth::operatorToken(httpd_req_t *req, char *out, size_t cap) const
 {
+    const AuthLock lock(mu_);
+    if (!lock || !operatorSessionLocked(req)) {
+        return AuthWrite::Rejected;
+    }
     if (!out || cap < kTokenLen + 1 || api_token_[0] == '\0') {
+        return AuthWrite::StoreFailed;
+    }
+    memcpy(out, api_token_, sizeof(api_token_));
+    return AuthWrite::Applied;
+}
+
+bool HttpAuth::snapshotApiToken(httpd_req_t *req, char *out, size_t cap) const
+{
+    const AuthLock lock(mu_);
+    if (!lock || !out || cap < kTokenLen + 1 || !bearerMatchesLocked(req)) {
         return false;
     }
-    snprintf(out, cap, "%s", api_token_);
+    memcpy(out, api_token_, sizeof(api_token_));
     return true;
 }
 
 bool HttpAuth::apiTokenMatchesSnapshot(const char *snap) const
 {
-    if (!snap || snap[0] == '\0' || api_token_[0] == '\0') {
-        return false;
+    const AuthLock lock(mu_);
+    return lock && snap && api_token_[0] != '\0' && constEq(snap, api_token_);
+}
+
+bool HttpAuth::bearerMatchesLocked(httpd_req_t *req, bool *present) const
+{
+    char hdr[96] = {};
+    const esp_err_t rc = req
+        ? httpd_req_get_hdr_value_str(req, "Authorization", hdr, sizeof(hdr)) : ESP_FAIL;
+    if (present) {
+        *present = rc == ESP_OK || rc == ESP_ERR_HTTPD_RESULT_TRUNC;
     }
-    return constEq(snap, api_token_);
+    return rc == ESP_OK && api_token_[0] != '\0' &&
+           strncmp(hdr, "Bearer ", 7) == 0 && constEq(hdr + 7, api_token_);
 }
 
 bool HttpAuth::bearerMatches(httpd_req_t *req) const
 {
-    if (!req || api_token_[0] == '\0') {
-        return false;
-    }
-    char hdr[96] = {};
-    const esp_err_t rc = httpd_req_get_hdr_value_str(req, "Authorization", hdr, sizeof(hdr));
-    if (rc != ESP_OK) {
-        return false;
-    }
-    if (strncmp(hdr, "Bearer ", 7) != 0) {
-        return false;
-    }
-    return constEq(hdr + 7, api_token_);
+    const AuthLock lock(mu_);
+    return lock && bearerMatchesLocked(req);
 }
 
 bool HttpAuth::authorized(httpd_req_t *req, bool slide)
 {
-    if (!req) {
+    const AuthLock lock(mu_);
+    if (!lock) {
         return false;
     }
-    char hdr[96] = {};
-    if (httpd_req_get_hdr_value_str(req, "Authorization", hdr, sizeof(hdr)) == ESP_OK) {
-        if (strncmp(hdr, "Bearer ", 7) == 0 && api_token_[0] != '\0' &&
-            constEq(hdr + 7, api_token_)) {
-            return true; /* Bearer без idle и без заголовка страницы */
-        }
+    if (bearerMatchesLocked(req)) {
+        return true;
     }
-    /* Адресная строка и чужой хост cookie не предъявляют как страницу. */
-    if (!fromPage(req)) {
+    if (!operatorSessionLocked(req)) {
         return false;
     }
-    if (mu_ != nullptr) {
-        xSemaphoreTake(mu_, portMAX_DELAY);
+    if (slide) {
+        touchSession();
     }
-    bool ok = false;
-    if (!sessionValid()) {
-        /* Очистка и лог — в expireIdle(), один раз. */
-    } else if (!cookieEquals(req)) {
-        ESP_LOGW(TAG, "session cookie reject, left=%us",
-                 static_cast<unsigned>(sessionRemainSec()));
-    } else {
-        if (slide) {
-            touchSession(); /* idle только при реальном действии */
-        }
-        ok = true;
-    }
-    if (mu_ != nullptr) {
-        xSemaphoreGive(mu_);
-    }
-    return ok;
+    return true;
 }
 
 bool HttpAuth::challenge(char *salt_hex, size_t salt_cap, char *nonce_hex, size_t nonce_cap,
                          char *newsalt_hex, size_t newsalt_cap)
 {
-    if (!hash_ok_ || !salt_hex || !nonce_hex || !newsalt_hex) {
+    const AuthLock lock(mu_);
+    const size_t hex_cap = 2 * kSaltLen + 1;
+    if (!lock || !hash_ok_ || !salt_hex || !nonce_hex || !newsalt_hex ||
+        salt_cap < hex_cap || nonce_cap < hex_cap || newsalt_cap < hex_cap) {
         return false;
     }
     esp_fill_random(nonce_, sizeof(nonce_));
@@ -736,147 +638,130 @@ bool HttpAuth::challenge(char *salt_hex, size_t salt_cap, char *nonce_hex, size_
 
 bool HttpAuth::login(const char *user, const char *proof_hex, char *sess_out, size_t sess_cap)
 {
-    if (!user || user[0] == '\0' || !consumeProof(proof_hex) || !constEq(user, user_)) {
+    const AuthLock lock(mu_);
+    if (!lock || !sess_out || sess_cap < sizeof(sess_) || !user || user[0] == '\0' ||
+        !consumeProof(proof_hex) || !constEq(user, user_)) {
         return false;
     }
-    if (mu_ != nullptr) {
-        xSemaphoreTake(mu_, portMAX_DELAY);
-    }
     mintSession();
-    if (sess_out && sess_cap > 0) {
-        snprintf(sess_out, sess_cap, "%s", sess_);
-    }
-    if (mu_ != nullptr) {
-        xSemaphoreGive(mu_);
-    }
+    memcpy(sess_out, sess_, sizeof(sess_));
     return true;
 }
 
-void HttpAuth::logout()
+void HttpAuth::endSession()
 {
-    if (mu_ != nullptr) {
-        xSemaphoreTake(mu_, portMAX_DELAY);
-    }
     if (sess_[0] != '\0') {
         end_.note();
     }
     clearSession();
-    if (mu_ != nullptr) {
-        xSemaphoreGive(mu_);
+}
+
+bool HttpAuth::logout(httpd_req_t *req)
+{
+    const AuthLock lock(mu_);
+    if (!lock || !operatorSessionLocked(req)) {
+        return false;
     }
+    endSession();
+    return true;
 }
 
 void HttpAuth::expireIdle()
 {
-    if (mu_ != nullptr) {
-        xSemaphoreTake(mu_, portMAX_DELAY);
-    }
-    if (sess_[0] != '\0' && !sessionValid()) {
-        const int64_t touch = sess_touch_us_.load(std::memory_order_acquire);
+    const AuthLock lock(mu_);
+    if (lock && sess_[0] != '\0' && !sessionValid()) {
         ESP_LOGW(TAG, "session end age=%llds ttl=%us",
-                 static_cast<long long>((esp_timer_get_time() - touch) / 1000000LL),
+                 static_cast<long long>((esp_timer_get_time() - sess_touch_us_) / 1000000LL),
                  static_cast<unsigned>(sess_ttl_sec_.load(std::memory_order_relaxed)));
-        end_.note();
-        clearSession();
-    }
-    if (mu_ != nullptr) {
-        xSemaphoreGive(mu_);
+        endSession();
     }
 }
 
 bool HttpAuth::takeSessionEnd()
 {
-    if (mu_ != nullptr) {
-        xSemaphoreTake(mu_, portMAX_DELAY);
-    }
-    const bool had = end_.take();
-    if (mu_ != nullptr) {
-        xSemaphoreGive(mu_);
-    }
-    return had;
+    const AuthLock lock(mu_);
+    return lock && end_.take();
 }
 
 bool HttpAuth::sessionEndPending() const
 {
-    if (mu_ != nullptr) {
-        xSemaphoreTake(mu_, portMAX_DELAY);
-    }
-    const bool pending = end_.isPending();
-    if (mu_ != nullptr) {
-        xSemaphoreGive(mu_);
-    }
-    return pending;
+    const AuthLock lock(mu_);
+    return lock && end_.isPending();
 }
 
 bool HttpAuth::motionAdmit(httpd_req_t *req) const
 {
-    const bool bearer = req != nullptr && bearerMatches(req);
-    if (mu_ != nullptr) {
-        xSemaphoreTake(mu_, portMAX_DELAY);
+    const AuthLock lock(mu_);
+    if (!lock || end_.isPending()) {
+        return false;
     }
-    bool ok = !end_.isPending();
-    if (ok && req != nullptr && !bearer) {
-        ok = fromPage(req) && sessionValid() && cookieEquals(req);
+    if (!req) {
+        return true;
     }
-    if (mu_ != nullptr) {
-        xSemaphoreGive(mu_);
+    bool presented_bearer = false;
+    const bool valid_bearer = bearerMatchesLocked(req, &presented_bearer);
+    return presented_bearer ? valid_bearer : operatorSessionLocked(req);
+}
+
+bool HttpAuth::applyPassword(const uint8_t *salt, const uint8_t *hash)
+{
+    if (!storePassword(salt, hash)) {
+        return false;
     }
-    return ok;
+    memcpy(salt_, salt, sizeof(salt_));
+    memcpy(hash_, hash, sizeof(hash_));
+    hash_ok_ = true;
+    password_corrupt_ = false;
+    return true;
 }
 
 bool HttpAuth::resetPassword()
 {
-    if (mu_ == nullptr) {
-        mu_ = xSemaphoreCreateMutex();
+    const AuthLock lock(mu_);
+    if (!lock) {
+        return false;
     }
-    if (mu_ != nullptr) {
-        xSemaphoreTake(mu_, portMAX_DELAY);
-    }
-    esp_fill_random(salt_, sizeof(salt_));
+    PasswordRecord next{};
+    esp_fill_random(next.salt, sizeof(next.salt));
     static const char kFactory[] = "admin";
-    const bool hashed =
-        sha256Cat(salt_, sizeof(salt_), reinterpret_cast<const uint8_t *>(kFactory), strlen(kFactory), hash_);
-    bool ok = hashed && storePassword(salt_, hash_);
-    if (ok) {
-        hash_ok_ = true;
-        password_corrupt_ = false;
-        if (sess_[0] != '\0') {
-            end_.note();
-        }
-        clearSession();
-        clearNonce();
-        ESP_LOGI(TAG, "password reset to factory");
-    } else {
+    const bool ok = sha256Cat(next.salt, sizeof(next.salt),
+                              reinterpret_cast<const uint8_t *>(kFactory),
+                              sizeof(kFactory) - 1, next.hash) &&
+                    applyPassword(next.salt, next.hash);
+    if (!ok) {
         ESP_LOGW(TAG, "password reset failed");
+        return false;
     }
-    if (mu_ != nullptr) {
-        xSemaphoreGive(mu_);
-    }
-    return ok;
+    endSession();
+    clearNonce();
+    eraseLegacyPassword();
+    ESP_LOGI(TAG, "password reset to factory");
+    return true;
 }
 
-AuthWrite HttpAuth::setPassword(const char *proof_hex, const char *new_hash_hex)
+AuthWrite HttpAuth::setPassword(httpd_req_t *req, const char *proof_hex, const char *new_hash_hex)
 {
-    uint8_t ns[kSaltLen];
-    memcpy(ns, newsalt_, sizeof(ns));
-    if (!consumeProof(proof_hex)) {
+    const AuthLock lock(mu_);
+    if (!lock || !operatorSessionLocked(req)) {
         return AuthWrite::Rejected;
     }
-    uint8_t nh[kHashLen];
-    if (!hexToRaw(new_hash_hex, nh, sizeof(nh))) {
+    PasswordRecord next{};
+    memcpy(next.salt, newsalt_, sizeof(next.salt));
+    if (!consumeProof(proof_hex) || !hexToRaw(new_hash_hex, next.hash, sizeof(next.hash))) {
         return AuthWrite::Rejected;
     }
-    if (!storePassword(ns, nh)) {
+    return applyPassword(next.salt, next.hash) ? AuthWrite::Applied : AuthWrite::StoreFailed;
+}
+
+AuthWrite HttpAuth::reissueToken(httpd_req_t *req, char *out, size_t cap)
+{
+    const AuthLock lock(mu_);
+    if (!lock || !operatorSessionLocked(req)) {
+        return AuthWrite::Rejected;
+    }
+    if (!out || cap < sizeof(api_token_)) {
         return AuthWrite::StoreFailed;
     }
-    memcpy(salt_, ns, sizeof(salt_));
-    memcpy(hash_, nh, sizeof(hash_));
-    hash_ok_ = true;
-    return AuthWrite::Applied;
-}
-
-bool HttpAuth::reissueToken()
-{
     char next[kTokenLen + 1];
     bool differ = false;
     for (int i = 0; i < 8; ++i) {
@@ -887,23 +772,26 @@ bool HttpAuth::reissueToken()
         }
     }
     if (!differ || !storeToken(next)) {
-        return false;
+        return AuthWrite::StoreFailed;
     }
     memcpy(api_token_, next, sizeof(api_token_));
-    return true;
+    memcpy(out, next, sizeof(next));
+    return AuthWrite::Applied;
 }
 
-bool HttpAuth::setSessionTtlSec(uint32_t sec)
+AuthWrite HttpAuth::setSessionTtlSec(httpd_req_t *req, uint32_t sec)
 {
-    if (sec < kSessTtlMinSec || sec > kSessTtlMaxSec) {
-        return false;
+    const AuthLock lock(mu_);
+    if (!lock || !operatorSessionLocked(req) || sec < kSessTtlMinSec || sec > kSessTtlMaxSec) {
+        return AuthWrite::Rejected;
     }
-    if (sec == sess_ttl_sec_.load(std::memory_order_relaxed)) {
-        return true;
+    if (sec != sess_ttl_sec_.load(std::memory_order_relaxed)) {
+        if (!storeTtl(sec)) {
+            return AuthWrite::StoreFailed;
+        }
+        // Запрос уже прошёл допуск. Учитываем его активность до применения нового TTL.
+        touchSession();
+        sess_ttl_sec_.store(sec, std::memory_order_relaxed);
     }
-    if (!storeTtl(sec)) {
-        return false;
-    }
-    sess_ttl_sec_.store(sec, std::memory_order_relaxed);
-    return true;
+    return AuthWrite::Applied;
 }

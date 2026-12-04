@@ -40,36 +40,21 @@ bool factory_rst_held()
     return low >= 8;
 }
 
-void erase_nvs_ns(const char *ns)
+bool erase_nvs_ns(const char *ns)
 {
     nvs_handle_t h{};
-    if (nvs_open(ns, NVS_READWRITE, &h) != ESP_OK) {
-        return;
+    esp_err_t err = nvs_open(ns, NVS_READWRITE, &h);
+    if (err == ESP_OK) {
+        err = nvs_erase_all(h);
+        if (err == ESP_OK) {
+            err = nvs_commit(h);
+        }
+        nvs_close(h);
     }
-    (void)nvs_erase_all(h);
-    (void)nvs_commit(h);
-    nvs_close(h);
-}
-
-void write_factory_eth_nvs()
-{
-    nvs_handle_t h{};
-    if (nvs_open("eth01", NVS_READWRITE, &h) != ESP_OK) {
-        ESP_LOGW(TAG_BOOT, "eth01 nvs open fail");
-        return;
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG_BOOT, "factory reset %s failed: %s", ns, esp_err_to_name(err));
     }
-#define ETH_TO_IP4(octets) ESP_IP4TOADDR(octets)
-    const uint32_t ip = ETH_TO_IP4(ETH01_IP4_ADDR);
-    const uint32_t mask = ETH_TO_IP4(ETH01_MASK_ADDR);
-    const uint32_t gw = ETH_TO_IP4(ETH01_GW4_ADDR);
-    const uint32_t dns = ETH_TO_IP4(ETH01_DNS4_ADDR);
-#undef ETH_TO_IP4
-    (void)nvs_set_u32(h, "ip", ip);
-    (void)nvs_set_u32(h, "mask", mask);
-    (void)nvs_set_u32(h, "gw", gw);
-    (void)nvs_set_u32(h, "dns", dns);
-    (void)nvs_commit(h);
-    nvs_close(h);
+    return err == ESP_OK;
 }
 
 void maybe_factory_reset()
@@ -77,13 +62,14 @@ void maybe_factory_reset()
     if (!factory_rst_held()) {
         return;
     }
-    ESP_LOGW(TAG_BOOT, "GPIO%d LOW → factory defaults (IP/mask/auth/models)", PIN_FACTORY_RST);
-    erase_nvs_ns("eth01");
-    erase_nvs_ns("auth");
-    erase_nvs_ns("ph350");
-    write_factory_eth_nvs();
-    /* auth: пустой NVS → admin/admin при HttpAuth::begin */
-    /* ph350: пустой NVS → Ph350 + E650, rate/invert по коду */
+    const bool network_erased = erase_nvs_ns("eth01");
+    const bool auth_erased = erase_nvs_ns("auth");
+    const bool settings_erased = erase_nvs_ns("ph350");
+    if (network_erased && auth_erased && settings_erased) {
+        ESP_LOGW(TAG_BOOT, "GPIO%d LOW → factory defaults (IP/mask/auth/models)", PIN_FACTORY_RST);
+    } else {
+        ESP_LOGE(TAG_BOOT, "factory defaults incomplete");
+    }
 }
 
 } // namespace
@@ -101,11 +87,11 @@ extern "C" void app_main(void) {
 
     static Ph350Ctrl pt;
     static EthLan8720 eth;
+    ESP_ERROR_CHECK(pt.begin() ? ESP_OK : ESP_FAIL);
     static HttpStatus http(eth, pt);
     static CliEth01 cli(eth, http, pt);
     static OtaEspota ota;
 
-    ESP_ERROR_CHECK(pt.begin() ? ESP_OK : ESP_FAIL);
     eth.begin(&http);
     ota.begin();
     cli.begin();

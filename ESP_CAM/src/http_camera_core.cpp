@@ -22,6 +22,18 @@ using ccam::devices::CamParamSpec;
 
 namespace {
 
+struct WireChoice {
+    const char *wire;
+    const char *label;
+};
+
+static const WireChoice kNdChoices[] = {
+    {"0", "Clear"},
+    {"1", "1/4"},
+    {"2", "1/16"},
+    {"3", "1/64"},
+};
+
 /* --- запись в буфер ------------------------------------------------------------------- */
 
 class Out {
@@ -466,7 +478,16 @@ const WriteSpec *findWrite(const char *tail)
 
 bool catalogNdStepAllowed(int step)
 {
-    return step == 0 || step == 1 || step == 2 || step == 3;
+    if (step < 0 || step > 9) {
+        return false;
+    }
+    const char digit = static_cast<char>('0' + step);
+    for (const WireChoice &choice : kNdChoices) {
+        if (choice.wire[0] == digit) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool catalogMeteringAreaAllowed(int index)
@@ -1193,11 +1214,6 @@ void renderSpec(Out &o, const CamParamSpec &s)
     o.raw("]}");
 }
 
-struct WireChoice {
-    const char *wire;
-    const char *label;
-};
-
 void renderWireChoices(Out &o, const WireChoice *items, size_t count)
 {
     o.raw("{\"kind\":\"choices\",\"choices\":[");
@@ -1218,13 +1234,6 @@ static const WireChoice kDetailChoices[] = {
     {"0", "0"},
     {"1", "1"},
     {"2", "2"},
-};
-
-static const WireChoice kNdChoices[] = {
-    {"0", "Clear"},
-    {"1", "1/4"},
-    {"2", "1/16"},
-    {"3", "1/64"},
 };
 
 #define CCAM_AREA_WIRE(_, dec, wire, label) {wire, label},
@@ -1287,8 +1296,10 @@ size_t renderCatalog(CameraModelId model, const CamCaps &caps, char *out, size_t
         o.raw(",\"hd_detail\":");
         renderWireChoices(o, kDetailChoices, sizeof(kDetailChoices) / sizeof(kDetailChoices[0]));
     }
-    o.raw(",\"nd\":");
-    renderWireChoices(o, kNdChoices, sizeof(kNdChoices) / sizeof(kNdChoices[0]));
+    if (caps.synchro) {
+        o.raw(",\"nd\":");
+        renderWireChoices(o, kNdChoices, sizeof(kNdChoices) / sizeof(kNdChoices[0]));
+    }
     o.raw(",\"metering_area\":");
     renderWireChoices(o, kMeteringChoices, sizeof(kMeteringChoices) / sizeof(kMeteringChoices[0]));
     o.raw("},\"dependencies\":[");

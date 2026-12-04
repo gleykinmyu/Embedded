@@ -243,16 +243,16 @@ esp_err_t http_get_status(httpd_req_t *req)
 
     Ph350Ctrl &pt = self->pt();
     Ph350Ctrl::HealthView health{};
-    pt.copyHealth(health);
     Ph350Ctrl::MotionView motion{};
-    pt.copyMotion(motion);
+    Ph350Ctrl::StatusView status{};
+    pt.copyStatus(status, health, motion);
     EthLan8720::Live net{};
     self->eth().copyLive(net);
 
-    const char *head_key = ccam::devices::ptModelKey(pt.ptModel());
-    const char *cam_key = ccam::devices::camModelKey(pt.camModel());
+    const char *head_key = ccam::devices::ptModelKey(status.pt_model);
+    const char *cam_key = ccam::devices::camModelKey(status.cam_model);
     static const char *kHeads[] = {
-        "ph350", "ph360", "ph650", "ph405", "he130", "he870", "ue150", "iptz",
+        "ph350", "ph360", "ph650", "ph405", "he130", "he870", "ue150",
     };
     static const char *kCams[] = {"e650", "e600", "he130", "he870", "ue150"};
     const uint8_t rate = pt.defaultRate();
@@ -261,13 +261,13 @@ esp_err_t http_get_status(httpd_req_t *req)
         return http_send_error(req, HttpError::Internal, "internal");
     }
 
-    const ccam::devices::PtCaps head_caps = pt.ptCaps();
-    const ccam::devices::CamCaps cam_caps = pt.camCaps();
-    const pt::AxisInvert invert = pt.axisInvert();
-    const uint8_t latest = pt.latestPreset();
-    const bool active = pt.atLatest();
-    const char *head_name = pt.pt().modelLabel();
-    const char *cam_name = pt.cam().modelLabel();
+    const ccam::devices::PtCaps head_caps = status.pt_caps;
+    const ccam::devices::CamCaps cam_caps = status.cam_caps;
+    const pt::AxisInvert invert = status.invert;
+    const uint8_t latest = status.preset.latest;
+    const bool active = status.preset.active;
+    const char *head_name = status.pt_label;
+    const char *cam_name = status.cam_label;
     const int64_t uptime = esp_timer_get_time() / 1000000LL;
     const uint32_t ttl = self->auth().sessionTtlSec();
     const bool service = caller == Caller::Service;
@@ -362,13 +362,13 @@ esp_err_t http_get_status(httpd_req_t *req)
     buf.add(",\"active\":");
     add_bool(buf, active);
     buf.add("},\"limits\":{\"tilt_up\":");
-    add_esc(buf, limit_name(pt.limitState(ccam::LimitAxis::TiltUp)));
+    add_esc(buf, limit_name(status.limit_up));
     buf.add(",\"tilt_down\":");
-    add_esc(buf, limit_name(pt.limitState(ccam::LimitAxis::TiltDown)));
+    add_esc(buf, limit_name(status.limit_down));
     buf.add(",\"pan_left\":");
-    add_esc(buf, limit_name(pt.limitState(ccam::LimitAxis::PanLeft)));
+    add_esc(buf, limit_name(status.limit_left));
     buf.add(",\"pan_right\":");
-    add_esc(buf, limit_name(pt.limitState(ccam::LimitAxis::PanRight)));
+    add_esc(buf, limit_name(status.limit_right));
     buf.add("},\"session\":{\"ttl_seconds\":");
     buf.addf( ttl);
     buf.add(",\"seconds_left\":");

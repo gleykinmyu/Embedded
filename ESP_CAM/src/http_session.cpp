@@ -238,7 +238,9 @@ esp_err_t http_auth_logout(httpd_req_t *req)
     if (!auth) {
         return http_send_error(req, HttpError::Internal, "internal");
     }
-    auth->logout();
+    if (!auth->logout(req)) {
+        return http_send_error(req, HttpError::Unauthorized, "unauthorized");
+    }
     if (httpd_resp_set_hdr(req, "Set-Cookie",
                            "esp_sess=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax") != ESP_OK) {
         return http_send_error(req, HttpError::Internal, "internal");
@@ -280,7 +282,7 @@ esp_err_t http_auth_password(httpd_req_t *req)
     std::memcpy(hash_buf, next_s, 65);
     http_body_free(&body);
 
-    const AuthWrite wr = auth->setPassword(proof_buf, hash_buf);
+    const AuthWrite wr = auth->setPassword(req, proof_buf, hash_buf);
     std::memset(proof_buf, 0, sizeof(proof_buf));
     std::memset(hash_buf, 0, sizeof(hash_buf));
     if (wr == AuthWrite::Rejected) {
@@ -320,7 +322,11 @@ esp_err_t http_auth_session_ttl(httpd_req_t *req)
     if (!in_range) {
         return invalid(req, "invalid parameter");
     }
-    if (!auth->setSessionTtlSec(static_cast<uint32_t>(sec))) {
+    const AuthWrite wr = auth->setSessionTtlSec(req, static_cast<uint32_t>(sec));
+    if (wr == AuthWrite::Rejected) {
+        return http_send_error(req, HttpError::Unauthorized, "unauthorized");
+    }
+    if (wr != AuthWrite::Applied) {
         return http_send_error(req, HttpError::Internal, "internal");
     }
     char data[40];
@@ -342,7 +348,15 @@ esp_err_t http_auth_token(httpd_req_t *req)
     if (!auth) {
         return http_send_error(req, HttpError::Internal, "internal");
     }
-    return send_token(req, auth->apiToken());
+    char token[HttpAuth::kTokenLen + 1]{};
+    const AuthWrite rd = auth->operatorToken(req, token, sizeof(token));
+    if (rd == AuthWrite::Rejected) {
+        return http_send_error(req, HttpError::Unauthorized, "unauthorized");
+    }
+    if (rd != AuthWrite::Applied) {
+        return http_send_error(req, HttpError::Internal, "internal");
+    }
+    return send_token(req, token);
 }
 
 esp_err_t http_auth_reissue(httpd_req_t *req)
@@ -355,8 +369,13 @@ esp_err_t http_auth_reissue(httpd_req_t *req)
     if (!auth) {
         return http_send_error(req, HttpError::Internal, "internal");
     }
-    if (!auth->reissueToken()) {
+    char token[HttpAuth::kTokenLen + 1]{};
+    const AuthWrite wr = auth->reissueToken(req, token, sizeof(token));
+    if (wr == AuthWrite::Rejected) {
+        return http_send_error(req, HttpError::Unauthorized, "unauthorized");
+    }
+    if (wr != AuthWrite::Applied) {
         return http_send_error(req, HttpError::Internal, "internal");
     }
-    return send_token(req, auth->apiToken());
+    return send_token(req, token);
 }

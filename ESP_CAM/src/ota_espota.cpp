@@ -1,5 +1,6 @@
 #include "ota_espota.h"
 
+#include <atomic>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -16,37 +17,25 @@
 #include "lwip/sockets.h"
 
 static const char *TAG = "ota";
-static volatile bool g_ota_busy = false;
-static void (*g_quiesce)(void *) = nullptr;
-static void *g_quiesce_ctx = nullptr;
+static std::atomic<bool> g_ota_busy{false};
+
+bool maintenanceBegin()
+{
+    bool idle = false;
+    return g_ota_busy.compare_exchange_strong(idle, true);
+}
+
+void maintenanceEnd()
+{
+    g_ota_busy.store(false);
+}
 static bool (*g_halt)(void *) = nullptr;
 static void *g_halt_ctx = nullptr;
-
-void otaBindQuiesce(void (*fn)(void *), void *ctx)
-{
-    g_quiesce = fn;
-    g_quiesce_ctx = ctx;
-}
 
 void otaBindHalt(bool (*fn)(void *), void *ctx)
 {
     g_halt = fn;
     g_halt_ctx = ctx;
-}
-
-bool otaHaltMotion()
-{
-    if (g_halt == nullptr) {
-        return true;
-    }
-    return g_halt(g_halt_ctx);
-}
-
-void otaWaitHealthQuiet()
-{
-    if (g_quiesce != nullptr) {
-        g_quiesce(g_quiesce_ctx);
-    }
 }
 
 namespace {
@@ -65,16 +54,14 @@ struct OtaFlashGuard {
     OtaFlashGuard() {
         self = xTaskGetCurrentTaskHandle();
         prev_prio = uxTaskPriorityGet(self);
-        g_ota_busy = true;
         vTaskPrioritySet(self, kOtaFlashPriority);
         ESP_LOGI(TAG, "flash mode on (prio %u→%u)", static_cast<unsigned>(prev_prio),
                  static_cast<unsigned>(kOtaFlashPriority));
-        otaWaitHealthQuiet();
     }
 
     ~OtaFlashGuard() {
         vTaskPrioritySet(self, prev_prio);
-        g_ota_busy = false;
+        maintenanceEnd();
         ESP_LOGI(TAG, "flash mode off");
     }
 
@@ -320,18 +307,12 @@ void handle_invite(int sock, char *msg, const struct sockaddr_in *from, socklen_
         return;
     }
 
-    /* Сначала запрет нового опроса, потом ждём текущий tick. */
-    g_ota_busy = true;
-    otaWaitHealthQuiet();
-
     if (!auth_ok(sock, from, fromlen)) {
-        g_ota_busy = false;
         return;
     }
-    if (!otaHaltMotion()) {
-        ESP_LOGE(TAG, "axis stop failed, flash not started");
+    if (g_halt == nullptr || !g_halt(g_halt_ctx)) {
+        ESP_LOGE(TAG, "motion stop unavailable, flash not started");
         udp_reply(sock, from, fromlen, "ERR");
-        g_ota_busy = false;
         return;
     }
 
@@ -381,7 +362,7 @@ void ota_task(void *) {
 } // namespace
 
 bool otaIsBusy() {
-    return g_ota_busy;
+    return g_ota_busy.load();
 }
 
 void OtaEspota::begin() {

@@ -68,9 +68,16 @@ esp_err_t http_diag_get_exposure(httpd_req_t *req)
     }
     pt::Exposure ex{};
     ccam::Status st = ccam::Status::Ok;
+    MotionGate gate;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
-        st = ctrl->pt().requestExposure(ex);
+        gate = http_bus_admit(req, caller);
+        if (gate == MotionGate::Proceed) {
+            st = ctrl->pt().requestExposure(ex);
+        }
+    }
+    if (!http_bus_ok(req, gate, &sent)) {
+        return sent;
     }
     if (st != ccam::Status::Ok) {
         return http_send_device_failure(req, st, nullptr);
@@ -98,12 +105,19 @@ esp_err_t http_diag_get_fault(httpd_req_t *req)
     }
     uint8_t err = 0;
     ccam::Status st = ccam::Status::Ok;
+    MotionGate gate;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
-        st = ctrl->pt().requestError(err);
-        if (st == ccam::Status::Ok) {
-            ctrl->noteHeadFault(err);
+        gate = http_bus_admit(req, caller);
+        if (gate == MotionGate::Proceed) {
+            st = ctrl->pt().requestError(err);
+            if (st == ccam::Status::Ok) {
+                ctrl->noteHeadFault(err);
+            }
         }
+    }
+    if (!http_bus_ok(req, gate, &sent)) {
+        return sent;
     }
     if (st != ccam::Status::Ok) {
         return http_send_device_failure(req, st, nullptr);
@@ -134,9 +148,16 @@ esp_err_t http_diag_get_landing(httpd_req_t *req)
     }
     ccam::LandingMode mode = ccam::LandingMode::Just;
     ccam::Status st = ccam::Status::Ok;
+    MotionGate gate;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
-        st = ctrl->pt().requestLandingMode(mode);
+        gate = http_bus_admit(req, caller);
+        if (gate == MotionGate::Proceed) {
+            st = ctrl->pt().requestLandingMode(mode);
+        }
+    }
+    if (!http_bus_ok(req, gate, &sent)) {
+        return sent;
     }
     if (st != ccam::Status::Ok) {
         return http_send_device_failure(req, st, nullptr);
@@ -165,16 +186,23 @@ esp_err_t http_diag_get_head_version(httpd_req_t *req)
     if (!ctrl) {
         return http_send_error(req, HttpError::Internal, "internal");
     }
-    char ver[48] = {};
+    char ver[ccam::kPtFrameMax] = {};
     ccam::Status st = ccam::Status::Ok;
+    MotionGate gate;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
-        st = ctrl->pt().requestSoftwareVersion(ver, sizeof(ver));
+        gate = http_bus_admit(req, caller);
+        if (gate == MotionGate::Proceed) {
+            st = ctrl->pt().requestSoftwareVersion(ver, sizeof(ver));
+        }
+    }
+    if (!http_bus_ok(req, gate, &sent)) {
+        return sent;
     }
     if (st != ccam::Status::Ok) {
         return http_send_device_failure(req, st, nullptr);
     }
-    char data[120];
+    char data[6 * ccam::kPtFrameMax + 20];
     if (diag_api::renderVersion(ver, data, sizeof(data)) == 0) {
         return http_send_error(req, HttpError::Buffer, "response buffer");
     }
@@ -200,9 +228,16 @@ esp_err_t http_diag_get_heater(httpd_req_t *req)
     }
     uint8_t value = 0;
     ccam::Status st = ccam::Status::Ok;
+    MotionGate gate;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
-        st = ctrl->pt().queryHeaterStatus(value);
+        gate = http_bus_admit(req, caller);
+        if (gate == MotionGate::Proceed) {
+            st = ctrl->pt().queryHeaterStatus(value);
+        }
+    }
+    if (!http_bus_ok(req, gate, &sent)) {
+        return sent;
     }
     if (st != ccam::Status::Ok) {
         return http_send_device_failure(req, st, nullptr);
@@ -233,9 +268,16 @@ esp_err_t http_diag_get_defroster(httpd_req_t *req)
     }
     uint8_t value = 0;
     ccam::Status st = ccam::Status::Ok;
+    MotionGate gate;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
-        st = ctrl->pt().queryDefrosterStatus(value);
+        gate = http_bus_admit(req, caller);
+        if (gate == MotionGate::Proceed) {
+            st = ctrl->pt().queryDefrosterStatus(value);
+        }
+    }
+    if (!http_bus_ok(req, gate, &sent)) {
+        return sent;
     }
     if (st != ccam::Status::Ok) {
         return http_send_device_failure(req, st, nullptr);
@@ -306,7 +348,12 @@ esp_err_t http_diag_put_protocol_access(httpd_req_t *req)
         break;
     }
     http_set_raw_access(next);
-    http_persist_raw_access(next);
+    if (!http_operator(req)) {
+        return http_send_error(req, HttpError::Unauthorized, "unauthorized");
+    }
+    if (!http_persist_raw_access(next)) {
+        return http_send_error(req, HttpError::Internal, "protocol access persistence failed");
+    }
     char data[32];
     if (diag_api::renderProtocolAccess(cmd.access, data, sizeof(data)) == 0) {
         return http_send_error(req, HttpError::Buffer, "response buffer");
@@ -367,13 +414,11 @@ esp_err_t http_diag_post_head_frame(httpd_req_t *req)
                 st = head.transactCommand(frame.command, payload, rx, sizeof(rx), &n);
                 if (st == ccam::Status::Ok) {
                     diag_api::formatReplyAscii(rx, n, result.reply, sizeof(result.reply));
-                    // Сырой кадр: префикс ответа не сверяется (нет PtCmd), получен лишь полный кадр.
-                    result.delivery = motion_api::Delivery::Transmitted;
                 }
             } else {
                 st = head.sendCommand(frame.command, payload);
-                result.delivery = motion_api::Delivery::Transmitted;
             }
+            ctrl->notePossiblePresetMotion(st == ccam::Status::Buffer ? ccam::Status::Io : st);
         }
     }
     if (verdict.kind != head_api::Refusal::None) {
@@ -382,7 +427,7 @@ esp_err_t http_diag_post_head_frame(httpd_req_t *req)
     if (st != ccam::Status::Ok) {
         return http_send_device_failure(req, st, nullptr);
     }
-    char data[96];
+    char data[diag_api::kFrameReplyJsonCapacity];
     if (diag_api::renderFrameReply(result, data, sizeof(data)) == 0) {
         return http_send_error(req, HttpError::Buffer, "response buffer");
     }
@@ -428,20 +473,12 @@ esp_err_t http_diag_post_camera_frame(httpd_req_t *req)
         if (verdict.kind == head_api::Refusal::None) {
             auto &cam = ctrl->cam();
             const char *payload = frame.has_payload ? frame.payload : nullptr;
-            if (frame.await_reply) {
-                if (payload) {
-                    st = cam.sendRaw(frame.command, payload);
-                } else {
-                    char rx[64] = {};
-                    st = cam.requestRaw(frame.command, rx, sizeof(rx));
-                    if (st == ccam::Status::Ok) {
-                        snprintf(result.reply, sizeof(result.reply), "%s", rx);
-                    }
-                }
-                result.delivery = motion_api::Delivery::Acknowledged;
+            if (payload) {
+                st = cam.sendRaw(frame.command, payload);
+            } else if (frame.await_reply) {
+                st = cam.requestRaw(frame.command, result.reply, sizeof(result.reply));
             } else {
-                st = payload ? cam.sendRaw(frame.command, payload) : cam.triggerRaw(frame.command);
-                result.delivery = motion_api::Delivery::Transmitted;
+                st = cam.triggerRaw(frame.command);
             }
         }
     }
@@ -451,7 +488,7 @@ esp_err_t http_diag_post_camera_frame(httpd_req_t *req)
     if (st != ccam::Status::Ok) {
         return http_send_device_failure(req, st, nullptr);
     }
-    char data[120];
+    char data[diag_api::kFrameReplyJsonCapacity];
     if (diag_api::renderFrameReply(result, data, sizeof(data)) == 0) {
         return http_send_error(req, HttpError::Buffer, "response buffer");
     }

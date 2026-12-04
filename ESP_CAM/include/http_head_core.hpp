@@ -56,10 +56,21 @@ struct PresetSpeedTableBody {
     uint16_t value{0};
 };
 
-struct RecallResult {
-    ccam::Status status{ccam::Status::Ok};
-    /** #S на голове совпал с запрошенным recall (#R). */
-    bool verified{false};
+struct PresetState {
+    uint8_t latest{0};
+    bool active{false};
+
+    void noteCommand(uint8_t number)
+    {
+        latest = number >= 1 && number <= 99 ? number : 0;
+        active = latest != 0;
+    }
+
+    void noteReadback(uint8_t number)
+    {
+        active = active && number == latest;
+        latest = number >= 1 && number <= 99 ? number : 0;
+    }
 };
 
 /** Строгий сегмент пути пресета: 1..99, без ведущих нулей и хвоста. */
@@ -78,29 +89,26 @@ bool parsePresetSpeedTable(const cJSON *root, PresetSpeedTableBody *out);
 
 /**
  * haltMotion → recallPreset → noteLatest; recall не вызывается при неуспешном halt.
- * clear_latest: вызывающий (Ph350Ctrl) сбрасывает atLatest до recall при движении.
+ * Note вызывается только после успешной передачи #R.
  */
 template <class Halt, class Recall, class Note>
-RecallResult recallSequence(Halt halt, Recall recall, Note note)
+ccam::Status recallSequence(Halt halt, Recall recall, Note note)
 {
-    RecallResult result;
-    result.status = halt();
-    if (result.status != ccam::Status::Ok) {
-        return result;
+    const ccam::Status stop = halt();
+    if (stop != ccam::Status::Ok) {
+        return stop;
     }
-    result.status = recall();
-    if (result.status != ccam::Status::Ok) {
-        return result;
+    const ccam::Status status = recall();
+    if (status == ccam::Status::Ok) {
+        note();
     }
-    note();
-    return result;
+    return status;
 }
 
-/** clearAtLatest, STOP pan/tilt, setPT через IntegratedPtz. */
-template <class ClearLatest, class StopAim, class SetPt>
-ccam::Status absoluteAimSequence(ClearLatest clear_latest, StopAim stop_aim, SetPt set_pt)
+/** STOP pan/tilt, setPT через IntegratedPtz. */
+template <class StopAim, class SetPt>
+ccam::Status absoluteAimSequence(StopAim stop_aim, SetPt set_pt)
 {
-    clear_latest();
     ccam::Status st = stop_aim();
     if (st != ccam::Status::Ok) {
         return st;
@@ -161,7 +169,7 @@ inline GateVerdict verdictOfGate(MotionGate gate, ccam::Status detail)
     return motion_api::verdictOfGate(gate, detail);
 }
 
-size_t renderAimReading(uint16_t pan, uint16_t tilt, char *out, size_t cap);
+size_t renderAimReading(AimViewKind view, uint16_t pan, uint16_t tilt, char *out, size_t cap);
 size_t renderAimTarget(const AimTarget &target, char *out, size_t cap);
 size_t renderOpticsReading(const OpticsReading &reading, char *out, size_t cap);
 size_t renderOpticsTarget(const OpticsTarget &target, char *out, size_t cap);

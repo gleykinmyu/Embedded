@@ -33,7 +33,8 @@ public:
     static constexpr uint32_t kSessTtlMaxSec = 300; /* ≤ 5 мин */
     static constexpr uint32_t kSessTtlDefSec = 300;
 
-    void begin();
+    bool begin();
+    bool ready() const { return mu_ != nullptr; }
 
     /**
      * Cookie-сессия или Bearer. Cookie истекает по idle TTL; Bearer — нет.
@@ -58,23 +59,18 @@ public:
                    char *newsalt_hex, size_t newsalt_cap);
     /** proof = hex SHA-256(nonce || hash). Пароль сюда не приходит. */
     bool login(const char *user, const char *proof_hex, char *sess_out, size_t sess_cap);
-    void logout();
+    bool logout(httpd_req_t *req);
     /** proof старого пароля, hash = hex SHA-256(newsalt || новый пароль). */
-    AuthWrite setPassword(const char *proof_hex, const char *new_hash_hex);
+    AuthWrite setPassword(httpd_req_t *req, const char *proof_hex, const char *new_hash_hex);
     /** Заводской пароль admin в NVS; token и TTL не трогает. */
     bool resetPassword();
-    /** false — token в RAM и NVS не заменён. Новый token отличается от прежнего. */
-    bool reissueToken();
-    /**
-     * false — значение вне 30…300 либо NVS не принял запись.
-     * При ошибке записи прежний TTL остаётся и в RAM, и как читаемое значение NVS.
-     */
-    bool setSessionTtlSec(uint32_t sec);
+    /** Возвращает опубликованный токен после успешной записи. */
+    AuthWrite reissueToken(httpd_req_t *req, char *out, size_t cap);
+    AuthWrite setSessionTtlSec(httpd_req_t *req, uint32_t sec);
 
     const char *user() const { return user_; }
-    const char *apiToken() const { return api_token_; }
+    AuthWrite operatorToken(httpd_req_t *req, char *out, size_t cap) const;
     bool sessionActive() const;
-    const char *session() const { return sess_; }
     uint32_t sessionTtlSec() const { return sess_ttl_sec_.load(std::memory_order_relaxed); }
     /** Остаток cookie-сессии, сек (0 если нет). */
     uint32_t sessionRemainSec() const;
@@ -91,25 +87,30 @@ public:
      */
     bool motionAdmit(httpd_req_t *req) const;
     /** Живая cookie-сессия: копия sess_ для проверки потока без заголовков запроса. */
-    bool snapshotSession(char *out, size_t cap) const;
+    bool snapshotSession(httpd_req_t *req, char *out, size_t cap) const;
     /** sess_ всё ещё жива и совпадает со снимком. */
     bool sessionMatchesSnapshot(const char *snap) const;
     /** Текущий API token для проверки Bearer-потока без заголовков. */
-    bool snapshotApiToken(char *out, size_t cap) const;
+    bool snapshotApiToken(httpd_req_t *req, char *out, size_t cap) const;
     bool apiTokenMatchesSnapshot(const char *snap) const;
 
 private:
-    void load();
-    /** Первичная запись и миграция открытого пароля. Не используется точечными изменениями. */
-    bool save() const;
+    /** Возвращает true, если ключ токена отсутствует и его можно создать. */
+    bool load();
     bool storePassword(const uint8_t *salt, const uint8_t *hash) const;
-    /** Стирает salt и ph только после уже подтверждённой объединённой записи. */
+    /** Стирает прежние ключи пароля только после подтверждения современной записи. */
     void eraseLegacyPassword() const;
     bool storeToken(const char *token) const;
     bool storeTtl(uint32_t sec) const;
     void mintSession();
     void touchSession();
+    // Под mu_ (либо при инициализации до публикации объекта).
     bool sessionValid() const;
+    bool cookieEqualsLocked(httpd_req_t *req) const;
+    bool operatorSessionLocked(httpd_req_t *req) const;
+    bool bearerMatchesLocked(httpd_req_t *req, bool *present = nullptr) const;
+    void endSession();
+    bool applyPassword(const uint8_t *salt, const uint8_t *hash);
     void clearSession();
     void clearNonce();
     bool nonceFresh() const;
@@ -129,10 +130,9 @@ private:
     bool nonce_arm_{false};
     char api_token_[kTokenLen + 1]{};
     char sess_[kSessLen + 1]{};
-    /** atomic: sess_wd читает TTL в тот момент, когда httpd его записывает. */
+    /** TTL также читается отдельно для HTTP-ответов. */
     std::atomic<uint32_t> sess_ttl_sec_{kSessTtlDefSec};
-    /** atomic: на ESP32 int64_t иначе читается «рвано» → ложный expiry. */
-    std::atomic<int64_t> sess_touch_us_{0};
+    int64_t sess_touch_us_{0};
     /** Ожидающий конец operator-сессии. Писать и читать под mu_. */
     SessionEndFlag end_{};
     mutable SemaphoreHandle_t mu_{nullptr};

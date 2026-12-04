@@ -249,18 +249,23 @@ bool parsePresetSpeedTable(const cJSON *root, PresetSpeedTableBody *out)
     return true;
 }
 
-size_t renderAimReading(uint16_t pan, uint16_t tilt, char *out, size_t cap)
+size_t renderAimReading(AimViewKind view, uint16_t pan, uint16_t tilt, char *out, size_t cap)
 {
     if (!out || cap == 0) {
         return 0;
     }
-    const int n = std::snprintf(out, cap, "{\"pan\":%u,\"tilt\":%u}", pan, tilt);
+    const char *wire = view == AimViewKind::Control ? "control" : "displayed";
+    const int n = std::snprintf(out, cap, "{\"view\":\"%s\",\"pan\":%u,\"tilt\":%u}", wire, pan, tilt);
     return (n > 0 && static_cast<size_t>(n) < cap) ? static_cast<size_t>(n) : 0;
 }
 
 size_t renderAimTarget(const AimTarget &target, char *out, size_t cap)
 {
-    return renderAimReading(target.pan, target.tilt, out, cap);
+    if (!out || cap == 0) {
+        return 0;
+    }
+    const int n = std::snprintf(out, cap, "{\"pan\":%u,\"tilt\":%u}", target.pan, target.tilt);
+    return (n > 0 && static_cast<size_t>(n) < cap) ? static_cast<size_t>(n) : 0;
 }
 
 size_t renderOpticsReading(const OpticsReading &reading, char *out, size_t cap)

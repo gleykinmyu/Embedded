@@ -4,8 +4,6 @@
 #include "eth_lan8720.h"
 #include "esp_system.h"
 #include "esp_timer.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 #include "http_body.h"
 #include "http_device.h"
 #include "http_gate.h"
@@ -13,20 +11,21 @@
 #include "http_reply.h"
 #include "http_setup_core.hpp"
 #include "http_status.h"
+#include "ota_busy.h"
 #include "ph350_ctrl.h"
 
 namespace {
 
-bool bus_allowed(httpd_req_t *req, esp_err_t *sent)
+bool setup_bus_ok(httpd_req_t *req, MotionGate gate, bool supported, const char *capability_key,
+                  esp_err_t *sent)
 {
-    if (http_ota_busy()) {
-        *sent = http_send_error(req, HttpError::OtaBusy, "ota busy");
+    if (!http_bus_ok(req, gate, sent)) {
         return false;
     }
-    return true;
+    return supported || http_send_unsupported(req, capability_key, sent);
 }
 
-void schedule_reboot()
+esp_timer_handle_t reboot_timer()
 {
     static esp_timer_handle_t timer = nullptr;
     if (timer == nullptr) {
@@ -34,20 +33,10 @@ void schedule_reboot()
         args.callback = [](void *) { esp_restart(); };
         args.name = "net_reboot";
         if (esp_timer_create(&args, &timer) != ESP_OK) {
-            timer = nullptr;
+            return nullptr;
         }
     }
-    if (timer != nullptr && !esp_timer_is_active(timer)) {
-        if (esp_timer_start_once(timer, 800000) == ESP_OK) {
-            return;
-        }
-    }
-    (void)xTaskCreate(
-        [](void *) {
-            vTaskDelay(pdMS_TO_TICKS(800));
-            esp_restart();
-        },
-        "net_reboot", 3072, nullptr, 5, nullptr);
+    return timer;
 }
 
 ccam::Limitation limitFromApi(setup_api::LimitApiState state)
@@ -80,12 +69,6 @@ esp_err_t put_enabled_bus(httpd_req_t *req, Cap cap, const char *capability_key,
     if (!http_require_caller(req, &caller, &sent)) {
         return sent;
     }
-    if (!bus_allowed(req, &sent)) {
-        return sent;
-    }
-    if (!http_require_head_cap(req, cap, capability_key, &sent)) {
-        return sent;
-    }
 
     HttpBody body;
     if (!http_require_body(req, &body, &sent)) {
@@ -104,10 +87,19 @@ esp_err_t put_enabled_bus(httpd_req_t *req, Cap cap, const char *capability_key,
     }
 
     ccam::Status status = ccam::Status::Ok;
+    MotionGate gate;
+    bool supported = false;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
-        auto &head = ctrl->pt();
-        status = apply(head, static_cast<ccam::Switch>(enabled.enabled ? 1 : 0));
+        gate = http_bus_admit(req, caller);
+        supported = http_head_cap(ctrl->ptCaps(), cap);
+        if (gate == MotionGate::Proceed && supported) {
+            auto &head = ctrl->pt();
+            status = apply(head, static_cast<ccam::Switch>(enabled.enabled ? 1 : 0));
+        }
+    }
+    if (!setup_bus_ok(req, gate, supported, capability_key, &sent)) {
+        return sent;
     }
     if (status != ccam::Status::Ok) {
         return http_send_device_failure(req, status, nullptr);
@@ -128,9 +120,6 @@ esp_err_t http_post_power(httpd_req_t *req)
     if (!http_require_caller(req, &caller, &sent)) {
         return sent;
     }
-    if (!bus_allowed(req, &sent)) {
-        return sent;
-    }
 
     HttpBody body;
     if (!http_require_body(req, &body, &sent)) {
@@ -142,11 +131,6 @@ esp_err_t http_post_power(httpd_req_t *req)
     if (!valid) {
         return http_send_error(req, HttpError::InvalidParameter, "invalid parameter");
     }
-    if (cmd.has_camera_link) {
-        if (!http_require_head_cap(req, Cap::PowerCameraLink, "power_camera_link", &sent)) {
-            return sent;
-        }
-    }
 
     Ph350Ctrl *ctrl = http_ctrl(req);
     if (!ctrl) {
@@ -154,9 +138,18 @@ esp_err_t http_post_power(httpd_req_t *req)
     }
 
     ccam::Status status = ccam::Status::Ok;
+    MotionGate gate;
+    bool supported = false;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
-        status = ctrl->pt().power(powerMode(cmd));
+        gate = http_bus_admit(req, caller);
+        supported = !cmd.has_camera_link || http_head_cap(ctrl->ptCaps(), Cap::PowerCameraLink);
+        if (gate == MotionGate::Proceed && supported) {
+            status = ctrl->pt().power(powerMode(cmd));
+        }
+    }
+    if (!setup_bus_ok(req, gate, supported, "power_camera_link", &sent)) {
+        return sent;
     }
     if (status != ccam::Status::Ok) {
         return http_send_device_failure(req, status, nullptr);
@@ -175,12 +168,6 @@ esp_err_t http_post_limit_toggle(httpd_req_t *req, ccam::LimitAxis axis)
     if (!http_require_caller(req, &caller, &sent)) {
         return sent;
     }
-    if (!bus_allowed(req, &sent)) {
-        return sent;
-    }
-    if (!http_require_head_cap(req, Cap::LimitToggle, "limit_toggle", &sent)) {
-        return sent;
-    }
 
     Ph350Ctrl *ctrl = http_ctrl(req);
     if (!ctrl) {
@@ -189,16 +176,29 @@ esp_err_t http_post_limit_toggle(httpd_req_t *req, ccam::LimitAxis axis)
 
     ccam::Limitation new_state = ccam::Limitation::Release;
     ccam::Status status = ccam::Status::Ok;
+    bool saved = false;
+    MotionGate gate;
+    bool supported = false;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
-        auto &head = ctrl->pt();
-        status = head.toggleLimitation(axis, &new_state);
-        if (status == ccam::Status::Ok) {
-            ctrl->noteLimit(axis, new_state);
+        gate = http_bus_admit(req, caller);
+        supported = http_head_cap(ctrl->ptCaps(), Cap::LimitToggle);
+        if (gate == MotionGate::Proceed && supported) {
+            auto &head = ctrl->pt();
+            status = head.toggleLimitation(axis, &new_state);
+            if (status == ccam::Status::Ok) {
+                saved = ctrl->noteLimit(axis, new_state);
+            }
         }
+    }
+    if (!setup_bus_ok(req, gate, supported, "limit_toggle", &sent)) {
+        return sent;
     }
     if (status != ccam::Status::Ok) {
         return http_send_device_failure(req, status, nullptr);
+    }
+    if (!saved) {
+        return http_send_error(req, HttpError::Internal, "limit changed; settings storage failed");
     }
     char data[64];
     if (setup_api::renderLimitResult(axis, limitToApi(new_state), data, sizeof(data)) == 0) {
@@ -212,12 +212,6 @@ esp_err_t http_put_limit(httpd_req_t *req, ccam::LimitAxis axis)
     esp_err_t sent = ESP_OK;
     Caller caller = Caller::None;
     if (!http_require_caller(req, &caller, &sent)) {
-        return sent;
-    }
-    if (!bus_allowed(req, &sent)) {
-        return sent;
-    }
-    if (!http_require_head_cap(req, Cap::LimitSet, "limit_set", &sent)) {
         return sent;
     }
 
@@ -239,17 +233,30 @@ esp_err_t http_put_limit(httpd_req_t *req, ccam::LimitAxis axis)
 
     const ccam::Limitation action = limitFromApi(write.state);
     ccam::Status status = ccam::Status::Param;
+    bool saved = false;
+    MotionGate gate;
+    bool supported = false;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
-        auto &head = ctrl->pt();
-        auto *ipt = static_cast<ccam::devices::IntegratedPtzBase *>(&head);
-        status = ipt->setLimitationControl(axis, action);
-        if (status == ccam::Status::Ok) {
-            ctrl->noteLimit(axis, action);
+        gate = http_bus_admit(req, caller);
+        supported = http_head_cap(ctrl->ptCaps(), Cap::LimitSet);
+        if (gate == MotionGate::Proceed && supported) {
+            auto &head = ctrl->pt();
+            auto *ipt = static_cast<ccam::devices::IntegratedPtzBase *>(&head);
+            status = ipt->setLimitationControl(axis, action);
+            if (status == ccam::Status::Ok) {
+                saved = ctrl->noteLimit(axis, action);
+            }
         }
+    }
+    if (!setup_bus_ok(req, gate, supported, "limit_set", &sent)) {
+        return sent;
     }
     if (status != ccam::Status::Ok) {
         return http_send_device_failure(req, status, nullptr);
+    }
+    if (!saved) {
+        return http_send_error(req, HttpError::Internal, "limit changed; settings storage failed");
     }
     char data[64];
     if (setup_api::renderLimitResult(axis, write.state, data, sizeof(data)) == 0) {
@@ -283,42 +290,53 @@ esp_err_t http_patch_installation_axes(httpd_req_t *req)
     }
 
     pt::AxisInvert next{};
+    bool saved = false;
     ccam::Status stop_status = ccam::Status::Ok;
+    MotionGate gate;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
-        next = ctrl->axisInvert();
-        if (patch.has_pan) {
-            next.pan = patch.pan;
-        }
-        if (patch.has_tilt) {
-            next.tilt = patch.tilt;
-        }
-        if (patch.has_zoom) {
-            next.zoom = patch.zoom;
-        }
-        if (patch.has_focus) {
-            next.focus = patch.focus;
-        }
-        const pt::AxisInvert prev = ctrl->axisInvert();
-        const auto stop_if_invert_changed = [&](bool changed, pt::Axis axis) {
-            if (!changed || stop_status != ccam::Status::Ok) {
-                return;
+        gate = http_bus_admit(req, caller);
+        if (gate == MotionGate::Proceed) {
+            next = ctrl->axisInvert();
+            if (patch.has_pan) {
+                next.pan = patch.pan;
             }
-            const ccam::Status st = ctrl->stopAxis(axis);
-            if (st != ccam::Status::Ok) {
-                stop_status = st;
+            if (patch.has_tilt) {
+                next.tilt = patch.tilt;
             }
-        };
-        stop_if_invert_changed(prev.pan != next.pan, pt::Axis::Pan);
-        stop_if_invert_changed(prev.tilt != next.tilt, pt::Axis::Tilt);
-        stop_if_invert_changed(prev.zoom != next.zoom, pt::Axis::Zoom);
-        stop_if_invert_changed(prev.focus != next.focus, pt::Axis::Focus);
-        if (stop_status == ccam::Status::Ok) {
-            ctrl->setAxisInvert(next, true);
+            if (patch.has_zoom) {
+                next.zoom = patch.zoom;
+            }
+            if (patch.has_focus) {
+                next.focus = patch.focus;
+            }
+            const pt::AxisInvert prev = ctrl->axisInvert();
+            const auto stop_if_invert_changed = [&](bool changed, pt::Axis axis) {
+                if (!changed || stop_status != ccam::Status::Ok) {
+                    return;
+                }
+                const ccam::Status st = ctrl->stopAxis(axis);
+                if (st != ccam::Status::Ok) {
+                    stop_status = st;
+                }
+            };
+            stop_if_invert_changed(prev.pan != next.pan, pt::Axis::Pan);
+            stop_if_invert_changed(prev.tilt != next.tilt, pt::Axis::Tilt);
+            stop_if_invert_changed(prev.zoom != next.zoom, pt::Axis::Zoom);
+            stop_if_invert_changed(prev.focus != next.focus, pt::Axis::Focus);
+            if (stop_status == ccam::Status::Ok) {
+                saved = ctrl->setAxisInvert(next, true);
+            }
         }
+    }
+    if (!http_bus_ok(req, gate, &sent)) {
+        return sent;
     }
     if (stop_status != ccam::Status::Ok) {
         return http_send_device_failure(req, stop_status, nullptr);
+    }
+    if (!saved) {
+        return http_send_error(req, HttpError::Internal, "orientation changed; settings storage failed");
     }
     char data[96];
     if (setup_api::renderAxisOrientation(next.pan, next.tilt, next.zoom, next.focus, data,
@@ -333,12 +351,6 @@ esp_err_t http_put_installation_tilt_span(httpd_req_t *req)
     esp_err_t sent = ESP_OK;
     Caller caller = Caller::None;
     if (!http_require_caller(req, &caller, &sent)) {
-        return sent;
-    }
-    if (!bus_allowed(req, &sent)) {
-        return sent;
-    }
-    if (!http_require_head_cap(req, Cap::TiltSpan, "tilt_span", &sent)) {
         return sent;
     }
 
@@ -359,9 +371,18 @@ esp_err_t http_put_installation_tilt_span(httpd_req_t *req)
     }
 
     ccam::Status status = ccam::Status::Ok;
+    MotionGate gate;
+    bool supported = false;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
-        status = ctrl->pt().setTiltRange(span.range);
+        gate = http_bus_admit(req, caller);
+        supported = http_head_cap(ctrl->ptCaps(), Cap::TiltSpan);
+        if (gate == MotionGate::Proceed && supported) {
+            status = ctrl->pt().setTiltRange(span.range);
+        }
+    }
+    if (!setup_bus_ok(req, gate, supported, "tilt_span", &sent)) {
+        return sent;
     }
     if (status != ccam::Status::Ok) {
         return http_send_device_failure(req, status, nullptr);
@@ -412,12 +433,6 @@ esp_err_t http_put_wiper(httpd_req_t *req)
     if (!http_require_caller(req, &caller, &sent)) {
         return sent;
     }
-    if (!bus_allowed(req, &sent)) {
-        return sent;
-    }
-    if (!http_require_head_cap(req, Cap::Wiper, "wiper", &sent)) {
-        return sent;
-    }
 
     HttpBody body;
     if (!http_require_body(req, &body, &sent)) {
@@ -436,9 +451,18 @@ esp_err_t http_put_wiper(httpd_req_t *req)
     }
 
     ccam::Status status = ccam::Status::Ok;
+    MotionGate gate;
+    bool supported = false;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
-        status = ctrl->pt().setWiper(wiper.mode);
+        gate = http_bus_admit(req, caller);
+        supported = http_head_cap(ctrl->ptCaps(), Cap::Wiper);
+        if (gate == MotionGate::Proceed && supported) {
+            status = ctrl->pt().setWiper(wiper.mode);
+        }
+    }
+    if (!setup_bus_ok(req, gate, supported, "wiper", &sent)) {
+        return sent;
     }
     if (status != ccam::Status::Ok) {
         return http_send_device_failure(req, status, nullptr);
@@ -459,12 +483,6 @@ esp_err_t http_put_fan(httpd_req_t *req, bool secondary)
     esp_err_t sent = ESP_OK;
     Caller caller = Caller::None;
     if (!http_require_caller(req, &caller, &sent)) {
-        return sent;
-    }
-    if (!bus_allowed(req, &sent)) {
-        return sent;
-    }
-    if (!http_require_head_cap(req, Cap::Fan, "fan", &sent)) {
         return sent;
     }
 
@@ -504,10 +522,19 @@ esp_err_t http_put_fan(httpd_req_t *req, bool secondary)
     }
 
     ccam::Status status = ccam::Status::Ok;
+    MotionGate gate;
+    bool supported = false;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
-        auto &head = ctrl->pt();
-        status = secondary ? head.setFan2(fan.mode) : head.setFan(fan.mode);
+        gate = http_bus_admit(req, caller);
+        supported = http_head_cap(ctrl->ptCaps(), Cap::Fan);
+        if (gate == MotionGate::Proceed && supported) {
+            auto &head = ctrl->pt();
+            status = secondary ? head.setFan2(fan.mode) : head.setFan(fan.mode);
+        }
+    }
+    if (!setup_bus_ok(req, gate, supported, "fan", &sent)) {
+        return sent;
     }
     if (status != ccam::Status::Ok) {
         return http_send_device_failure(req, status, nullptr);
@@ -528,9 +555,6 @@ esp_err_t http_put_bridge_models(httpd_req_t *req)
     if (!http_require_caller(req, &caller, &sent)) {
         return sent;
     }
-    if (!bus_allowed(req, &sent)) {
-        return sent;
-    }
 
     HttpBody body;
     if (!http_require_body(req, &body, &sent)) {
@@ -548,25 +572,40 @@ esp_err_t http_put_bridge_models(httpd_req_t *req)
         return http_send_error(req, HttpError::Internal, "internal");
     }
 
-    bool ok = false;
+    using Result = Ph350Ctrl::ModelChange::Result;
+    Ph350Ctrl::ModelChange change{Result::Unsupported};
     char head_name[32] = {};
     char cam_name[32] = {};
+    MotionGate gate;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
-        ok = ctrl->setModels(models.head, models.camera, true);
-        if (ok) {
-            const char *hn = ctrl->pt().modelLabel();
-            const char *cn = ctrl->cam().modelLabel();
-            if (hn) {
-                snprintf(head_name, sizeof(head_name), "%s", hn);
-            }
-            if (cn) {
-                snprintf(cam_name, sizeof(cam_name), "%s", cn);
+        gate = http_bus_admit(req, caller);
+        if (gate == MotionGate::Proceed) {
+            change = ctrl->setModels(models.head, models.camera, true);
+            if (change.result == Result::Applied) {
+                const char *hn = ctrl->pt().modelLabel();
+                const char *cn = ctrl->cam().modelLabel();
+                if (hn) {
+                    snprintf(head_name, sizeof(head_name), "%s", hn);
+                }
+                if (cn) {
+                    snprintf(cam_name, sizeof(cam_name), "%s", cn);
+                }
             }
         }
     }
-    if (!ok) {
-        return http_send_device_failure(req, ccam::Status::Param, nullptr);
+    if (!http_bus_ok(req, gate, &sent)) {
+        return sent;
+    }
+    switch (change.result) {
+    case Result::Unsupported:
+        return http_send_error(req, HttpError::InvalidParameter, "unsupported model");
+    case Result::StopFailed:
+        return http_send_device_failure(req, change.stop_status, nullptr);
+    case Result::StorageFailed:
+        return http_send_error(req, HttpError::Internal, "models applied in RAM; settings storage failed");
+    case Result::Applied:
+        break;
     }
     char data[192];
     if (setup_api::renderBridgeModelsApplied(models, head_name, cam_name, data, sizeof(data)) == 0) {
@@ -590,40 +629,75 @@ esp_err_t http_put_network(httpd_req_t *req)
     setup_api::NetworkBody cfg;
     const bool valid = setup_api::parseNetworkConfig(body.root, &cfg);
     http_body_free(&body);
-    if (!valid) {
-        return http_send_error(req, HttpError::InvalidParameter, "invalid parameter");
+    if (!valid || !setup_api::isInterfaceAddress(cfg.address, cfg.mask) ||
+        (cfg.has_gateway && !setup_api::isSubnetGateway(cfg.address, cfg.mask, cfg.gateway))) {
+        return http_send_error(req, HttpError::InvalidParameter, "invalid IPv4 configuration");
     }
 
     HttpStatus *owner = http_owner(req);
-    if (!owner) {
+    Ph350Ctrl *ctrl = http_ctrl(req);
+    if (!owner || !ctrl) {
         return http_send_error(req, HttpError::Internal, "internal");
     }
 
-    EthLan8720 &eth = owner->eth();
-    uint32_t prev_ip = 0;
-    uint32_t prev_mask = 0;
-    uint32_t prev_gw = 0;
-    uint32_t prev_dns = 0;
-    eth.readCfg(&prev_ip, &prev_mask, &prev_gw, &prev_dns);
-
-    const uint32_t gw = cfg.has_gateway ? cfg.gateway : 0u;
-    if (!eth.configure(cfg.address, cfg.mask, gw)) {
-        return http_send_device_failure(req, ccam::Status::Io, nullptr);
+    bool authorized = false;
+    bool maintenance = false;
+    ccam::Status stop = ccam::Status::Ok;
+    {
+        Ph350Ctrl::DeviceLock dev(*ctrl);
+        authorized = http_caller(req) == caller;
+        if (authorized) {
+            maintenance = maintenanceBegin();
+        }
+        if (maintenance) {
+            stop = ctrl->haltMotion();
+            if (stop != ccam::Status::Ok) {
+                maintenanceEnd();
+            }
+        }
+    }
+    if (!authorized) {
+        return http_send_error(req, HttpError::Unauthorized, "unauthorized");
+    }
+    if (!maintenance) {
+        return http_send_error(req, HttpError::OtaBusy, "maintenance busy");
+    }
+    if (stop != ccam::Status::Ok) {
+        return http_send_device_failure(req, stop, nullptr);
     }
 
-    uint32_t committed_ip = 0;
-    uint32_t committed_mask = 0;
-    uint32_t committed_gw = 0;
-    uint32_t committed_dns = 0;
-    eth.readCfg(&committed_ip, &committed_mask, &committed_gw, &committed_dns);
+    const esp_timer_handle_t timer = reboot_timer();
+    if (timer == nullptr) {
+        maintenanceEnd();
+        return http_send_error(req, HttpError::Internal, "reboot timer creation failed");
+    }
 
-    schedule_reboot();
+    uint32_t saved_gateway = 0;
+    using Result = EthLan8720::ConfigureResult;
+    const Result result = owner->eth().configure(cfg.address, cfg.mask, cfg.gateway, saved_gateway);
+    if (result != Result::Applied) {
+        maintenanceEnd();
+        switch (result) {
+        case Result::Invalid:
+            return http_send_error(req, HttpError::InvalidParameter, "invalid IPv4 configuration");
+        case Result::StorageFailed:
+            return http_send_error(req, HttpError::Internal, "network settings storage failed");
+        case Result::Busy:
+            return http_send_error(req, HttpError::DeviceIo, "network settings busy");
+        case Result::Applied:
+            break;
+        }
+    }
 
     char data[128];
-    if (setup_api::renderNetworkApplied(committed_ip, committed_mask, committed_gw, data,
-                                         sizeof(data)) == 0) {
-        (void)eth.commitCfg(prev_ip, prev_mask, prev_gw, prev_dns);
+    if (setup_api::renderNetworkApplied(cfg.address, cfg.mask, saved_gateway, data, sizeof(data)) == 0) {
+        maintenanceEnd();
         return http_send_error(req, HttpError::Buffer, "response buffer");
     }
+    if (esp_timer_start_once(timer, 800000) != ESP_OK) {
+        maintenanceEnd();
+        return http_send_error(req, HttpError::Internal, "network settings saved; reboot scheduling failed");
+    }
+
     return http_finish_ok(req, caller, data);
 }

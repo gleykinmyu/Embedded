@@ -66,14 +66,13 @@ esp_err_t http_motion_move(httpd_req_t *req)
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
         ccam::Status detail = ccam::Status::Ok;
-        verdict = motion_api::verdictOfGate(owner->admitMotion(req, &detail), detail);
+        const MotionGate gate = motion_api::startsMotion(cmd)
+                                    ? owner->admitMotion(req, &detail)
+                                    : http_bus_admit(req, caller);
+        verdict = motion_api::verdictOfGate(gate, detail);
         if (verdict.kind == motion_api::Refusal::None) {
             outcome = motion_api::applyMotion(
                 cmd, [&](pt::Axis axis, int8_t speed, int64_t lease_us) {
-                    /* Как legacy: движение pan/tilt/zoom уводит голову с latest preset. */
-                    if (speed != 0 && axis != pt::Axis::Focus) {
-                        ctrl->clearAtLatest();
-                    }
                     return ctrl->driveAxis(axis, speed, lease_us);
                 });
         }
@@ -110,15 +109,18 @@ esp_err_t http_motion_stop(httpd_req_t *req)
     /* Без тела: как logout и reissue, присланное тело не разбирается. Допуск движения
        не вызывается: барьер незавершённой остановки stop как раз снимает. */
     motion_api::StopOutcome outcome;
+    MotionGate gate;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
-        outcome = motion_api::runStop(
-            http_ota_busy(), [&] { return owner->auth().takeSessionEnd(); },
-            [&] { return ctrl->haltMotion(); });
+        gate = http_bus_admit(req, caller);
+        if (gate == MotionGate::Proceed) {
+            outcome = motion_api::runStop(
+                false, [&] { return owner->auth().takeSessionEnd(); },
+                [&] { return ctrl->haltMotion(); });
+        }
     }
-
-    if (outcome.ota_busy) {
-        return http_send_error(req, HttpError::OtaBusy, "ota busy");
+    if (!http_bus_ok(req, gate, &sent)) {
+        return sent;
     }
     if (outcome.status != ccam::Status::Ok) {
         return http_send_device_failure(req, outcome.status, nullptr);
@@ -148,7 +150,8 @@ esp_err_t http_motion_home(httpd_req_t *req)
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
         ccam::Status detail = ccam::Status::Ok;
-        verdict = motion_api::verdictOfGate(owner->admitMotion(req, &detail), detail);
+        const MotionGate gate = owner->admitMotion(req, &detail);
+        verdict = motion_api::verdictOfGate(gate, detail);
         if (verdict.kind == motion_api::Refusal::None) {
             home = ctrl->goHome();
         }
@@ -190,12 +193,12 @@ esp_err_t http_motion_rate(httpd_req_t *req)
     if (!ctrl) {
         return http_send_error(req, HttpError::Internal, "internal");
     }
-    /* Без шины и без допуска: не двигает голову и не трогает Hold/Lease. Замок устройства
-       не нужен, запись NVS не должна ждать UART; доступна и во время OTA (в контракте нет 503). */
-    ctrl->setDefaultRate(rate);
+    if (!ctrl->setDefaultRate(rate)) {
+        return http_send_error(req, HttpError::Internal, "default rate storage failed");
+    }
 
     char data[32];
-    if (motion_api::renderRate(ctrl->defaultRate(), data, sizeof(data)) == 0) {
+    if (motion_api::renderRate(rate, data, sizeof(data)) == 0) {
         return http_send_error(req, HttpError::Buffer, "response buffer");
     }
     return http_finish_ok(req, caller, data);

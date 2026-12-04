@@ -3,6 +3,7 @@
 #include "http_json.h"
 
 #include <cctype>
+#include <climits>
 #include <cstdio>
 #include <cstring>
 
@@ -10,18 +11,19 @@ namespace diag_api {
 
 namespace {
 
-bool headCommandShape(const char *s)
+bool asciiLetter(char c)
 {
-    if (!s || s[0] == '\0') {
-        return false;
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+}
+
+bool alnumShape(const char *s, size_t max_len)
+{
+    if (!s) {
+        return true;
     }
-    if (!std::isalpha(static_cast<unsigned char>(s[0]))) {
-        return false;
-    }
-    size_t n = 1;
-    for (; s[n] != '\0'; ++n) {
-        const unsigned char c = static_cast<unsigned char>(s[n]);
-        if (n > 16 || !std::isalnum(c)) {
+    for (size_t i = 0; s[i] != '\0'; ++i) {
+        const char c = s[i];
+        if (i >= max_len || !(asciiLetter(c) || (c >= '0' && c <= '9'))) {
             return false;
         }
     }
@@ -30,39 +32,7 @@ bool headCommandShape(const char *s)
 
 bool cameraCommandShape(const char *s)
 {
-    if (!s) {
-        return false;
-    }
-    const size_t n = std::strlen(s);
-    if (n < 3 || n > 8) {
-        return false;
-    }
-    if (!std::isalpha(static_cast<unsigned char>(s[0]))) {
-        return false;
-    }
-    for (size_t i = 1; i < n; ++i) {
-        if (!std::isalnum(static_cast<unsigned char>(s[i]))) {
-            return false;
-        }
-    }
-    return true;
-}
-
-bool payloadShape(const char *s, size_t max_len)
-{
-    if (!s) {
-        return true;
-    }
-    const size_t n = std::strlen(s);
-    if (n > max_len) {
-        return false;
-    }
-    for (size_t i = 0; i < n; ++i) {
-        if (!std::isalnum(static_cast<unsigned char>(s[i]))) {
-            return false;
-        }
-    }
-    return true;
+    return s && std::strlen(s) == 3 && asciiLetter(s[0]) && alnumShape(s, 3);
 }
 
 bool eqNoCase(const char *a, const char *b)
@@ -149,6 +119,13 @@ bool isBlockedVelocityHeadFrame(const char *command, const char *payload)
     return isBlockedVelocityLine(line);
 }
 
+bool validHeadRawFrame(const char *command, const char *payload)
+{
+    return command && asciiLetter(command[0]) &&
+           alnumShape(command, sizeof(HeadFrameBody::command) - 1) &&
+           alnumShape(payload, sizeof(HeadFrameBody::payload) - 1);
+}
+
 bool parseHeadFrame(const cJSON *root, HeadFrameBody *out)
 {
     if (!root || !out || !cJSON_IsObject(root)) {
@@ -159,19 +136,19 @@ bool parseHeadFrame(const cJSON *root, HeadFrameBody *out)
         return false;
     }
     const cJSON *cmd = cJSON_GetObjectItemCaseSensitive(root, "command");
-    if (!cJSON_IsString(cmd) || cmd->valuestring == nullptr || !headCommandShape(cmd->valuestring)) {
+    const cJSON *payload = cJSON_GetObjectItemCaseSensitive(root, "payload");
+    if (!cJSON_IsString(cmd) || (payload && !cJSON_IsString(payload))) {
+        return false;
+    }
+    const char *payload_text = payload ? payload->valuestring : nullptr;
+    if (!validHeadRawFrame(cmd->valuestring, payload_text)) {
         return false;
     }
     HeadFrameBody body{};
     std::snprintf(body.command, sizeof(body.command), "%s", cmd->valuestring);
-    const cJSON *payload = cJSON_GetObjectItemCaseSensitive(root, "payload");
-    if (payload != nullptr) {
-        if (!cJSON_IsString(payload) || payload->valuestring == nullptr ||
-            !payloadShape(payload->valuestring, sizeof(body.payload) - 1)) {
-            return false;
-        }
-        body.has_payload = payload->valuestring[0] != '\0';
-        std::snprintf(body.payload, sizeof(body.payload), "%s", payload->valuestring);
+    if (payload_text && *payload_text) {
+        body.has_payload = true;
+        std::snprintf(body.payload, sizeof(body.payload), "%s", payload_text);
     }
     const cJSON *await_item = cJSON_GetObjectItemCaseSensitive(root, "await_reply");
     if (await_item != nullptr) {
@@ -202,7 +179,7 @@ bool parseCameraFrame(const cJSON *root, CameraFrameBody *out)
     const cJSON *payload = cJSON_GetObjectItemCaseSensitive(root, "payload");
     if (payload != nullptr) {
         if (!cJSON_IsString(payload) || payload->valuestring == nullptr ||
-            !payloadShape(payload->valuestring, sizeof(body.payload) - 1)) {
+            !alnumShape(payload->valuestring, sizeof(body.payload) - 1)) {
             return false;
         }
         body.has_payload = payload->valuestring[0] != '\0';
@@ -306,42 +283,28 @@ size_t renderStatusByte(uint8_t code, char *out, size_t cap)
     return renderFault(code, out, cap);
 }
 
+namespace {
+
+size_t renderTextObject(const char *key, const char *text, char *out, size_t cap)
+{
+    if (!out || cap == 0 || cap > INT_MAX) {
+        return 0;
+    }
+    cJSON object{};
+    object.type = cJSON_Object;
+    cJSON field{};
+    field.type = cJSON_String;
+    field.string = const_cast<char *>(key);
+    field.valuestring = const_cast<char *>(text ? text : "");
+    object.child = &field;
+    return cJSON_PrintPreallocated(&object, out, static_cast<int>(cap), false) ? std::strlen(out) : 0;
+}
+
+} // namespace
+
 size_t renderVersion(const char *text, char *out, size_t cap)
 {
-    if (!out || cap < 16) {
-        return 0;
-    }
-    const char *value = text ? text : "";
-    size_t o = 0;
-    out[o++] = '{';
-    out[o++] = '"';
-    out[o++] = 'v';
-    out[o++] = 'e';
-    out[o++] = 'r';
-    out[o++] = 's';
-    out[o++] = 'i';
-    out[o++] = 'o';
-    out[o++] = 'n';
-    out[o++] = '"';
-    out[o++] = ':';
-    out[o++] = '"';
-    for (size_t i = 0; value[i] != '\0' && o + 2 < cap; ++i) {
-        const char c = value[i];
-        if (c == '"' || c == '\\') {
-            if (o + 2 >= cap) {
-                return 0;
-            }
-            out[o++] = '\\';
-        }
-        out[o++] = c;
-    }
-    if (o + 2 >= cap) {
-        return 0;
-    }
-    out[o++] = '"';
-    out[o++] = '}';
-    out[o] = '\0';
-    return o;
+    return renderTextObject("version", text, out, cap);
 }
 
 size_t renderProtocolAccess(ProtocolAccessMode access, char *out, size_t cap)
@@ -355,38 +318,7 @@ size_t renderProtocolAccess(ProtocolAccessMode access, char *out, size_t cap)
 
 size_t renderFrameReply(const FrameResult &result, char *out, size_t cap)
 {
-    if (!out || cap < 12) {
-        return 0;
-    }
-    const char *reply = result.reply;
-    size_t o = 0;
-    out[o++] = '{';
-    out[o++] = '"';
-    out[o++] = 'r';
-    out[o++] = 'e';
-    out[o++] = 'p';
-    out[o++] = 'l';
-    out[o++] = 'y';
-    out[o++] = '"';
-    out[o++] = ':';
-    out[o++] = '"';
-    for (size_t i = 0; reply[i] != '\0' && o + 2 < cap; ++i) {
-        const char c = reply[i];
-        if (c == '"' || c == '\\') {
-            if (o + 2 >= cap) {
-                return 0;
-            }
-            out[o++] = '\\';
-        }
-        out[o++] = c;
-    }
-    if (o + 2 >= cap) {
-        return 0;
-    }
-    out[o++] = '"';
-    out[o++] = '}';
-    out[o] = '\0';
-    return o;
+    return renderTextObject("reply", result.reply, out, cap);
 }
 
 void formatReplyAscii(const uint8_t *rx, size_t n, char *out, size_t cap)

@@ -6,6 +6,7 @@
 
 #include "esp_http_server.h"
 #include "http_body.h"
+#include "http_json.h"
 
 namespace {
 
@@ -47,40 +48,6 @@ ErrMap map_error(HttpError err)
     return {"500 Internal Server Error", "internal"};
 }
 
-void json_escape(const char *in, char *out, size_t cap)
-{
-    if (!out || cap == 0) {
-        return;
-    }
-    size_t o = 0;
-    if (!in) {
-        out[0] = '\0';
-        return;
-    }
-    for (size_t i = 0; in[i] != '\0' && o + 1 < cap; ++i) {
-        const unsigned char c = static_cast<unsigned char>(in[i]);
-        if (c == '"' || c == '\\') {
-            if (o + 2 >= cap) {
-                break;
-            }
-            out[o++] = '\\';
-            out[o++] = static_cast<char>(c);
-        } else if (c < 0x20) {
-            if (o + 6 >= cap) {
-                break;
-            }
-            const int n = snprintf(out + o, cap - o, "\\u%04X", c);
-            if (n <= 0) {
-                break;
-            }
-            o += static_cast<size_t>(n);
-        } else {
-            out[o++] = static_cast<char>(c);
-        }
-    }
-    out[o] = '\0';
-}
-
 esp_err_t send_json(httpd_req_t *req, const char *status, const char *body)
 {
     if (!req || !status || !body) {
@@ -101,20 +68,8 @@ esp_err_t send_json(httpd_req_t *req, const char *status, const char *body)
 esp_err_t send_error_text(httpd_req_t *req, const char *status, const char *code, const char *message,
                           const char *details_json = nullptr)
 {
-    char esc[160];
-    json_escape(message ? message : "", esc, sizeof(esc));
     char buf[448];
-    int n = 0;
-    if (details_json != nullptr && details_json[0] != '\0') {
-        n = snprintf(buf, sizeof(buf),
-                     "{\"ok\":false,\"error\":{\"code\":\"%s\",\"message\":\"%s\",\"details\":%s}}",
-                     code, esc, details_json);
-    } else {
-        n = snprintf(buf, sizeof(buf),
-                     "{\"ok\":false,\"error\":{\"code\":\"%s\",\"message\":\"%s\"}}",
-                     code, esc);
-    }
-    if (n <= 0 || static_cast<size_t>(n) >= sizeof(buf)) {
+    if (!http_render_error(code, message, details_json, buf, sizeof(buf))) {
         return ESP_FAIL;
     }
     return send_json(req, status, buf);

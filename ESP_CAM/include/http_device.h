@@ -39,8 +39,14 @@ bool http_require_caller(httpd_req_t *req, Caller *caller, esp_err_t *sent);
 bool http_require_body(httpd_req_t *req, HttpBody *body, esp_err_t *sent);
 
 /** Флаг головы/камеры false → 403 unsupported, details.capability = capability_key. */
+bool http_send_unsupported(httpd_req_t *req, const char *capability_key, esp_err_t *sent);
 bool http_require_head_cap(httpd_req_t *req, Cap cap, const char *capability_key, esp_err_t *sent);
 bool http_require_cam_cap(httpd_req_t *req, Cap cap, const char *capability_key, esp_err_t *sent);
 
 /** Успех: продлить idle только для operator, затем 200 {"ok":true,"data":data_json}. */
 esp_err_t http_finish_ok(httpd_req_t *req, Caller caller, const char *data_json);
+
+/** Check immediately before a bus operation, under DeviceLock. */
+MotionGate http_bus_admit(httpd_req_t *req, Caller caller);
+/** Map a failed bus admission after releasing DeviceLock. */
+bool http_bus_ok(httpd_req_t *req, MotionGate gate, esp_err_t *sent);

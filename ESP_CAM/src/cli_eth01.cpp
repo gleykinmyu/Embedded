@@ -17,6 +17,7 @@
 #include "lwip/inet.h"
 #include "lwip/ip_addr.h"
 #include "ph350_ctrl.h"
+#include "ota_busy.h"
 #include "ping/ping_sock.h"
 #include "protocol/pt_types.hpp"
 
@@ -283,7 +284,7 @@ int CliEth01::cmd_pan(void *ctx, int argc, char **argv) {
     {
         Ph350Ctrl::DeviceLock dev(cli->pt_);
         if (strcmp(argv[1], "stop") == 0) {
-            st = cli->pt_.stopAxis(pt::Axis::Pan);
+            st = otaIsBusy() ? ccam::Status::Io : cli->pt_.stopAxis(pt::Axis::Pan);
             ran = true;
         } else if (strcmp(argv[1], "left") == 0) {
             const uint8_t rate = rate_arg(cli->pt_, argc, argv, 2);
@@ -318,7 +319,7 @@ int CliEth01::cmd_tilt(void *ctx, int argc, char **argv) {
     {
         Ph350Ctrl::DeviceLock dev(cli->pt_);
         if (strcmp(argv[1], "stop") == 0) {
-            st = cli->pt_.stopAxis(pt::Axis::Tilt);
+            st = otaIsBusy() ? ccam::Status::Io : cli->pt_.stopAxis(pt::Axis::Tilt);
             ran = true;
         } else if (strcmp(argv[1], "up") == 0) {
             const uint8_t rate = rate_arg(cli->pt_, argc, argv, 2);
@@ -349,7 +350,7 @@ int CliEth01::cmd_stop(void *ctx, int argc, char **argv) {
     ccam::Status st;
     {
         Ph350Ctrl::DeviceLock dev(cli->pt_);
-        st = cli->pt_.stopLegacy();
+        st = otaIsBusy() ? ccam::Status::Io : cli->pt_.stopLegacy();
     }
     print_st(st);
     return 0;
@@ -366,10 +367,10 @@ int CliEth01::cmd_power(void *ctx, int argc, char **argv) {
     {
         Ph350Ctrl::DeviceLock dev(cli->pt_);
         if (strcmp(argv[1], "on") == 0) {
-            st = cli->pt_.pt().power(pt::PowerMode::On);
+            st = otaIsBusy() ? ccam::Status::Io : cli->pt_.pt().power(pt::PowerMode::On);
             ran = true;
         } else if (strcmp(argv[1], "off") == 0) {
-            st = cli->pt_.pt().power(pt::PowerMode::Off);
+            st = otaIsBusy() ? ccam::Status::Io : cli->pt_.pt().power(pt::PowerMode::Off);
             ran = true;
         }
     }
@@ -407,7 +408,10 @@ int CliEth01::cmd_speed(void *ctx, int argc, char **argv) {
         printf("speed 1..100\n");
         return 1;
     }
-    cli->pt_.setDefaultRate(static_cast<uint8_t>(n));
+    if (!cli->pt_.setDefaultRate(static_cast<uint8_t>(n))) {
+        printf("speed settings storage failed\n");
+        return 1;
+    }
     printf("speed=%u\n", static_cast<unsigned>(cli->pt_.defaultRate()));
     return 0;
 }
@@ -429,11 +433,11 @@ int CliEth01::cmd_preset(void *ctx, int argc, char **argv) {
         Ph350Ctrl::DeviceLock dev(cli->pt_);
         if (strcmp(argv[1], "recall") == 0) {
             if (admit_move(cli->http_, st)) {
-                st = cli->pt_.recallPreset(static_cast<uint8_t>(n)).status;
+                st = cli->pt_.recallPreset(static_cast<uint8_t>(n));
             }
             ran = true;
         } else if (strcmp(argv[1], "save") == 0) {
-            st = cli->pt_.storePreset(static_cast<uint8_t>(n));
+            st = otaIsBusy() ? ccam::Status::Io : cli->pt_.storePreset(static_cast<uint8_t>(n));
             ran = true;
         }
     }
@@ -454,7 +458,7 @@ int CliEth01::cmd_pos(void *ctx, int argc, char **argv) {
     bool show_pt = false;
     {
         Ph350Ctrl::DeviceLock dev(cli->pt_);
-        st = cli->pt_.pt().requestPosition(pos);
+        st = otaIsBusy() ? ccam::Status::Io : cli->pt_.pt().requestPosition(pos);
         show_pt = cli->pt_.ptCaps().pt_pos;
     }
     if (st != ccam::Status::Ok) {
@@ -482,6 +486,10 @@ int CliEth01::cmd_raw(void *ctx, int argc, char **argv) {
         ++cmd;
     }
     const char *payload = (argc >= 3) ? argv[2] : nullptr;
+    if (argc > 3 || !diag_api::validHeadRawFrame(cmd, payload)) {
+        printf("raw <CMD> [payload]   example: raw O 1\n");
+        return 1;
+    }
     if (diag_api::isBlockedVelocityHeadFrame(cmd, payload)) {
         printf("use pan/tilt commands; raw velocity frames are not tracked by the watchdog\n");
         return 1;
@@ -494,6 +502,7 @@ int CliEth01::cmd_raw(void *ctx, int argc, char **argv) {
         /* Сырой кадр не обновляет состояние движения. Конец сессии применяется до кадра. */
         if (admit_move(cli->http_, st)) {
             st = cli->pt_.pt().transactCommand(cmd, payload, rx, sizeof(rx), &n, ccam::kDefaultRxTimeoutMs);
+            cli->pt_.notePossiblePresetMotion(st == ccam::Status::Buffer ? ccam::Status::Io : st);
         }
     }
     if (st != ccam::Status::Ok) {

@@ -569,11 +569,13 @@ Status PtDeviceBase::requestLatestPreset(uint8_t& preset)
         return st;
     }
 
-    const int tens =
-        (pos < response_len && response[pos] >= '0' && response[pos] <= '9') ? (response[pos] - '0') : 0;
-    const int ones = (pos + 1 < response_len && response[pos + 1] >= '0' && response[pos + 1] <= '9')
-        ? (response[pos + 1] - '0')
-        : 0;
+    if (response_len != pos + 3 || response[pos + 2] != kPtCr ||
+        response[pos] < '0' || response[pos] > '9' ||
+        response[pos + 1] < '0' || response[pos + 1] > '9') {
+        return Status::Io;
+    }
+    const int tens = response[pos] - '0';
+    const int ones = response[pos + 1] - '0';
     preset = static_cast<uint8_t>(tens * 10 + ones);
     return Status::Ok;
 }
@@ -694,19 +696,26 @@ Status PtDeviceBase::requestSoftwareVersion(char* out, size_t out_cap)
         return st;
     }
 
-    size_t copy_len = response_len;
-    if (copy_len > 0 && response[copy_len - 1] == kPtCr) {
-        --copy_len;
+    if (response_len == 0 || response[response_len - 1] != kPtCr) {
+        return Status::Io;
     }
+    size_t copy_len = response_len - 1;
     if (copy_len <= pos) {
         out[0] = '\0';
         return Status::Ok;
     }
 
     copy_len -= pos;
-    const size_t n = (copy_len < out_cap - 1) ? copy_len : out_cap - 1;
-    std::memcpy(out, &response[pos], n);
-    out[n] = '\0';
+    if (copy_len >= out_cap) {
+        return Status::Buffer;
+    }
+    for (size_t i = 0; i < copy_len; ++i) {
+        if (response[pos + i] == 0 || response[pos + i] > 0x7f) {
+            return Status::Io;
+        }
+    }
+    std::memcpy(out, &response[pos], copy_len);
+    out[copy_len] = '\0';
     return Status::Ok;
 }
 

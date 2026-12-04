@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+
 #include "devices/camera_device.hpp"
 #include "devices/device_caps.hpp"
 #include "devices/device_types.hpp"
@@ -71,8 +73,13 @@ public:
     ccam::devices::CameraModelId camModel() const { return cam_id_; }
 
     /** Сменить модели (сразу + NVS). */
-    bool setModels(ccam::devices::PtModelId pt, ccam::devices::CameraModelId cam,
-                   bool persist = true);
+    struct ModelChange {
+        enum class Result { Applied, Unsupported, StopFailed, StorageFailed };
+        Result result;
+        ccam::Status stop_status{ccam::Status::Ok};
+    };
+    ModelChange setModels(ccam::devices::PtModelId pt, ccam::devices::CameraModelId cam,
+                          bool persist = true);
 
     ccam::devices::PtCaps ptCaps() const { return pt_->capabilities(); }
     ccam::devices::CamCaps camCaps() const { return cam_->capabilities(); }
@@ -98,7 +105,8 @@ public:
     };
     void copyHealth(HealthView &out) const;
 
-    TaskHandle_t healthTaskHandle() const { return health_task_; }
+    TaskHandle_t healthTaskHandle() const { return health_task_.load(); }
+    void setSessionWatchReady() { session_watch_ready_ = true; }
     void noteHeadFault(uint8_t code);
     void clearHeadFault();
 
@@ -107,7 +115,6 @@ public:
      * DeviceLock при каждом изменении MotionAxes; чтение шину и DeviceLock не ждёт.
      */
     using MotionView = motion_api::MotionView;
-    void copyMotion(MotionView &out) const;
 
     /**
      * Поколение объектов pt/cam. Читать только под DeviceLock.
@@ -116,27 +123,45 @@ public:
     uint32_t deviceEpoch() const { return device_epoch_; }
 
     /** UI/CLI скорость в %: 1=медленно .. 100=быстро (для ±move). */
-    uint8_t defaultRate() const { return rate_; }
-    void setDefaultRate(uint8_t rate_1_to_100, bool persist = true);
+    uint8_t defaultRate() const { return rate_.load(); }
+    bool setDefaultRate(uint8_t rate_1_to_100, bool persist = true);
 
     /**
-     * Latest preset (RAM): номер последнего #S/#R, и флаг «голова ещё на нём».
+     * Под DeviceLock. Latest preset (RAM): номер последнего #S/#R, и флаг «голова ещё на нём».
      * Pan/Tilt/Zoom сбрасывают atLatest; номер остаётся.
      */
-    uint8_t latestPreset() const { return latest_preset_; }
-    bool atLatest() const { return at_latest_ && latest_preset_ >= 1; }
+    uint8_t latestPreset() const { return preset_.latest; }
+    bool atLatest() const { return preset_.active; }
     void noteLatestPreset(uint8_t preset_1_to_99);
-    void clearAtLatest();
+    void noteLatestPresetReadback(uint8_t preset);
+    /** Под DeviceLock после команды, способной изменить положение. */
+    void notePossiblePresetMotion(ccam::Status status);
 
     /** Инверсии осей (NVS). */
-    void setAxisInvert(const pt::AxisInvert& inv, bool persist = true);
+    bool setAxisInvert(const pt::AxisInvert& inv, bool persist = true);
     const pt::AxisInvert& axisInvert() const { return pt_->axisInvert(); }
 
     /** Лимит стороны по последнему ответу #L/#LC (NVS). Unknown — ответа ещё не было. */
     enum class LimitState : uint8_t { Unknown = 0, Release = 1, Set = 2 };
     /** axis — логическая сторона, как в toggleLimitation/setLimitationControl. */
-    void noteLimit(ccam::LimitAxis axis, ccam::Limitation state);
+    bool noteLimit(ccam::LimitAxis axis, ccam::Limitation state);
     LimitState limitState(ccam::LimitAxis axis) const;
+
+    struct StatusView {
+        ccam::devices::PtModelId pt_model{};
+        ccam::devices::CameraModelId cam_model{};
+        ccam::devices::PtCaps pt_caps{};
+        ccam::devices::CamCaps cam_caps{};
+        char pt_label[32]{};
+        char cam_label[32]{};
+        pt::AxisInvert invert{};
+        head_api::PresetState preset{};
+        LimitState limit_up{};
+        LimitState limit_down{};
+        LimitState limit_left{};
+        LimitState limit_right{};
+    };
+    void copyStatus(StatusView &status, HealthView &health, MotionView &motion) const;
 
     /** 1..100% + знак → int8_t для move() (−100..+100). */
     static int8_t rateToSigned(uint8_t rate_1_to_100, int sign);
@@ -168,11 +193,12 @@ public:
     motion_api::HomeResult goHome();
 
     /** halt → recall → noteLatestPreset (REST, legacy, CLI). */
-    head_api::RecallResult recallPreset(uint8_t preset_1_to_99);
+    ccam::Status recallPreset(uint8_t preset_1_to_99);
     ccam::Status storePreset(uint8_t preset_1_to_99);
     ccam::Status deletePreset(uint8_t preset_1_to_99);
-    /** clearAtLatest, STOP pan/tilt, setPT (IntegratedPtz). */
+    /** STOP pan/tilt, setPT (IntegratedPtz), обновляет состояние пресета. */
     ccam::Status setAbsoluteAim(uint16_t pan, uint16_t tilt);
+    ccam::Status setAbsoluteZoom(uint16_t zoom);
 
     static const char* statusText(ccam::Status st);
 
@@ -195,17 +221,17 @@ private:
     static bool otaHalt(void *ctx);
     static void healthTask(void* arg);
     void loadSettings();
-    void saveSettings() const;
-    void saveLimits() const;
+    bool saveModels() const;
     uint8_t physLimitIndex(ccam::LimitAxis axis) const;
     void destroyDevices();
-    /** false — STOP четырёх осей не удался, объекты не уничтожаются. */
-    bool constructDevices(ccam::devices::PtModelId pt, ccam::devices::CameraModelId cam);
+    /** При ошибке STOP объекты не уничтожаются. */
+    ccam::Status constructDevices(ccam::devices::PtModelId pt, ccam::devices::CameraModelId cam,
+                                  bool stop_previous = true);
     void startHealthTask();
     void publishHealth();
+    void publishStatus(bool reset_health = false);
     /** Под DeviceLock после каждого изменения MotionAxes. */
     void publishMotion();
-    void saveRate() const;
 
     static constexpr size_t kPtSize = ph350_detail::MaxN<
         sizeof(ccam::devices::Ph350Pt), sizeof(ccam::devices::Ph360Pt),
@@ -237,21 +263,23 @@ private:
     ccam::devices::PtModelId pt_id_{ccam::devices::PtModelId::Ph350};
     ccam::devices::CameraModelId cam_id_{ccam::devices::CameraModelId::E650};
 
-    uint8_t rate_{60};
-    uint8_t latest_preset_{0};
-    bool at_latest_{false};
+    FreertosLock rate_lock_{};
+    std::atomic<uint8_t> rate_{60};
+    head_api::PresetState preset_{};
     pt::AxisInvert invert_{};
     /** По 2 бита на физическую #L-ось 1..4 (bit 2*(n-1)), значения LimitState. */
     uint8_t limits_{0};
 
     ccam::devices::PtLinkHealth health_{1000, 3};
     mutable portMUX_TYPE health_mux_ = portMUX_INITIALIZER_UNLOCKED;
+    StatusView status_view_{};
     HealthView health_view_{};
     MotionView motion_view_{};
     SemaphoreHandle_t dev_mu_{};
     MotionAxes motion_{};
     uint32_t device_epoch_{0};
-    TaskHandle_t health_task_{nullptr};
-    volatile bool health_run_{false};
-    volatile bool health_alive_{false};
+    std::atomic<TaskHandle_t> health_task_{nullptr};
+    std::atomic<bool> session_watch_ready_{false};
+    std::atomic<bool> health_run_{false};
+    std::atomic<bool> health_alive_{false};
 };

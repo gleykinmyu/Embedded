@@ -44,6 +44,16 @@ struct MotionCommand {
  */
 bool parseMotionCommand(const cJSON *root, MotionCommand *out);
 
+inline bool startsMotion(const MotionCommand &cmd)
+{
+    for (size_t i = 0; i < kAxisCount; ++i) {
+        if (cmd.present[i] && cmd.speed[i] != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /** Только "rate": целое 1..100. */
 bool parseRate(const cJSON *root, uint8_t *out);
 

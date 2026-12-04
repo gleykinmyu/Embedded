@@ -51,5 +51,5 @@ bool http_ota_busy();
 RawAccess http_raw_access();
 void http_set_raw_access(RawAccess access);
 void http_load_raw_access();
-void http_persist_raw_access(RawAccess access);
+bool http_persist_raw_access(RawAccess access);
 bool http_raw_allowed(Caller caller);

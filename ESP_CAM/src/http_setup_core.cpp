@@ -10,7 +10,7 @@ namespace setup_api {
 namespace {
 
 static const char *const kHeadModels[] = {
-    "ph350", "ph360", "ph650", "ph405", "he130", "he870", "ue150", "iptz", nullptr,
+    "ph350", "ph360", "ph650", "ph405", "he130", "he870", "ue150", nullptr,
 };
 static const char *const kCamModels[] = {"e650", "e600", "he130", "he870", "ue150", nullptr};
 
@@ -367,23 +367,26 @@ bool parseIpv4Decimal(const char *s, uint32_t *out)
 
 bool isContiguousSubnetMask(uint32_t mask)
 {
-    if (mask == 0) {
+    const uint32_t prefix = ((mask & 0x000000FFu) << 24) | ((mask & 0x0000FF00u) << 8) |
+                            ((mask & 0x00FF0000u) >> 8) | ((mask & 0xFF000000u) >> 24);
+    return prefix != 0 && (prefix | (prefix - 1u)) == 0xFFFFFFFFu;
+}
+
+bool isInterfaceAddress(uint32_t ip, uint32_t mask)
+{
+    if (ip == 0 || ip == 0xFFFFFFFFu || !isContiguousSubnetMask(mask)) {
         return false;
     }
-    bool seen_one = false;
-    bool seen_zero_after_one = false;
-    for (int i = 31; i >= 0; --i) {
-        const bool bit = ((mask >> i) & 1u) != 0;
-        if (bit) {
-            if (seen_zero_after_one) {
-                return false;
-            }
-            seen_one = true;
-        } else if (seen_one) {
-            seen_zero_after_one = true;
-        }
-    }
-    return seen_one;
+    const uint32_t host = ip & ~mask;
+    // /31 has no ordinary host addresses. A /32 may be used without a gateway.
+    return mask == 0xFFFFFFFFu || (host != 0 && host != ~mask);
+}
+
+bool isSubnetGateway(uint32_t ip, uint32_t mask, uint32_t gateway)
+{
+    return gateway == 0 ||
+           (isInterfaceAddress(gateway, mask) && gateway != ip &&
+            (ip & mask) == (gateway & mask));
 }
 
 bool parseNetworkConfig(const cJSON *root, NetworkBody *out)
@@ -421,15 +424,15 @@ bool parseNetworkConfig(const cJSON *root, NetworkBody *out)
     return true;
 }
 
-void formatIpv4(uint32_t host_order, char *out, size_t cap)
+void formatIpv4(uint32_t address, char *out, size_t cap)
 {
     if (!out || cap < 8) {
         return;
     }
-    const uint8_t o0 = static_cast<uint8_t>(host_order & 0xFFu);
-    const uint8_t o1 = static_cast<uint8_t>((host_order >> 8) & 0xFFu);
-    const uint8_t o2 = static_cast<uint8_t>((host_order >> 16) & 0xFFu);
-    const uint8_t o3 = static_cast<uint8_t>((host_order >> 24) & 0xFFu);
+    const uint8_t o0 = static_cast<uint8_t>(address & 0xFFu);
+    const uint8_t o1 = static_cast<uint8_t>((address >> 8) & 0xFFu);
+    const uint8_t o2 = static_cast<uint8_t>((address >> 16) & 0xFFu);
+    const uint8_t o3 = static_cast<uint8_t>((address >> 24) & 0xFFu);
     std::snprintf(out, cap, "%u.%u.%u.%u", o0, o1, o2, o3);
 }
 

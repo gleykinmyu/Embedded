@@ -82,22 +82,29 @@ esp_err_t http_get_aim(httpd_req_t *req)
     uint16_t pan = 0;
     uint16_t tilt = 0;
     ccam::Status st = ccam::Status::Ok;
+    MotionGate gate;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
-        auto &head = ctrl->pt();
-        pt::Position pos{};
-        st = view == head_api::AimViewKind::Control ? head.requestPosition(pos)
-                                                    : head.requestPositionDisplay(pos);
-        if (st == ccam::Status::Ok) {
-            pan = pos.pt.pan;
-            tilt = pos.pt.tilt;
+        gate = http_bus_admit(req, caller);
+        if (gate == MotionGate::Proceed) {
+            auto &head = ctrl->pt();
+            pt::Position pos{};
+            st = view == head_api::AimViewKind::Control ? head.requestPosition(pos)
+                                                        : head.requestPositionDisplay(pos);
+            if (st == ccam::Status::Ok) {
+                pan = pos.pt.pan;
+                tilt = pos.pt.tilt;
+            }
         }
+    }
+    if (!http_bus_ok(req, gate, &sent)) {
+        return sent;
     }
     if (st != ccam::Status::Ok) {
         return http_send_device_failure(req, st, nullptr);
     }
     char data[48];
-    if (head_api::renderAimReading(pan, tilt, data, sizeof(data)) == 0) {
+    if (head_api::renderAimReading(view, pan, tilt, data, sizeof(data)) == 0) {
         return http_send_error(req, HttpError::Buffer, "response buffer");
     }
     return http_finish_ok(req, caller, data);
@@ -139,7 +146,8 @@ esp_err_t http_put_aim(httpd_req_t *req)
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
         ccam::Status detail = ccam::Status::Ok;
-        verdict = head_api::verdictOfGate(owner->admitMotion(req, &detail), detail);
+        const MotionGate gate = owner->admitMotion(req, &detail);
+        verdict = head_api::verdictOfGate(gate, detail);
         if (verdict.kind == head_api::Refusal::None) {
             st = ctrl->setAbsoluteAim(target.pan, target.tilt);
         }
@@ -178,16 +186,23 @@ esp_err_t http_get_optics(httpd_req_t *req)
 
     head_api::OpticsReading reading{};
     ccam::Status st = ccam::Status::Ok;
+    MotionGate gate;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
-        auto &head = ctrl->pt();
-        st = head.getZoom(reading.zoom);
-        if (st == ccam::Status::Ok) {
-            st = head.getFocus(reading.focus);
+        gate = http_bus_admit(req, caller);
+        if (gate == MotionGate::Proceed) {
+            auto &head = ctrl->pt();
+            st = head.getZoom(reading.zoom);
+            if (st == ccam::Status::Ok) {
+                st = head.getFocus(reading.focus);
+            }
+            if (st == ccam::Status::Ok) {
+                st = head.getIris(reading.iris);
+            }
         }
-        if (st == ccam::Status::Ok) {
-            st = head.getIris(reading.iris);
-        }
+    }
+    if (!http_bus_ok(req, gate, &sent)) {
+        return sent;
     }
     if (st != ccam::Status::Ok) {
         return http_send_device_failure(req, st, nullptr);
@@ -235,7 +250,8 @@ esp_err_t http_patch_optics(httpd_req_t *req)
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
         ccam::Status detail = ccam::Status::Ok;
-        verdict = head_api::verdictOfGate(owner->admitMotion(req, &detail), detail);
+        const MotionGate gate = owner->admitMotion(req, &detail);
+        verdict = head_api::verdictOfGate(gate, detail);
         if (verdict.kind == head_api::Refusal::None) {
             auto &head = ctrl->pt();
             outcome = head_api::applyOpticsPatch(
@@ -250,12 +266,9 @@ esp_err_t http_patch_optics(httpd_req_t *req)
                     }
                     return halt;
                 },
-                [&](uint16_t v) { return head.setZoom(v); },
+                [&](uint16_t v) { return ctrl->setAbsoluteZoom(v); },
                 [&](uint16_t v) { return head.setFocus(v); },
                 [&](uint16_t v) { return head.setIris(v); });
-            if (target.zoom || target.focus) {
-                ctrl->clearAtLatest();
-            }
         }
     }
     if (verdict.kind != head_api::Refusal::None) {
@@ -304,9 +317,16 @@ esp_err_t http_put_optics_position_control(httpd_req_t *req)
     }
 
     ccam::Status st = ccam::Status::Ok;
+    MotionGate gate;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
-        st = ctrl->pt().setLensCtrl(enabled.enabled ? ccam::Switch::On : ccam::Switch::Off);
+        gate = http_bus_admit(req, caller);
+        if (gate == MotionGate::Proceed) {
+            st = ctrl->pt().setLensCtrl(enabled.enabled ? ccam::Switch::On : ccam::Switch::Off);
+        }
+    }
+    if (!http_bus_ok(req, gate, &sent)) {
+        return sent;
     }
     if (st != ccam::Status::Ok) {
         return http_send_device_failure(req, st, nullptr);
@@ -339,10 +359,17 @@ esp_err_t http_get_presets(httpd_req_t *req)
 
     bool occupied[100] = {};
     ccam::Status st = ccam::Status::Ok;
+    MotionGate gate;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
-        auto *ipt = static_cast<ccam::devices::IntegratedPtzBase *>(&ctrl->pt());
-        st = ipt->requestPresetMap(occupied);
+        gate = http_bus_admit(req, caller);
+        if (gate == MotionGate::Proceed) {
+            auto *ipt = static_cast<ccam::devices::IntegratedPtzBase *>(&ctrl->pt());
+            st = ipt->requestPresetMap(occupied);
+        }
+    }
+    if (!http_bus_ok(req, gate, &sent)) {
+        return sent;
     }
     if (st != ccam::Status::Ok) {
         return http_send_device_failure(req, st, nullptr);
@@ -370,19 +397,22 @@ esp_err_t http_get_presets_latest(httpd_req_t *req)
     uint8_t number = 0;
     bool active = false;
     ccam::Status st = ccam::Status::Ok;
+    MotionGate gate;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
-        uint8_t p = 0;
-        st = ctrl->pt().requestLatestPreset(p);
-        if (st == ccam::Status::Ok) {
-            if (p >= 1) {
-                ctrl->noteLatestPreset(p);
-            } else {
-                ctrl->noteLatestPreset(0);
+        gate = http_bus_admit(req, caller);
+        if (gate == MotionGate::Proceed) {
+            uint8_t p = 0;
+            st = ctrl->pt().requestLatestPreset(p);
+            if (st == ccam::Status::Ok) {
+                ctrl->noteLatestPresetReadback(p);
+                number = p;
+                active = (p >= 1) && ctrl->atLatest();
             }
-            number = p;
-            active = (p >= 1) && ctrl->atLatest();
         }
+    }
+    if (!http_bus_ok(req, gate, &sent)) {
+        return sent;
     }
     if (st != ccam::Status::Ok) {
         return http_send_device_failure(req, st, nullptr);
@@ -412,11 +442,12 @@ esp_err_t http_post_preset_recall(httpd_req_t *req, uint8_t preset)
     }
 
     head_api::GateVerdict verdict;
-    head_api::RecallResult recall;
+    ccam::Status recall = ccam::Status::Ok;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
         ccam::Status detail = ccam::Status::Ok;
-        verdict = head_api::verdictOfGate(owner->admitMotion(req, &detail), detail);
+        const MotionGate gate = owner->admitMotion(req, &detail);
+        verdict = head_api::verdictOfGate(gate, detail);
         if (verdict.kind == head_api::Refusal::None) {
             recall = ctrl->recallPreset(preset);
         }
@@ -424,11 +455,8 @@ esp_err_t http_post_preset_recall(httpd_req_t *req, uint8_t preset)
     if (verdict.kind != head_api::Refusal::None) {
         return send_refusal(req, verdict);
     }
-    if (recall.status != ccam::Status::Ok) {
-        return http_send_device_failure(req, recall.status, nullptr);
-    }
-    if (!recall.verified) {
-        return http_send_device_failure(req, ccam::Status::Nack, "preset not occupied");
+    if (recall != ccam::Status::Ok) {
+        return http_send_device_failure(req, recall, nullptr);
     }
     char data[24];
     if (head_api::renderPresetNumber(preset, data, sizeof(data)) == 0) {
@@ -454,9 +482,16 @@ esp_err_t http_put_preset_store(httpd_req_t *req, uint8_t preset)
     }
 
     ccam::Status st = ccam::Status::Ok;
+    MotionGate gate;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
-        st = ctrl->storePreset(preset);
+        gate = http_bus_admit(req, caller);
+        if (gate == MotionGate::Proceed) {
+            st = ctrl->storePreset(preset);
+        }
+    }
+    if (!http_bus_ok(req, gate, &sent)) {
+        return sent;
     }
     if (st != ccam::Status::Ok) {
         return http_send_device_failure(req, st, nullptr);
@@ -485,9 +520,16 @@ esp_err_t http_delete_preset(httpd_req_t *req, uint8_t preset)
     }
 
     ccam::Status st = ccam::Status::Ok;
+    MotionGate gate;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
-        st = ctrl->deletePreset(preset);
+        gate = http_bus_admit(req, caller);
+        if (gate == MotionGate::Proceed) {
+            st = ctrl->deletePreset(preset);
+        }
+    }
+    if (!http_bus_ok(req, gate, &sent)) {
+        return sent;
     }
     if (st != ccam::Status::Ok) {
         return http_send_device_failure(req, st, nullptr);
@@ -527,9 +569,16 @@ esp_err_t http_put_preset_travel_path(httpd_req_t *req)
         return http_send_error(req, HttpError::Internal, "internal");
     }
     ccam::Status st = ccam::Status::Ok;
+    MotionGate gate;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
-        st = ctrl->pt().setPresetMode(path.mode);
+        gate = http_bus_admit(req, caller);
+        if (gate == MotionGate::Proceed) {
+            st = ctrl->pt().setPresetMode(path.mode);
+        }
+    }
+    if (!http_bus_ok(req, gate, &sent)) {
+        return sent;
     }
     if (st != ccam::Status::Ok) {
         return http_send_device_failure(req, st, nullptr);
@@ -569,9 +618,16 @@ esp_err_t http_put_preset_travel_speed(httpd_req_t *req)
         return http_send_error(req, HttpError::Internal, "internal");
     }
     ccam::Status st = ccam::Status::Ok;
+    MotionGate gate;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
-        st = ctrl->pt().setPresetSpeed(speed.speed);
+        gate = http_bus_admit(req, caller);
+        if (gate == MotionGate::Proceed) {
+            st = ctrl->pt().setPresetSpeed(speed.speed);
+        }
+    }
+    if (!http_bus_ok(req, gate, &sent)) {
+        return sent;
     }
     if (st != ccam::Status::Ok) {
         return http_send_device_failure(req, st, nullptr);
@@ -613,9 +669,16 @@ esp_err_t http_put_preset_travel_table(httpd_req_t *req)
     char hex[4];
     std::snprintf(hex, sizeof(hex), "%03X", table.value & 0xFFFu);
     ccam::Status st = ccam::Status::Ok;
+    MotionGate gate;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
-        st = ctrl->pt().setPresetSpeedUnit(hex);
+        gate = http_bus_admit(req, caller);
+        if (gate == MotionGate::Proceed) {
+            st = ctrl->pt().setPresetSpeedUnit(hex);
+        }
+    }
+    if (!http_bus_ok(req, gate, &sent)) {
+        return sent;
     }
     if (st != ccam::Status::Ok) {
         return http_send_device_failure(req, st, nullptr);

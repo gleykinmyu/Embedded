@@ -98,16 +98,21 @@ bool camera_up(httpd_req_t *req, Ph350Ctrl *ctrl, esp_err_t *sent)
 }
 
 struct BusResult {
+    MotionGate admission{MotionGate::Proceed};
     DeviceGuard guard{DeviceGuard::Ok};
     ccam::Status st{ccam::Status::Ok};
 };
 
 /** Один заход под DeviceLock: допуск по поколению и OTA, затем fn(камера). Ответа внутри нет. */
 template <class F>
-BusResult run_bus(Ph350Ctrl *ctrl, uint32_t epoch, F &&fn)
+BusResult run_bus(httpd_req_t *req, Caller caller, Ph350Ctrl *ctrl, uint32_t epoch, F &&fn)
 {
     BusResult r;
     Ph350Ctrl::DeviceLock dev(*ctrl);
+    r.admission = http_bus_admit(req, caller);
+    if (r.admission != MotionGate::Proceed) {
+        return r;
+    }
     r.guard = device_guard(epoch, ctrl->deviceEpoch(), http_ota_busy());
     if (r.guard == DeviceGuard::Ok) {
         r.st = fn(ctrl->cam());
@@ -118,6 +123,9 @@ BusResult run_bus(Ph350Ctrl *ctrl, uint32_t epoch, F &&fn)
 /** true — можно отвечать успехом. Иначе ответ отправлен, результат в *sent. */
 bool bus_ok(httpd_req_t *req, const BusResult &r, esp_err_t *sent)
 {
+    if (!http_bus_ok(req, r.admission, sent)) {
+        return false;
+    }
     if (r.guard == DeviceGuard::OtaBusy) {
         *sent = http_send_error(req, HttpError::OtaBusy, "ota busy");
         return false;
@@ -315,10 +323,6 @@ esp_err_t http_camera_get_values(httpd_req_t *req)
     bool phase_changed = false;
     camera_api::Phase phase = camera_api::Phase::Primary;
     while (stream.next(&index, &do_emit, &phase, &phase_changed)) {
-        if (!http_caller_pinned(req, &pin)) {
-            /* Сессия закончилась: поток обрывается без end, клиент увидит неполный ответ. */
-            return abort_stream();
-        }
         Ph350Ctrl::HealthView health;
         ctrl->copyHealth(health);
         if (!health.cam_tx) {
@@ -327,12 +331,17 @@ esp_err_t http_camera_get_values(httpd_req_t *req)
 
         camera_api::Sample sample;
         DeviceGuard guard = DeviceGuard::Ok;
+        bool authorized;
         {
             Ph350Ctrl::DeviceLock dev(*ctrl);
+            authorized = http_caller_pinned(req, &pin);
             guard = device_guard(snap.epoch, ctrl->deviceEpoch(), http_ota_busy());
-            if (guard == DeviceGuard::Ok) {
+            if (authorized && guard == DeviceGuard::Ok) {
                 stream.read(ctrl->cam(), index, &sample);
             }
+        }
+        if (!authorized) {
+            return abort_stream();
         }
         if (guard != DeviceGuard::Ok) {
             return close_stream(false, camera_api::EndReason::CameraUnavailable);
@@ -375,7 +384,7 @@ esp_err_t get_identity(httpd_req_t *req, bool version)
         return sent;
     }
     char text[24] = {};
-    const BusResult r = run_bus(ctrl, snap.epoch, [&](ccam::devices::CameraDeviceBase &cam) {
+    const BusResult r = run_bus(req, caller, ctrl, snap.epoch, [&](ccam::devices::CameraDeviceBase &cam) {
         return version ? cam.requestSoftwareVersion(text, sizeof(text)) : cam.requestModel(text, sizeof(text));
     });
     if (!bus_ok(req, r, &sent)) {
@@ -423,7 +432,7 @@ esp_err_t http_camera_get_osd(httpd_req_t *req)
         return sent;
     }
     char token[17] = {};
-    const BusResult r = run_bus(ctrl, snap.epoch, [&](ccam::devices::CameraDeviceBase &cam) {
+    const BusResult r = run_bus(req, caller, ctrl, snap.epoch, [&](ccam::devices::CameraDeviceBase &cam) {
         return camera_api::readOsdToken(cam, name, token);
     });
     if (!bus_ok(req, r, &sent)) {
@@ -473,7 +482,7 @@ esp_err_t http_camera_put_osd(httpd_req_t *req)
     if (!camera_up(req, ctrl, &sent)) {
         return sent;
     }
-    const BusResult r = run_bus(ctrl, snap.epoch, [&](ccam::devices::CameraDeviceBase &cam) {
+    const BusResult r = run_bus(req, caller, ctrl, snap.epoch, [&](ccam::devices::CameraDeviceBase &cam) {
         return ccam::devices::setOsdParam(cam, name, canon);
     });
     if (!bus_ok(req, r, &sent)) {
@@ -515,7 +524,7 @@ esp_err_t http_camera_put_menu(httpd_req_t *req)
     if (!camera_up(req, ctrl, &sent)) {
         return sent;
     }
-    const BusResult r = run_bus(ctrl, snap.epoch, [&](ccam::devices::CameraDeviceBase &cam) {
+    const BusResult r = run_bus(req, caller, ctrl, snap.epoch, [&](ccam::devices::CameraDeviceBase &cam) {
         return cam.setMenuOnOff(open ? ccam::Switch::On : ccam::Switch::Off);
     });
     if (!bus_ok(req, r, &sent)) {
@@ -557,7 +566,7 @@ esp_err_t http_camera_post_menu_key(httpd_req_t *req)
     if (!camera_up(req, ctrl, &sent)) {
         return sent;
     }
-    const BusResult r = run_bus(ctrl, snap.epoch, [&](ccam::devices::CameraDeviceBase &cam) {
+    const BusResult r = run_bus(req, caller, ctrl, snap.epoch, [&](ccam::devices::CameraDeviceBase &cam) {
         return camera_api::pressMenuKey(cam, key);
     });
     if (!bus_ok(req, r, &sent)) {
@@ -608,7 +617,7 @@ esp_err_t http_camera_write(httpd_req_t *req)
     if (!camera_up(req, ctrl, &sent)) {
         return sent;
     }
-    const BusResult r = run_bus(ctrl, snap.epoch, [&](ccam::devices::CameraDeviceBase &cam) {
+    const BusResult r = run_bus(req, caller, ctrl, snap.epoch, [&](ccam::devices::CameraDeviceBase &cam) {
         return camera_api::applyWrite(cam, cmd);
     });
     if (!bus_ok(req, r, &sent)) {
@@ -644,7 +653,7 @@ esp_err_t sample_balance(httpd_req_t *req, bool black)
     if (!camera_up(req, ctrl, &sent)) {
         return sent;
     }
-    const BusResult r = run_bus(ctrl, snap.epoch, [&](ccam::devices::CameraDeviceBase &cam) {
+    const BusResult r = run_bus(req, caller, ctrl, snap.epoch, [&](ccam::devices::CameraDeviceBase &cam) {
         return black ? cam.abcBalanceStart() : cam.awcStart();
     });
     if (!bus_ok(req, r, &sent)) {

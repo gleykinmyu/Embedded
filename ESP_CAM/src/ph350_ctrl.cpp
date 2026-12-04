@@ -69,6 +69,34 @@ constexpr char kKeyInv[] = "invert"; // bit0 pan,1 tilt,2 zoom,3 focus
 constexpr char kKeyPt[] = "pt_model";
 constexpr char kKeyCam[] = "cam_model";
 constexpr char kKeyLimits[] = "limits";
+constexpr char kKeyModelConfig[] = "models";
+
+struct ModelConfig {
+    char pt[12];
+    char cam[12];
+    uint8_t limits;
+};
+
+bool finish_settings_write(nvs_handle_t handle, esp_err_t err) {
+    if (err == ESP_OK) {
+        err = nvs_commit(handle);
+    }
+    nvs_close(handle);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "settings write failed: %s", esp_err_to_name(err));
+    }
+    return err == ESP_OK;
+}
+
+bool save_setting_byte(const char *key, uint8_t value) {
+    nvs_handle_t handle{};
+    const esp_err_t err = nvs_open(kNvsNs, NVS_READWRITE, &handle);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "settings open failed: %s", esp_err_to_name(err));
+        return false;
+    }
+    return finish_settings_write(handle, nvs_set_u8(handle, key, value));
+}
 
 template <typename T>
 T* place(void* storage, ccam::Transport& bus) {
@@ -124,32 +152,27 @@ Ph350Ctrl::DeviceLock::~DeviceLock() {
 Ph350Ctrl::Ph350Ctrl() : bus_(uart_, &Ph350Ctrl::nowMs, lock_) {
     dev_mu_ = xSemaphoreCreateMutex();
     constructDevices(pt_id_, cam_id_);
-}
-
-static void ota_quiesce(void *p)
-{
-    auto *self = static_cast<Ph350Ctrl *>(p);
-    if (self == nullptr) {
-        return;
-    }
-    Ph350Ctrl::DeviceLock lock(*self);
+    publishStatus(true);
 }
 
 bool Ph350Ctrl::otaHalt(void *p)
 {
     auto *self = static_cast<Ph350Ctrl *>(p);
-    if (self == nullptr || self->pt_ == nullptr) {
+    if (self == nullptr) {
         return false;
     }
     DeviceLock lock(*self);
-    /* otaIsBusy уже true: это не новая скорость, а обязательный STOP до flash. */
-    const ccam::Status st = self->motion_.haltTracked(*self->pt_, &Ph350Ctrl::nowUs);
-    self->publishMotion();
-    return st == ccam::Status::Ok;
+    if (!maintenanceBegin()) {
+        return false;
+    }
+    if (self->haltMotion() != ccam::Status::Ok) {
+        maintenanceEnd();
+        return false;
+    }
+    return true;
 }
 
 Ph350Ctrl::~Ph350Ctrl() {
-    otaBindQuiesce(nullptr, nullptr);
     otaBindHalt(nullptr, nullptr);
     health_run_ = false;
     for (int i = 0; i < 80 && health_alive_; ++i) {
@@ -158,7 +181,7 @@ Ph350Ctrl::~Ph350Ctrl() {
     const bool forced = health_alive_;
     if (forced && health_task_ != nullptr) {
         ESP_LOGE(TAG, "health task stuck, deleting");
-        vTaskDelete(health_task_);
+        vTaskDelete(health_task_.load());
         health_task_ = nullptr;
         health_alive_ = false;
     }
@@ -183,21 +206,23 @@ void Ph350Ctrl::destroyDevices() {
     }
 }
 
-bool Ph350Ctrl::constructDevices(ccam::devices::PtModelId pt, ccam::devices::CameraModelId cam) {
+ccam::Status Ph350Ctrl::constructDevices(ccam::devices::PtModelId pt, ccam::devices::CameraModelId cam,
+                                       bool stop_previous) {
     using namespace ccam::devices;
     DeviceLock guard(*this);
-    if (pt_ != nullptr) {
-        const bool halted = motion_.haltTracked(*pt_, &Ph350Ctrl::nowUs) == ccam::Status::Ok;
+    if (stop_previous && pt_ != nullptr) {
+        const ccam::Status halted = motion_.haltTracked(*pt_, &Ph350Ctrl::nowUs);
         publishMotion();
-        if (!halted) {
+        if (halted != ccam::Status::Ok) {
             /* StopPending на старом объекте. Не уничтожать его и не менять модель. */
-            return false;
+            return halted;
         }
     }
 
     destroyDevices();
-    publishHealth();
-    clearHeadFault();
+    if (pt_id_ != pt) {
+        preset_ = {};
+    }
     pt_id_ = pt;
     cam_id_ = cam;
 
@@ -254,7 +279,7 @@ bool Ph350Ctrl::constructDevices(ccam::devices::PtModelId pt, ccam::devices::Cam
     health_.bind(pt_);
     health_.bindCam(cam_);
     device_epoch_ += 1;
-    return true;
+    return ccam::Status::Ok;
 }
 
 void Ph350Ctrl::healthTask(void* arg) {
@@ -323,6 +348,8 @@ void Ph350Ctrl::publishHealth() {
         snprintf(next.cam_id, sizeof(next.cam_id), "%s", id);
     }
     portENTER_CRITICAL(&health_mux_);
+    next.head_error_valid = health_view_.head_error_valid;
+    next.head_error_code = health_view_.head_error_code;
     health_view_ = next;
     portEXIT_CRITICAL(&health_mux_);
 }
@@ -343,6 +370,7 @@ void Ph350Ctrl::noteHeadFault(uint8_t code) {
 void Ph350Ctrl::clearHeadFault() {
     portENTER_CRITICAL(&health_mux_);
     health_view_.head_error_valid = false;
+    health_view_.head_error_code = 0;
     portEXIT_CRITICAL(&health_mux_);
 }
 
@@ -361,7 +389,7 @@ void Ph350Ctrl::startHealthTask() {
         ESP_LOGE(TAG, "health task failed");
         return;
     }
-    health_task_ = task;
+    health_task_.store(task);
 }
 
 bool Ph350Ctrl::begin() {
@@ -373,12 +401,14 @@ bool Ph350Ctrl::begin() {
     }
     loadSettings();
     bus_.setTrace(&bus_trace);
-    otaBindQuiesce(&ota_quiesce, this);
+    if (haltMotion() != ccam::Status::Ok) {
+        ESP_LOGW(TAG, "initial axis stop incomplete");
+    }
     otaBindHalt(&Ph350Ctrl::otaHalt, this);
     startHealthTask();
     ESP_LOGI(TAG, "ready pt=%s (%s) cam=%s (%s) rate=%u inv=p%u/t%u/z%u/f%u",
              pt_->modelLabel(), ccam::devices::ptModelKey(pt_id_), cam_->modelLabel(),
-             ccam::devices::camModelKey(cam_id_), static_cast<unsigned>(rate_),
+             ccam::devices::camModelKey(cam_id_), static_cast<unsigned>(defaultRate()),
              invert_.pan ? 1u : 0u, invert_.tilt ? 1u : 0u, invert_.zoom ? 1u : 0u,
              invert_.focus ? 1u : 0u);
     return true;
@@ -399,122 +429,128 @@ void Ph350Ctrl::loadSettings() {
         invert_.zoom = (v & 0x04) != 0;
         invert_.focus = (v & 0x08) != 0;
     }
-    if (nvs_get_u8(h, kKeyLimits, &v) == ESP_OK) {
-        limits_ = v;
+    ModelConfig models{};
+    size_t model_size = sizeof(models);
+    if (nvs_get_blob(h, kKeyModelConfig, &models, &model_size) != ESP_OK ||
+        model_size != sizeof(models)) {
+        // Compatibility with firmware that stored model identifiers and limits separately.
+        models = {};
+        size_t pt_len = sizeof(models.pt);
+        size_t cam_len = sizeof(models.cam);
+        (void)nvs_get_str(h, kKeyPt, models.pt, &pt_len);
+        (void)nvs_get_str(h, kKeyCam, models.cam, &cam_len);
+        (void)nvs_get_u8(h, kKeyLimits, &models.limits);
     }
-
-    char pt_key[12] = {};
-    char cam_key[12] = {};
-    size_t pt_len = sizeof(pt_key);
-    size_t cam_len = sizeof(cam_key);
-    const bool have_pt = nvs_get_str(h, kKeyPt, pt_key, &pt_len) == ESP_OK;
-    const bool have_cam = nvs_get_str(h, kKeyCam, cam_key, &cam_len) == ESP_OK;
+    models.pt[sizeof(models.pt) - 1] = '\0';
+    models.cam[sizeof(models.cam) - 1] = '\0';
     nvs_close(h);
 
-    const auto pt =
-        have_pt ? ccam::devices::ptModelFromKey(pt_key) : ccam::devices::PtModelId::Ph350;
-    const auto cam =
-        have_cam ? ccam::devices::camModelFromKey(cam_key) : ccam::devices::CameraModelId::E650;
+    const auto pt = models.pt[0] != '\0' ? ccam::devices::ptModelFromKey(models.pt) : pt_id_;
+    const auto cam = models.cam[0] != '\0' ? ccam::devices::camModelFromKey(models.cam) : cam_id_;
+    const bool valid_models = model_supported(pt, cam) &&
+        (models.pt[0] == '\0' || std::strcmp(models.pt, ccam::devices::ptModelKey(pt)) == 0) &&
+        (models.cam[0] == '\0' || std::strcmp(models.cam, ccam::devices::camModelKey(cam)) == 0);
+    if (!valid_models) {
+        ESP_LOGW(TAG, "unsupported stored model pair: %s / %s", models.pt, models.cam);
+        setAxisInvert(invert_, false);
+        return;
+    }
+    limits_ = models.limits;
     if (pt != pt_id_ || cam != cam_id_) {
-        if (!constructDevices(pt, cam)) {
-            ESP_LOGW(TAG, "NVS models kept aside, axis stop failed");
-        }
+        // Boot has no prior controller state. STOP must use the selected protocol.
+        (void)constructDevices(pt, cam, false);
+        publishStatus(true);
     } else {
         setAxisInvert(invert_, false);
     }
 }
 
-void Ph350Ctrl::saveSettings() const {
-    nvs_handle_t h{};
-    if (nvs_open(kNvsNs, NVS_READWRITE, &h) != ESP_OK) {
-        return;
+bool Ph350Ctrl::saveModels() const {
+    nvs_handle_t handle{};
+    esp_err_t err = nvs_open(kNvsNs, NVS_READWRITE, &handle);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "model settings open failed: %s", esp_err_to_name(err));
+        return false;
     }
-    const uint8_t bits = static_cast<uint8_t>((invert_.pan ? 0x01 : 0) | (invert_.tilt ? 0x02 : 0) |
-                                              (invert_.zoom ? 0x04 : 0) | (invert_.focus ? 0x08 : 0));
-    (void)nvs_set_u8(h, kKeyRate, rate_);
-    (void)nvs_set_u8(h, kKeyInv, bits);
-    (void)nvs_set_str(h, kKeyPt, ccam::devices::ptModelKey(pt_id_));
-    (void)nvs_set_str(h, kKeyCam, ccam::devices::camModelKey(cam_id_));
-    (void)nvs_commit(h);
-    nvs_close(h);
+    ModelConfig models{};
+    std::snprintf(models.pt, sizeof(models.pt), "%s", ccam::devices::ptModelKey(pt_id_));
+    std::snprintf(models.cam, sizeof(models.cam), "%s", ccam::devices::camModelKey(cam_id_));
+    models.limits = limits_;
+    err = nvs_set_blob(handle, kKeyModelConfig, &models, sizeof(models));
+    return finish_settings_write(handle, err);
 }
 
-bool Ph350Ctrl::setModels(ccam::devices::PtModelId pt, ccam::devices::CameraModelId cam,
-                          bool persist) {
+Ph350Ctrl::ModelChange Ph350Ctrl::setModels(ccam::devices::PtModelId pt,
+                                          ccam::devices::CameraModelId cam, bool persist) {
+    using Result = ModelChange::Result;
     if (!model_supported(pt, cam)) {
-        return false;
+        return {Result::Unsupported};
     }
+    DeviceLock guard(*this);
     const bool pt_changed = pt != pt_id_;
-    if (!constructDevices(pt, cam)) {
-        return false;
+    if (pt_changed || cam != cam_id_) {
+        const ccam::Status status = constructDevices(pt, cam);
+        if (status != ccam::Status::Ok) {
+            return {Result::StopFailed, status};
+        }
+        if (pt_changed) {
+            /* Лимиты живут в головке: у другой модели они неизвестны. */
+            limits_ = 0;
+        }
+        publishStatus(true);
     }
-    if (pt_changed && limits_ != 0) {
-        /* Лимиты живут в головке: у другой модели они неизвестны. */
-        limits_ = 0;
-        saveLimits();
-    }
-    if (persist) {
-        saveSettings();
+    if (persist && !saveModels()) {
+        return {Result::StorageFailed};
     }
     ESP_LOGI(TAG, "models pt=%s cam=%s", ccam::devices::ptModelKey(pt_id_),
              ccam::devices::camModelKey(cam_id_));
-    return true;
+    return {Result::Applied};
 }
 
-void Ph350Ctrl::setDefaultRate(uint8_t rate_1_to_100, bool persist) {
-    /* Скорость по умолчанию не меняет Hold/Lease и не шлёт кадр. */
+bool Ph350Ctrl::setDefaultRate(uint8_t rate_1_to_100, bool persist) {
+    /* Запись rate синхронизируется отдельно от шины. */
+    if (!rate_lock_.ok()) {
+        return false;
+    }
+    BIF::LockGuard guard(rate_lock_);
     if (rate_1_to_100 < 1) {
         rate_1_to_100 = 1;
     }
     if (rate_1_to_100 > 100) {
         rate_1_to_100 = 100;
     }
-    if (rate_ == rate_1_to_100) {
-        return;
-    }
-    rate_ = rate_1_to_100;
-    if (persist) {
-        /* Без замка устройства: не ждём шину. rate_ — один байт, NVS API потокобезопасен, а ключ
-           пишется отдельно, чтобы не перезаписать устаревшими invert/model чужую запись. */
-        saveRate();
+    rate_.store(rate_1_to_100);
+    return !persist || save_setting_byte(kKeyRate, rate_1_to_100);
+}
+
+void Ph350Ctrl::noteLatestPreset(uint8_t preset) {
+    preset_.noteCommand(preset);
+    publishStatus();
+}
+
+void Ph350Ctrl::noteLatestPresetReadback(uint8_t preset) {
+    preset_.noteReadback(preset);
+    publishStatus();
+}
+
+void Ph350Ctrl::notePossiblePresetMotion(ccam::Status status) {
+    if (preset_.active && (status == ccam::Status::Ok || status == ccam::Status::Io ||
+                           status == ccam::Status::Timeout)) {
+        preset_.active = false;
+        publishStatus();
     }
 }
 
-void Ph350Ctrl::saveRate() const {
-    nvs_handle_t h{};
-    if (nvs_open(kNvsNs, NVS_READWRITE, &h) != ESP_OK) {
-        return;
-    }
-    (void)nvs_set_u8(h, kKeyRate, rate_);
-    (void)nvs_commit(h);
-    nvs_close(h);
-}
-
-void Ph350Ctrl::noteLatestPreset(uint8_t preset_1_to_99) {
-    if (preset_1_to_99 < 1 || preset_1_to_99 > 99) {
-        latest_preset_ = 0;
-        at_latest_ = false;
-        return;
-    }
-    latest_preset_ = preset_1_to_99;
-    at_latest_ = true;
-}
-
-void Ph350Ctrl::clearAtLatest() {
-    at_latest_ = false;
-}
-
-void Ph350Ctrl::setAxisInvert(const pt::AxisInvert& inv, bool persist) {
+bool Ph350Ctrl::setAxisInvert(const pt::AxisInvert& inv, bool persist) {
     DeviceLock guard(*this);
-    const bool same = invert_.pan == inv.pan && invert_.tilt == inv.tilt && invert_.zoom == inv.zoom &&
-                      invert_.focus == inv.focus;
     invert_ = inv;
     if (pt_ != nullptr) {
         pt_->setAxisInvert(invert_);
     }
-    if (persist && !same) {
-        saveSettings();
-    }
+    publishStatus();
+    const uint8_t bits = static_cast<uint8_t>((inv.pan ? 0x01 : 0) | (inv.tilt ? 0x02 : 0) |
+                                              (inv.zoom ? 0x04 : 0) | (inv.focus ? 0x08 : 0));
+    return !persist || save_setting_byte(kKeyInv, bits);
 }
 
 uint8_t Ph350Ctrl::physLimitIndex(ccam::LimitAxis axis) const {
@@ -532,19 +568,17 @@ uint8_t Ph350Ctrl::physLimitIndex(ccam::LimitAxis axis) const {
     return 0xFF;
 }
 
-void Ph350Ctrl::noteLimit(ccam::LimitAxis axis, ccam::Limitation state) {
+bool Ph350Ctrl::noteLimit(ccam::LimitAxis axis, ccam::Limitation state) {
+    DeviceLock guard(*this);
     const uint8_t i = physLimitIndex(axis);
     if (i > 3) {
-        return;
+        return false;
     }
     const auto v = static_cast<uint8_t>(state == ccam::Limitation::Set ? LimitState::Set
                                                                         : LimitState::Release);
-    const uint8_t next = static_cast<uint8_t>((limits_ & ~(0x03u << (2 * i))) | (v << (2 * i)));
-    if (next == limits_) {
-        return;
-    }
-    limits_ = next;
-    saveLimits();
+    limits_ = static_cast<uint8_t>((limits_ & ~(0x03u << (2 * i))) | (v << (2 * i)));
+    publishStatus();
+    return saveModels();
 }
 
 Ph350Ctrl::LimitState Ph350Ctrl::limitState(ccam::LimitAxis axis) const {
@@ -554,18 +588,6 @@ Ph350Ctrl::LimitState Ph350Ctrl::limitState(ccam::LimitAxis axis) const {
     }
     const uint8_t v = (limits_ >> (2 * i)) & 0x03u;
     return v <= 2 ? static_cast<LimitState>(v) : LimitState::Unknown;
-}
-
-void Ph350Ctrl::saveLimits() const {
-    nvs_handle_t h{};
-    if (nvs_open(kNvsNs, NVS_READWRITE, &h) != ESP_OK) {
-        ESP_LOGW(TAG, "limits: nvs open fail");
-        return;
-    }
-    if (nvs_set_u8(h, kKeyLimits, limits_) != ESP_OK || nvs_commit(h) != ESP_OK) {
-        ESP_LOGW(TAG, "limits: nvs write fail");
-    }
-    nvs_close(h);
 }
 
 int8_t Ph350Ctrl::rateToSigned(uint8_t rate_1_to_100, int sign) {
@@ -584,7 +606,13 @@ ccam::Status Ph350Ctrl::driveAxis(pt::Axis axis, int8_t speed, int64_t lease_us)
     if (pt_ == nullptr) {
         return ccam::Status::Io;
     }
-    const ccam::Status st = motion_.drive(*pt_, &Ph350Ctrl::nowUs, axis, speed, lease_us, !otaIsBusy());
+    const bool velocity_allowed = session_watch_ready_ && !otaIsBusy();
+    const bool can_leave_preset = speed != 0 && axis != pt::Axis::Focus &&
+                                  velocity_allowed && !motion_.globalStopOpen();
+    const ccam::Status st = motion_.drive(*pt_, &Ph350Ctrl::nowUs, axis, speed, lease_us, velocity_allowed);
+    if (can_leave_preset) {
+        notePossiblePresetMotion(st);
+    }
     publishMotion();
     return st;
 }
@@ -652,46 +680,29 @@ motion_api::HomeResult Ph350Ctrl::goHome() {
     }
     result = motion_api::homeSequence(motion_, *pt_, &Ph350Ctrl::nowUs);
     publishMotion();
-    if (result.latest >= 1) {
-        noteLatestPreset(result.latest);
+    if (result.status == ccam::Status::Ok && pt_id_ == ccam::devices::PtModelId::Ph350) {
+        noteLatestPreset(static_cast<ccam::devices::Ph350Pt *>(pt_)->homePreset());
+    } else {
+        notePossiblePresetMotion(result.status);
     }
     return result;
 }
 
-head_api::RecallResult Ph350Ctrl::recallPreset(uint8_t preset_1_to_99) {
-    head_api::RecallResult result;
-    {
-        DeviceLock guard(*this);
-        if (pt_ == nullptr) {
-            result.status = ccam::Status::Io;
-            return result;
-        }
-        auto &head = *pt_;
-        result = head_api::recallSequence([&] { return haltMotion(); },
-                                          [&] { return head.recallPreset(preset_1_to_99); }, [&] {});
-        if (result.status != ccam::Status::Ok) {
-            return result;
-        }
+ccam::Status Ph350Ctrl::recallPreset(uint8_t preset_1_to_99) {
+    DeviceLock guard(*this);
+    if (pt_ == nullptr) {
+        return ccam::Status::Io;
     }
-    vTaskDelay(pdMS_TO_TICKS(120));
-  {
-        DeviceLock guard(*this);
-        if (pt_ == nullptr) {
-            result.status = ccam::Status::Io;
-            return result;
-        }
-        auto &head = *pt_;
-        uint8_t after = 0;
-        const ccam::Status qs = head.requestLatestPreset(after);
-        result.verified =
-            qs == ccam::Status::Ok && after == preset_1_to_99 && after >= 1;
-        if (result.verified) {
-            noteLatestPreset(after);
-        } else {
-            noteLatestPreset(0);
-        }
-    }
-    return result;
+    return head_api::recallSequence(
+        [&] { return haltMotion(); },
+        [&] {
+            const ccam::Status status = pt_->recallPreset(preset_1_to_99);
+            if (status != ccam::Status::Ok) {
+                notePossiblePresetMotion(status);
+            }
+            return status;
+        },
+        [&] { noteLatestPreset(preset_1_to_99); });
 }
 
 ccam::Status Ph350Ctrl::storePreset(uint8_t preset_1_to_99) {
@@ -729,9 +740,45 @@ ccam::Status Ph350Ctrl::setAbsoluteAim(uint16_t pan, uint16_t tilt) {
     }
     auto *ipt = static_cast<ccam::devices::IntegratedPtzBase *>(pt_);
     return head_api::absoluteAimSequence(
-        [&] { clearAtLatest(); },
         [&] { return stopAxes(kAimAxes, sizeof(kAimAxes) / sizeof(kAimAxes[0])); },
-        [&] { return ipt->setPT(pt::PT{pan, tilt}); });
+        [&] {
+            const ccam::Status status = ipt->setPT(pt::PT{pan, tilt});
+            notePossiblePresetMotion(status);
+            return status;
+        });
+}
+
+ccam::Status Ph350Ctrl::setAbsoluteZoom(uint16_t zoom) {
+    DeviceLock guard(*this);
+    if (pt_ == nullptr) {
+        return ccam::Status::Io;
+    }
+    const ccam::Status status = pt_->setZoom(zoom);
+    notePossiblePresetMotion(status);
+    return status;
+}
+
+void Ph350Ctrl::publishStatus(bool reset_health) {
+    StatusView next{};
+    next.pt_model = pt_id_;
+    next.cam_model = cam_id_;
+    next.pt_caps = pt_->capabilities();
+    next.cam_caps = cam_->capabilities();
+    snprintf(next.pt_label, sizeof(next.pt_label), "%s", pt_->modelLabel());
+    snprintf(next.cam_label, sizeof(next.cam_label), "%s", cam_->modelLabel());
+    next.invert = invert_;
+    next.preset = preset_;
+    next.limit_up = limitState(ccam::LimitAxis::TiltUp);
+    next.limit_down = limitState(ccam::LimitAxis::TiltDown);
+    next.limit_left = limitState(ccam::LimitAxis::PanLeft);
+    next.limit_right = limitState(ccam::LimitAxis::PanRight);
+    portENTER_CRITICAL(&health_mux_);
+    status_view_ = next;
+    motion_view_ = motion_api::snapshotOf(motion_);
+    if (reset_health) {
+        health_view_ = {};
+    }
+    portEXIT_CRITICAL(&health_mux_);
 }
 
 void Ph350Ctrl::publishMotion() {
@@ -741,9 +788,11 @@ void Ph350Ctrl::publishMotion() {
     portEXIT_CRITICAL(&health_mux_);
 }
 
-void Ph350Ctrl::copyMotion(MotionView &out) const {
+void Ph350Ctrl::copyStatus(StatusView &status, HealthView &health, MotionView &motion) const {
     portENTER_CRITICAL(&health_mux_);
-    out = motion_view_;
+    status = status_view_;
+    health = health_view_;
+    motion = motion_view_;
     portEXIT_CRITICAL(&health_mux_);
 }
 

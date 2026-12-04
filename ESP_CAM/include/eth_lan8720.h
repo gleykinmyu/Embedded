@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -22,20 +23,12 @@ public:
     bool set_ip(uint32_t addr);
     bool set_mask(uint32_t mask);
     bool set_gw(uint32_t gw);
-    void readCfg(uint32_t *ip, uint32_t *mask, uint32_t *gw, uint32_t *dns) const;
-    /** Записать четыре поля в NVS. При ошибке RAM откатывается. */
-    bool commitCfg(uint32_t ip, uint32_t mask, uint32_t gw, uint32_t dns);
-    /**
-     * Только NVS. gw==0 оставляет текущий шлюз, если он в новой подсети.
-     * Live IP — после reboot. false: NVS не изменён.
-     */
-    bool configure(uint32_t ip, uint32_t mask, uint32_t gw);
-    void cfg_ip_text(char *buf, size_t len) const;
-    void cfg_mask_text(char *buf, size_t len) const;
-    void cfg_gw_text(char *buf, size_t len) const;
+    enum class ConfigureResult { Applied, Invalid, StorageFailed, Busy };
+    /** Только сохранение. Шлюз 0 сохраняет прежний, если он подходит новой подсети. */
+    ConfigureResult configure(uint32_t ip, uint32_t mask, uint32_t gw, uint32_t &saved_gateway);
     void print() const;
-    bool link_up() const { return link_up_; }
-    bool has_ip() const { return got_ip_; }
+    bool link_up() const;
+    bool has_ip() const;
 
     /** Адрес, маска, шлюз, MAC и линк одной копией. Без NVS и без драйвера. */
     struct Live {
@@ -48,10 +41,17 @@ public:
     void copyLive(Live &out) const;
 
 private:
-    bool apply_static_ip();
-    bool apply_now();
+    struct Config {
+        uint32_t ip;
+        uint32_t mask;
+        uint32_t gw;
+        uint32_t dns;
+    };
+    bool apply_static_ip(const Config &cfg);
+    bool apply_now(const Config &cfg);
     void load();
-    bool save();
+    bool save(const Config &cfg);
+    bool change_live(const Config &cfg);
     void phy_power(bool on);
     void on_eth_event(int32_t event_id, void *event_data);
     void on_got_ip(const ip_event_got_ip_t *event);
@@ -62,13 +62,11 @@ private:
     HttpStatus *http_{};
     esp_netif_t *netif_{};
     esp_eth_handle_t handle_{};
-    char ip_[16]{"0.0.0.0"};
-    uint32_t cfg_ip_{};
-    uint32_t cfg_mask_{};
-    uint32_t cfg_gw_{};
-    uint32_t cfg_dns_{};
+    Config cfg_{};
+    std::atomic_flag cfg_busy_ = ATOMIC_FLAG_INIT;
+    Config live_cfg_{};
     uint8_t mac_[6]{};
-    volatile bool link_up_{};
-    volatile bool got_ip_{};
+    bool link_up_{};
+    bool got_ip_{};
     mutable portMUX_TYPE live_mux_ = portMUX_INITIALIZER_UNLOCKED;
 };

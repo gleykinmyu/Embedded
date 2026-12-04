@@ -73,11 +73,13 @@ bool parseNetworkConfig(const cJSON *root, NetworkBody *out);
 
 /**
  * Строгий разбор IPv4: четыре десятичных октета 0..255, без пробелов по краям,
- * без ведущих нулей (кроме одной цифры «0»). out — host order, как ip4_addr_get_u32.
+ * без ведущих нулей (кроме одной цифры «0»). первый октет — в младших битах, как ip4_addr_get_u32 на ESP32.
  */
 bool parseIpv4Decimal(const char *s, uint32_t *out);
 bool isContiguousSubnetMask(uint32_t mask);
-void formatIpv4(uint32_t host_order, char *out, size_t cap);
+bool isInterfaceAddress(uint32_t ip, uint32_t mask);
+bool isSubnetGateway(uint32_t ip, uint32_t mask, uint32_t gateway);
+void formatIpv4(uint32_t address, char *out, size_t cap);
 
 const char *limitPathName(ccam::LimitAxis axis);
 const char *limitStateName(LimitApiState state);

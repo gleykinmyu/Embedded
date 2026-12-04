@@ -138,16 +138,22 @@ void http_load_raw_access()
     nvs_close(h);
 }
 
-void http_persist_raw_access(RawAccess access)
+bool http_persist_raw_access(RawAccess access)
 {
-    g_raw = access;
     nvs_handle_t h{};
     if (nvs_open(kRawNvsNs, NVS_READWRITE, &h) != ESP_OK) {
-        return;
+        return false;
     }
-    (void)nvs_set_u8(h, kRawNvsKey, raw_to_u8(access));
-    (void)nvs_commit(h);
+    esp_err_t err = nvs_set_u8(h, kRawNvsKey, raw_to_u8(access));
+    if (err == ESP_OK) {
+        err = nvs_commit(h);
+    }
     nvs_close(h);
+    if (err != ESP_OK) {
+        return false;
+    }
+    g_raw = access;
+    return true;
 }
 
 bool http_raw_allowed(Caller caller)
@@ -175,9 +181,9 @@ bool http_pin_caller(httpd_req_t *req, Caller caller, HttpCallerPin *pin)
     pin->caller = caller;
     bool ok = false;
     if (caller == Caller::Operator) {
-        ok = auth->snapshotSession(pin->secret, sizeof(pin->secret));
+        ok = auth->snapshotSession(req, pin->secret, sizeof(pin->secret));
     } else if (caller == Caller::Service) {
-        ok = auth->snapshotApiToken(pin->secret, sizeof(pin->secret));
+        ok = auth->snapshotApiToken(req, pin->secret, sizeof(pin->secret));
     }
     if (!ok) {
         http_caller_pin_wipe(pin);

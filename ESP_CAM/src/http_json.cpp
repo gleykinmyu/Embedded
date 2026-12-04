@@ -1,6 +1,7 @@
 #include "http_json.h"
 
 #include <cctype>
+#include <climits>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -213,4 +214,49 @@ bool http_json_int(const cJSON *item, int *out)
     }
     *out = n;
     return true;
+}
+
+
+bool http_render_error(const char *code, const char *message, const char *details_json,
+                       char *out, size_t cap)
+{
+    if (!out || cap == 0 || cap > INT_MAX) {
+        return false;
+    }
+
+    cJSON root{};
+    root.type = cJSON_Object;
+    cJSON ok{};
+    ok.type = cJSON_False;
+    ok.string = const_cast<char *>("ok");
+    root.child = &ok;
+
+    cJSON error{};
+    error.type = cJSON_Object;
+    error.string = const_cast<char *>("error");
+    ok.next = &error;
+
+    cJSON code_node{};
+    code_node.type = cJSON_String;
+    code_node.string = const_cast<char *>("code");
+    code_node.valuestring = const_cast<char *>(code);
+    error.child = &code_node;
+
+    cJSON message_node{};
+    message_node.type = cJSON_String;
+    message_node.string = const_cast<char *>("message");
+    message_node.valuestring = const_cast<char *>(message);
+    code_node.next = &message_node;
+
+    cJSON *details = nullptr;
+    if (details_json && http_parse_object(details_json, std::strlen(details_json), &details,
+                                          nullptr, 0)) {
+        details->string = const_cast<char *>("details");
+        details->type |= cJSON_StringIsConst;
+        message_node.next = details;
+    }
+
+    const bool rendered = cJSON_PrintPreallocated(&root, out, static_cast<int>(cap), false);
+    cJSON_Delete(details);
+    return rendered;
 }

@@ -43,10 +43,14 @@ struct HttpMu {
 
 HttpStatus::HttpStatus(EthLan8720 &eth, Ph350Ctrl &pt) : eth_(eth), pt_(pt) {
     mu_ = xSemaphoreCreateMutex();
-    auth_.begin();
+    if (!auth_.begin()) {
+        return;
+    }
     if (xTaskCreate(&HttpStatus::sessionWatchTask, "sess_wd", app_tasks::kSessWdStackWords, this, 6,
                     &sess_wd_task_) != pdPASS) {
         ESP_LOGE(TAG, "sess_wd task failed");
+    } else {
+        pt_.setSessionWatchReady();
     }
 }
 
@@ -74,6 +78,12 @@ HttpStatus &HttpStatus::self(httpd_req_t *req) {
 
 MotionGate HttpStatus::admitMotion(httpd_req_t *req, ccam::Status *stop_status)
 {
+    if (sess_wd_task_ == nullptr) {
+        if (stop_status) {
+            *stop_status = ccam::Status::Io;
+        }
+        return MotionGate::StopFailed;
+    }
     /* DeviceLock уже удерживается. haltMotion берёт его повторно с этой задачи. */
     const MotionGateResult result = gateMotion(
         otaIsBusy(), pt_.globalStopOpen(), [&] { return auth_.takeSessionEnd(); },
@@ -109,7 +119,7 @@ void HttpStatus::stop() {
 
 void HttpStatus::start() {
     HttpMu guard(mu_);
-    if (srv_) {
+    if (srv_ || !auth_.ready()) {
         return;
     }
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();

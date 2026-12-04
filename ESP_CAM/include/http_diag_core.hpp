@@ -2,7 +2,7 @@
 
 #include "cJSON.h"
 #include "devices/ipt_device.hpp"
-#include "http_motion_core.hpp"
+#include "protocol/pt_types.hpp"
 #include "transport/types.hpp"
 
 #include <cstddef>
@@ -24,7 +24,7 @@ struct HeadFrameBody {
 };
 
 struct CameraFrameBody {
-    char command[9]{};
+    char command[4]{};
     char payload[25]{};
     bool has_payload{false};
     bool await_reply{true};
@@ -35,15 +35,18 @@ struct ProtocolAccessBody {
 };
 
 struct FrameResult {
-    char reply[ccam::kPtFrameMax + 1]{};
-    motion_api::Delivery delivery{motion_api::Delivery::Transmitted};
+    char reply[ccam::kCameraFrameMax + 1]{};
 };
+
+constexpr size_t kFrameReplyJsonCapacity = 2 * ccam::kCameraFrameMax + 20;
 
 /**
  * Склейка command+payload как в PtDeviceBase::buildCommand; буквенное имя — начальные
  * буквы строки кадра после необязательного '#'. Блок: P,T,Z,F,I, PTS, RO.
  */
 bool isBlockedVelocityHeadFrame(const char *command, const char *payload);
+
+bool validHeadRawFrame(const char *command, const char *payload);
 
 bool parseHeadFrame(const cJSON *root, HeadFrameBody *out);
 bool parseCameraFrame(const cJSON *root, CameraFrameBody *out);
