@@ -18,7 +18,24 @@ static constexpr uint8_t kMaxUpdateDepth = 2u;
 
 namespace nex {
 
+class Application;
+class Component;
 class IPage;
+
+namespace detail {
+
+enum class ReadKind : uint8_t { Numeric, Text };
+
+struct AttributeRead {
+    AttrRef target;
+    Route route;
+    uint8_t tag;
+    ReadKind kind;
+    const Application& owner;
+    const Component* component = nullptr;
+};
+
+} // namespace detail
 
 /** clock + session timeout. */
 struct AppTiming {
@@ -41,6 +58,12 @@ public:
 
     /** Поставить `Transaction` в очередь `Session`; при `QueueFull` — крутит `update()` до stall-timeout (`getTimeout()`). */
     void enqueue(Transaction tx) noexcept;
+
+    /** Запросить значение. true означает только принятие в очередь. */
+    template<class Attr>
+    [[nodiscard]] auto get(const Attr& attr) noexcept -> decltype((void)attr.readRequest(), bool{}) {
+        return requestAttribute(attr.readRequest());
+    }
     /** Неблокирующая постановка: одна попытка без `update()`. `false` при `QueueFull` — без `onStatus`; иная ошибка Session → `onStatus`. */
     bool tryEnqueue(Transaction tx) noexcept;
 
@@ -129,6 +152,8 @@ protected:
 
 private:
 
+    [[nodiscard]] bool submit(Transaction tx) noexcept;
+    [[nodiscard]] bool requestAttribute(const detail::AttributeRead& request) noexcept;
     void abortSessionFault() noexcept;
     void processTransportFault(MISC::time_t now_ms) noexcept;
 

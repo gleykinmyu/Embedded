@@ -94,8 +94,8 @@ private:
         if (dt < 0)
             return;
         _scrollSamplePending = false;
-        this->val_y.get();
-        this->maxval_y.get();
+        (void)this->page.app.get(this->val_y);
+        (void)this->page.app.get(this->maxval_y);
     }
 
     /** Указатели в кольцо живы до `pumpUntilIdle`; `write` в это время отсекается `_pumping`. */

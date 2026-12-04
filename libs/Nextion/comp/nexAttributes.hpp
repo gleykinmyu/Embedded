@@ -81,24 +81,6 @@ inline void appendText(const Component& parent, attr::Id id, const char* text, s
         Transaction::Kind::Command, msg::kAwaitingNone);
 }
 
-inline void requestGetNumeric(const Component& parent, attr::Id id) noexcept
-{
-    if (!parent.canAccess()) {
-        return;
-    }
-    enqueueCmd(parent, id, cmd::Get::numeric(makeTarget(parent, id)), Transaction::Kind::GetNumeric,
-        msg::kAwaitingAllPanel);
-}
-
-inline void requestGetString(const Component& parent, attr::Id id) noexcept
-{
-    if (!parent.canAccess()) {
-        return;
-    }
-    enqueueCmd(parent, id, cmd::Get::string(makeTarget(parent, id)), Transaction::Kind::GetString,
-        msg::kAwaitingAllPanel);
-}
-
 /** Копия ответа `get` (0x70) в зеркало `buf[buf_cap]` (NUL на `buf_cap - 1`). */
 inline void copy_string_mirror(char* buf, uint16_t buf_cap, const msg::getString& response) noexcept {
     if (buf_cap == 0u)
@@ -148,6 +130,11 @@ public:
 protected:
     const Component& _parent;
 
+    [[nodiscard]] detail::AttributeRead describeRead(detail::ReadKind kind) const noexcept {
+        return {attr_detail::makeTarget(_parent, id), {_parent.page.ID, _parent.id()},
+            tag(), kind, _parent.page.app, &_parent};
+    }
+
     void pushCmdAssignText(const char* text, cmd::assign::Text::Op op) const noexcept;
     void pushCmdAssignTextSubtract(uint32_t n) const noexcept;
 
@@ -183,9 +170,11 @@ public:
         return *this;
     }
 
-    void get() noexcept {
-        attr_detail::requestGetNumeric(_parent, id);
+    [[nodiscard]] detail::AttributeRead readRequest() const noexcept {
+        return describeRead(detail::ReadKind::Numeric);
     }
+
+    void get() noexcept { (void)_parent.page.app.get(*this); }
 
     Num(const Num&) = delete;
     Num& operator=(const Num&) = delete;
@@ -215,9 +204,11 @@ public:
         _val = wire::fromWire<T>(response.value);
     }
 
-    void get() noexcept {
-        attr_detail::requestGetNumeric(_parent, id);
+    [[nodiscard]] detail::AttributeRead readRequest() const noexcept {
+        return describeRead(detail::ReadKind::Numeric);
     }
+
+    void get() noexcept { (void)_parent.page.app.get(*this); }
 
     NumRO(const NumRO&) = delete;
     NumRO& operator=(const NumRO&) = delete;
@@ -230,7 +221,7 @@ private:
 
 /**
  * Строковый атрибут (`MaxL > 0`): зеркало `buf[MaxL]`, `set` / `subtract`, `get()`.
- * Для `MaxL == 0` — `attr::String<0>`: без зеркала и без `get`.
+ * Для `MaxL == 0` — `attr::String<0>`: без локального зеркала.
  */
 template<uint16_t MaxL>
 class String : public Base {
@@ -279,9 +270,11 @@ public:
         attr_detail::copy_string_mirror(buf, MaxL, response);
     }
 
-    void get() noexcept {
-        attr_detail::requestGetString(_parent, id);
+    [[nodiscard]] detail::AttributeRead readRequest() const noexcept {
+        return describeRead(detail::ReadKind::Text);
     }
+
+    void get() noexcept { (void)_parent.page.app.get(*this); }
 
     String(const String&) = delete;
     String& operator=(const String&) = delete;
@@ -311,9 +304,11 @@ public:
         attr_detail::copy_string_mirror(buf, MaxL, response);
     }
 
-    void get() noexcept {
-        attr_detail::requestGetString(_parent, id);
+    [[nodiscard]] detail::AttributeRead readRequest() const noexcept {
+        return describeRead(detail::ReadKind::Text);
     }
+
+    void get() noexcept { (void)_parent.page.app.get(*this); }
 
     StringRO(const StringRO&) = delete;
     StringRO& operator=(const StringRO&) = delete;
@@ -326,6 +321,10 @@ template<>
 class String<0> : public Base {
 public:
     static constexpr uint8_t maxl = 0;
+
+    [[nodiscard]] detail::AttributeRead readRequest() const noexcept {
+        return describeRead(detail::ReadKind::Text);
+    }
 
     constexpr explicit String(const Component& parent, Id id) noexcept
         : Base(parent, id)

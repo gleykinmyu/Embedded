@@ -1,5 +1,6 @@
 #include "nexApplication.hpp"
 #include "../core/nexTimeout.hpp"
+#include "../comp/nexComponentBase.hpp"
 #include "../core/nexStatusMask.hpp"
 #include "../core/nexProtocol.hpp"
 
@@ -106,6 +107,19 @@ bool Application::tryEnqueue(Transaction tx) noexcept {
 }
 
 void Application::enqueue(Transaction tx) noexcept {
+    (void)submit(tx);
+}
+
+bool Application::requestAttribute(const detail::AttributeRead& request) noexcept {
+    if (&request.owner != this || (request.component && !request.component->canAccess()))
+        return false;
+    const bool numeric = request.kind == detail::ReadKind::Numeric;
+    const cmd::Get command = numeric ? cmd::Get::numeric(request.target) : cmd::Get::string(request.target);
+    const auto kind = numeric ? Transaction::Kind::GetNumeric : Transaction::Kind::GetString;
+    return submit({command, request.route, request.tag, kind});
+}
+
+bool Application::submit(Transaction tx) noexcept {
     /* На лимите глубины — только постановка, без вложенного update(). */
     if (_updateDepth >= kMaxUpdateDepth) {
         if (!_session.tryEnqueue(tx)) {
@@ -118,8 +132,9 @@ void Application::enqueue(Transaction tx) noexcept {
 #endif
             _session.noteQueueFull();
             onStatus(appErrorFrom(Session::Status::QueueFull), tx.route);
+            return false;
         }
-        return;
+        return true;
     }
 
     MsTimer stall;
@@ -140,12 +155,12 @@ void Application::enqueue(Transaction tx) noexcept {
                     static_cast<unsigned>(_updateDepth));
             }
 #endif
-            return;
+            return true;
         }
 
         if (!_session.isQueueFull()) {
             onStatus(appErrorFrom(_session.getStatus()), tx.route);
-            return;
+            return false;
         }
 
         const std::size_t queued_before = _session.queuedCount();
@@ -170,6 +185,7 @@ void Application::enqueue(Transaction tx) noexcept {
 #endif
     _session.noteQueueFull();
     onStatus(appErrorFrom(Session::Status::QueueFull), tx.route);
+    return false;
 }
 
 bool Application::pumpUntilIdle() noexcept {

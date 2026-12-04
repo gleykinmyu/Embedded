@@ -10,7 +10,11 @@ SysVarBase::SysVarBase(Application& app, const Literal& sysName, uint8_t routeTa
 {}
 
 void SysVarBase::get() noexcept {
-    enqueueTransaction(cmd::Get::numeric(target()), Transaction::Kind::GetNumeric);
+    (void)_app.get(*this);
+}
+
+detail::AttributeRead SysVarBase::readRequest() const noexcept {
+    return {target(), Route::sysVar(), tag, detail::ReadKind::Numeric, _app};
 }
 
 AttrRef SysVarBase::target() const noexcept {

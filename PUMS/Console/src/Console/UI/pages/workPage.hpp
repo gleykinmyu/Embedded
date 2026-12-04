@@ -46,7 +46,7 @@ struct WorkPage : nex::Page<54> {
 
     HMI_COMP_GLOBAL(StringVar<32>, gName);
 
-    explicit WorkPage(nex::IAppUI& app) noexcept;
+    explicit WorkPage(Application& app) noexcept;
 
     void onTouch(const nex::msg::evTouch& e) override;
     void onLoad() override;
@@ -73,6 +73,7 @@ private:
     static constexpr uint8_t kTagExitShow = 1u;
     static constexpr uint8_t kTagBlockMsg = 2u;
 
+    Application& _ui;
     [[nodiscard]] Application& ui() const noexcept;
     /** Work и не Block: кнопки assign активны. */
     [[nodiscard]] bool assignOk() const noexcept;

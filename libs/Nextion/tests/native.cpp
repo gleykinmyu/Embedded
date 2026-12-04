@@ -395,6 +395,33 @@ void checkUserEvents() {
     CHECK(shorts.readBytes(range, 2) && *range == 0xff && shorts.remaining() == 0);
 }
 
+void checkTypedGetOrder() {
+    MockStream stream;
+    nex::Application app(stream, {320, 240}, {clockMs, 20});
+    MockStream anotherStream;
+    nex::Application another(anotherStream, {320, 240}, {clockMs, 20});
+    CHECK(!another.get(app.sys[0]));
+
+    app.sys[0] = 100;
+    CHECK(app.get(app.sys[0]));
+    app.sys[0] = 200;
+    stream.writeBudget = 128;
+    app.update();
+    app.update();
+    app.update();
+    const std::vector<uint8_t> beforeResponse{
+        's', 'y', 's', '0', '=', '1', '0', '0', 0xff, 0xff, 0xff,
+        'g', 'e', 't', ' ', 's', 'y', 's', '0', 0xff, 0xff, 0xff};
+    CHECK(stream.tx == beforeResponse);
+    stream.rx = {0x71, 100, 0, 0, 0, 0xff, 0xff, 0xff};
+    app.update();
+    CHECK(stream.tx == beforeResponse);
+    app.update();
+    const std::vector<uint8_t> lastSet{'s', 'y', 's', '0', '=', '2', '0', '0', 0xff, 0xff, 0xff};
+    CHECK(stream.tx.size() == beforeResponse.size() + lastSet.size());
+    CHECK(std::equal(lastSet.begin(), lastSet.end(), stream.tx.begin() + beforeResponse.size()));
+}
+
 template<class T>
 void printLayout(const char* name) {
     std::printf("%s %zu/%zu\n", name, sizeof(T), alignof(T));
@@ -411,6 +438,7 @@ int main() {
     checkRxRecovery();
     checkRxBudget();
     checkUserEvents();
+    checkTypedGetOrder();
     printLayout<nex::Command>("Command");
     printLayout<nex::Transaction>("Transaction");
     std::printf("Slot %zu/%zu\n", nex::detail::TransactionQueue::kSlotSize,

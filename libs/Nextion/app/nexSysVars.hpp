@@ -12,6 +12,7 @@ namespace nex {
 /** Зеркала системных переменных NIS и `enqueue` через `Application`. */
 
 class Application;
+namespace detail { struct AttributeRead; }
 
 /** `tag` транзакции / `Application::onResponse` для полей `SysVar` в `Application`. */
 enum class SysVarTag : uint8_t {
@@ -53,6 +54,7 @@ public:
 
     /** `get <sysname>`; ответ — `Application::onResponse(response, Route::sysVar(), tag)`, зеркало — в base. */
     void get() noexcept;
+    [[nodiscard]] detail::AttributeRead readRequest() const noexcept;
 
 protected:
     explicit SysVarBase(Application& app, const Literal& sysName, uint8_t routeTag) noexcept;
