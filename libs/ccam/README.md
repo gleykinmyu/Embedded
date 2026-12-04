@@ -21,7 +21,7 @@ class MyUart : public BIF::IByteStream { /* ... */ };
 MyUart uart;
 uart.open(ccam::kBaudRate);
 
-ccam::Rs485Transport bus(uart, &nowMs);
+ccam::Transport bus(uart, &nowMs);
 ccam::devices::He130Camera camera(bus);
 ccam::devices::He130Pt pt(bus);
 ```
@@ -44,7 +44,7 @@ lib/ccam/
 ├── README.md
 ├── include/
 │   ├── ccam.hpp
-│   ├── transport/     # Rs485Transport поверх IByteStream
+│   ├── transport/     # Transport поверх IByteStream
 │   ├── protocol/
 │   ├── catalog/
 │   └── devices/

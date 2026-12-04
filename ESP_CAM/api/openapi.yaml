@@ -3207,6 +3207,9 @@ paths:
         Same access rule as the head frame. Writes and triggers complete the
         camera protocol acknowledgment exchange and return an empty reply.
         An omitted payload with await_reply true requests a data reply.
+        Raw queries return the received response payload without checking
+        that the camera's response code matches the command. Use a typed
+        camera operation when response-code validation is required.
         With await_reply false, an omitted payload sends a trigger.
       x-auth: [operator, service]
       parameters:

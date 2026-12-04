@@ -22,7 +22,7 @@ def main():
     scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.DOTALL)
     if len(scripts) != 1:
         raise SystemExit("expected one assembled script")
-    subprocess.run(["node", "--check", "-"], input=scripts[0], text=True, check=True)
+    subprocess.run(["node", "--check", "-"], input=scripts[0], encoding="utf-8", check=True)
     print("PASS assembled UI and inline JavaScript")
 
 
