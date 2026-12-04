@@ -422,6 +422,75 @@ void checkTypedGetOrder() {
     CHECK(std::equal(lastSet.begin(), lastSet.end(), stream.tx.begin() + beforeResponse.size()));
 }
 
+class CallbackTestApp : public nex::Application {
+public:
+    explicit CallbackTestApp(MockStream& stream)
+        : Application(stream, {320, 240}, {clockMs, 20}), stream_(stream) {}
+
+    std::vector<uint8_t> eventValues;
+    std::vector<uint8_t> pages;
+    bool checkedEnqueue = false;
+    bool insideCallback = false;
+
+    void onUserEvent(const nex::msg::evUser& e) noexcept override {
+        CHECK(!insideCallback && e.length == 1);
+        insideCallback = true;
+        eventValues.push_back(e.data[0]);
+        pages.push_back(currentPage());
+        if (!checkedEnqueue) {
+            checkedEnqueue = true;
+            stream_.rx = {0x66, 2, 0xff, 0xff, 0xff};
+            for (std::size_t i = 0; i < NEX_PENDING_EVENT_CAPACITY + 2; ++i)
+                stream_.rx.insert(stream_.rx.end(), {0xa0, 1, static_cast<uint8_t>(i + 2),
+                    0xff, 0xff, 0xff});
+            stream_.writeBudget = 9;
+            CHECK(get(sys[0]));
+            CHECK(eventValues.size() == 1 && e.data[0] == 1);
+            CHECK(currentPage() == 1);
+        }
+        insideCallback = false;
+    }
+
+private:
+    MockStream& stream_;
+};
+
+void checkDeferredDispatch() {
+    MockStream stream;
+    CallbackTestApp app(stream);
+    stream.rx = {0x66, 1, 0xff, 0xff, 0xff};
+    app.update();
+    CHECK(app.currentPage() == 1);
+
+    for (std::size_t i = 0; i < nex::detail::TransactionQueue::kCapacity; ++i)
+        app.requestCurrentPage();
+    // Keep the FIFO full while update reads the first event, then allow one TX from the callback.
+    stream.rx = {0xa0, 1, 1, 0xff, 0xff, 0xff};
+    app.update();
+    CHECK(app.checkedEnqueue && app.eventValues.size() == 1);
+    for (std::size_t i = 0; i < NEX_PENDING_EVENT_CAPACITY + 3; ++i)
+        app.update();
+    CHECK(app.eventValues.size() == NEX_PENDING_EVENT_CAPACITY + 3);
+    for (std::size_t i = 0; i < app.eventValues.size(); ++i) {
+        CHECK(app.eventValues[i] == i + 1);
+        CHECK(app.pages[i] == (i == 0 ? 1 : 2));
+    }
+}
+
+void checkTxStallProgress() {
+    MockStream stream;
+    nex::Gateway gateway(stream);
+    static constexpr nex::Literal sys0{"sys0"};
+    CHECK(gateway.pushCommand(nex::cmd::assign::Numeric({nex::kEmptyLiteral, sys0}, 100)));
+    stream.writeBudget = 1;
+    CHECK(gateway.transmit(0, 10));
+    stream.writeBudget = 1;
+    CHECK(gateway.transmit(8, 10));
+    CHECK(gateway.transmit(10, 10));
+    CHECK(!gateway.transmit(18, 10));
+    CHECK(gateway.getStatus() == nex::Gateway::Status::StreamTxError);
+}
+
 template<class T>
 void printLayout(const char* name) {
     std::printf("%s %zu/%zu\n", name, sizeof(T), alignof(T));
@@ -439,6 +508,8 @@ int main() {
     checkRxBudget();
     checkUserEvents();
     checkTypedGetOrder();
+    checkDeferredDispatch();
+    checkTxStallProgress();
     printLayout<nex::Command>("Command");
     printLayout<nex::Transaction>("Transaction");
     std::printf("Slot %zu/%zu\n", nex::detail::TransactionQueue::kSlotSize,

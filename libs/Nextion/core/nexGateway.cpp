@@ -281,6 +281,7 @@ TxFramer::Status TxFramer::tick(BIF::IByteStream& stream) noexcept {
         if (w == 0u)
             return Status::WaitTxSpace;
         _pos += w;
+        _totalWritten += w;
         if (_pos >= frame.length) {
             reset();
             return Status::OK;
@@ -292,6 +293,7 @@ TxFramer::Status TxFramer::tick(BIF::IByteStream& stream) noexcept {
         if (w == 0u)
             return Status::WaitTxSpace;
         _pos += w;
+        _totalWritten += w;
         if (_pos >= _rawLen) {
             reset();
             return Status::OK;
@@ -355,6 +357,7 @@ bool Gateway::transmit(MISC::time_t now_ms, MISC::time_t timeout_ms) noexcept {
         return true;
     }
 
+    const auto writtenBefore = totalWritten();
     const TxFramer::Status txSt = _txFramer.tick(_stream);
     switch (txSt) {
     case TxFramer::Status::Closed:
@@ -365,6 +368,8 @@ bool Gateway::transmit(MISC::time_t now_ms, MISC::time_t timeout_ms) noexcept {
         return false;
 
     case TxFramer::Status::WaitTxSpace:
+        if (totalWritten() != writtenBefore)
+            _txStallTimer.stop();
         _txStallTimer.startOnce(now_ms, timeout_ms);
         if (_txStallTimer.timedOut(now_ms)) {
             _txFramer.reset();

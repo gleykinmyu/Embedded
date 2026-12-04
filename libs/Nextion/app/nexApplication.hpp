@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include "ringbuffer.hpp"
 #include "../../Interfaces/ibyte_stream.hpp"
 #include "../core/nexTypes.hpp"
 #include "../core/nexGateway.hpp"
@@ -12,9 +13,6 @@
 
 /** Повторы re-TX head при `Gateway::StreamRxError` (после исходной отправки). */
 static constexpr uint8_t kMaxRxFaultRetries = 2u;
-
-/** Макс. вложенность `Application::update()`. */
-static constexpr uint8_t kMaxUpdateDepth = 2u;
 
 namespace nex {
 
@@ -40,11 +38,13 @@ struct AttributeRead {
 /** clock + session timeout. */
 struct AppTiming {
     using ClockMsFn = MISC::time_t (*)() noexcept;
+    using IdleFn = void (*)() noexcept;
 
     static constexpr MISC::time_t kDefaultTimeoutMs = 500u;
 
     ClockMsFn clockMs{};
     MISC::time_t timeoutMs = kDefaultTimeoutMs;
+    IdleFn idle = nullptr;
 };
 
 /** Runtime + protocol hooks + screen shell. Без page/component registry — см. `IAppUI` / `AppUI<>`. */
@@ -56,7 +56,7 @@ public:
     explicit Application(BIF::IByteStream& stream, Rect screen, AppTiming timing) noexcept;
     virtual ~Application() = default;
 
-    /** Поставить `Transaction` в очередь `Session`; при `QueueFull` — крутит `update()` до stall-timeout (`getTimeout()`). */
+    /** Поставить `Transaction` в очередь `Session`; при `QueueFull` — обслуживает протокол до stall-timeout (`getTimeout()`). */
     void enqueue(Transaction tx) noexcept;
 
     /** Запросить значение. true означает только принятие в очередь. */
@@ -70,7 +70,7 @@ public:
     /** Один цикл pump: TX/RX `Session`, разбор `Message`, `processTransportFault`. */
     virtual void update() noexcept;
 
-    /** Крутит `update()` пока session idle (`!isActive() && !hasQueued()`).
+    /** Обслуживает протокол до перехода session в idle (`!isActive() && !hasQueued()`).
      *  @return `true` — idle; `false` — stall-timeout без прогресса очереди (`getTimeout()`). */
     [[nodiscard]] bool pumpUntilIdle() noexcept;
 
@@ -139,7 +139,7 @@ public:
     virtual void onTransparentEvent(const msg::evTransparent&) {}
     virtual void onResponse(const msg::getNumeric& response, Route route, uint8_t tag) noexcept;
     virtual void onResponse(const msg::getString& response, Route route, uint8_t tag) noexcept;
-    /** Истек `pollTimeout` активной tx; база → `onStatus(Timeout, active.route)`. */
+    /** По таймауту передаётся снимок метаданных завершённой tx без объекта Command. */
     virtual void onTimeout(const Transaction& active) noexcept;
     /** Panel **status** и MCU `AppError`; dedup + `_lastError*` в базовом override. */
     virtual void onStatus(const msg::Status& status, Route route = {}) noexcept;
@@ -152,7 +152,21 @@ protected:
 
 private:
 
+    // Pending owns the Message while the receive frame and FIFO slots are reused.
+    struct Notification {
+        std::variant<Message, Transaction> data{Message{}};
+        Route route{};
+        uint8_t tag = 0;
+        bool routed = false;
+    };
+
     [[nodiscard]] bool submit(Transaction tx) noexcept;
+    [[nodiscard]] bool waitForQueue(bool drain) noexcept;
+    [[nodiscard]] bool pumpProtocol() noexcept;
+    void dispatchPending() noexcept;
+    void defer(const Notification& notice) noexcept;
+    void deferStatus(msg::Status status, Route route = {}) noexcept;
+    void reportStatus(msg::Status status, Route route) noexcept;
     [[nodiscard]] bool requestAttribute(const detail::AttributeRead& request) noexcept;
     void abortSessionFault() noexcept;
     void processTransportFault(MISC::time_t now_ms) noexcept;
@@ -167,10 +181,13 @@ private:
     Route _lastErrorRoute{};
     uint8_t _rxFaultRetries = 0u;
     uint8_t _currentPage = 0xFFu;
-    /** >0 внутри update(); лимит — `kMaxUpdateDepth`. */
-    uint8_t _updateDepth = 0u;
+    static_assert(NEX_PENDING_EVENT_CAPACITY >= 2u);
+    MISC::RingBuffer<Notification, NEX_PENDING_EVENT_CAPACITY> _pending;
+    bool _dispatching = false;
+    bool _notificationBackpressure = false;
 
     ClockMsFn _clockMsFn;
+    AppTiming::IdleFn _idle;
     MISC::time_t _timeoutMs = AppTiming::kDefaultTimeoutMs;
 };
 

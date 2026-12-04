@@ -54,6 +54,7 @@ public:
 
     void reset() noexcept;
     bool isIdle() const noexcept;
+    [[nodiscard]] std::size_t totalWritten() const noexcept { return _totalWritten; }
     bool beginRaw(const uint8_t* data, size_t len) noexcept;
     Status tick(BIF::IByteStream& stream) noexcept;
 
@@ -61,6 +62,7 @@ private:
     enum class State : uint8_t { Idle, FramePayload, RawPayload };
 
     size_t _pos = 0u;
+    std::size_t _totalWritten = 0u;
     const uint8_t* _rawData = nullptr;
     size_t _rawLen = 0u;
     State _state = State::Idle;
@@ -103,6 +105,7 @@ public:
     void clearError() noexcept { _status = Status::OK; }
 
     bool isTxIdle() const noexcept { return _txFramer.isIdle(); }
+    [[nodiscard]] std::size_t totalWritten() const noexcept { return _txFramer.totalWritten(); }
 
     bool pushCommand(const Command& cmd);
     /** Продолжить TX; при полном TX-кольце (`write()==0`) — yield до следующего вызова. */
