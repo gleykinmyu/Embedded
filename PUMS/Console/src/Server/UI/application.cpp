@@ -48,7 +48,7 @@ void Application::boot() noexcept
     setSerial1LogSink(&Application::onSerial1Log);
 }
 
-void Application::onPageChange(const nex::session::evPage& e) noexcept
+void Application::onPageChange(const nex::msg::evPage& e) noexcept
 {
     AppUI::onPageChange(e);
     overlay.redrawShownWidgets();
