@@ -47,10 +47,16 @@
     }
     function sendStop(){
       stopWanted=false; forceStop=false; motionSent=false;
+      clearKeys(released);
       inflight=true;
       Promise.resolve(request('POST','/api/motion/stop')).then(res=>{
         inflight=false;
-        if(!res||!res.ok){ if(opts.onError) opts.onError(res); }
+        if(!res||!res.ok){
+          forceStop=true;
+          fail(res);
+          setActive(false);
+          return;
+        }
         pump();
       });
     }
@@ -71,10 +77,10 @@
     }
     function pump(){
       if(inflight) return;
-      if(heldCount()>0){ sendMotion(); return; }
-      clearKeys(released);
       if(stopWanted&&(motionSent||forceStop)){ sendStop(); return; }
       stopWanted=false;
+      if(heldCount()>0){ sendMotion(); return; }
+      clearKeys(released);
       setActive(false);
     }
     function tick(){
@@ -85,7 +91,6 @@
       /** Нажата ось; sign=+1/-1. Повторное нажатие той же оси обновляет знак. */
       press(axis, sign){
         setActive(true);
-        stopWanted=false;
         delete released[axis];
         held[axis]=sign<0?-1:1;
         dirty=true;

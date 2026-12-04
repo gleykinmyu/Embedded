@@ -635,28 +635,57 @@ async function streamCameraValues(query,opt){
   const ac=new AbortController();
   window._camParamsAbort=ac;
   const lines=[];
-  const out={complete:false,ok:false};
+  const out={complete:false,ok:false,sampleErrors:0};
+  const label=opt.label||'cam/values';
+  let reader;
+  let started=false;
+  function invalidStream(){
+    out.complete=false;
+    out.reason='invalid_stream';
+    noteShow(label+' · повреждённый поток NDJSON','err');
+    return out;
+  }
   try{
     const res=await apiStream('GET','/api/camera/values',{query:query,signal:ac.signal});
-    if(res.aborted) return out;
-    if(!res.r){ report(opt.label||'cam/values',res.env); return out; }
-    const reader=res.r.body.getReader();
+    if(res.aborted||ac.signal.aborted){ out.aborted=true; return out; }
+    if(!res.r){ report(label,res.env); return out; }
+    if(!res.r.body) return invalidStream();
+    reader=res.r.body.getReader();
     const dec=new TextDecoder();
     let buf='';
     const onLine=line=>{
       let o;
-      try{ o=JSON.parse(line); }catch(e){ return; }
-      if(!o||typeof o!=='object') return;
-      if(o.event==='sample'){
-        if(o.error!==undefined) lines.push(o.name+' = !'+o.error);
-        else{ lines.push(o.name+' = '+o.value); applyCamValue(o.name,o.value); }
-        const el=$('camparams'); if(el&&opt.show) el.textContent=lines.join('\n');
-      }else if(o.event==='end'){
-        out.ended=true; out.complete=o.complete===true; out.reason=o.reason;
+      try{ o=JSON.parse(line); }catch(e){ return false; }
+      if(!o||typeof o!=='object'||out.ended) return false;
+      if(o.event==='start'){
+        if(started||!['full','dependencies'].includes(o.scope)||typeof o.camera!=='string') return false;
+        started=true;
+        return true;
       }
+      if(!started) return false;
+      if(o.event==='phase') return ['primary','dependent','remaining'].includes(o.phase);
+      if(o.event==='sample'){
+        if(typeof o.name!=='string'||!o.name) return false;
+        if(typeof o.error==='string'&&o.error&&o.value===undefined){
+          out.sampleErrors++;
+          lines.push(o.name+' = !'+o.error);
+        }else if(o.error===undefined&&['string','number','boolean'].includes(typeof o.value)){
+          lines.push(o.name+' = '+o.value);
+          applyCamValue(o.name,o.value);
+        }else return false;
+        const el=$('camparams'); if(el&&opt.show) el.textContent=lines.join('\n');
+        return true;
+      }
+      if(o.event!=='end'||typeof o.complete!=='boolean') return false;
+      if(o.complete?o.reason!==undefined:typeof o.reason!=='string'||!o.reason) return false;
+      out.ended=true;
+      out.complete=o.complete;
+      out.reason=o.reason;
+      return true;
     };
     for(;;){
       const {done,value}=await reader.read();
+      if(ac.signal.aborted){ out.aborted=true; out.complete=false; return out; }
       if(done) break;
       buf+=dec.decode(value,{stream:true});
       for(;;){
@@ -664,17 +693,29 @@ async function streamCameraValues(query,opt){
         if(i<0) break;
         const line=buf.slice(0,i).trim();
         buf=buf.slice(i+1);
-        if(line) onLine(line);
+        if(line&&!onLine(line)) return invalidStream();
       }
     }
-    if(buf.trim()) onLine(buf.trim());
-    out.ok=true;
+    buf+=dec.decode();
+    if(buf.trim()&&!onLine(buf.trim())) return invalidStream();
+    out.ok=out.complete&&out.sampleErrors===0;
     updateCamDeps();
-    if(out.ended&&!out.complete) noteShow((opt.label||'cam/values')+' · чтение прервано: '+(out.reason||'?'),'err');
-    else if(out.ended&&opt.flash) flashGotAll('Camera');
+    if(!out.ended){
+      out.reason='truncated_stream';
+      noteShow(label+' · поток завершился без строки end','err');
+    }else if(!out.complete) noteShow(label+' · чтение прервано: '+out.reason,'err');
+    else if(out.sampleErrors) noteShow(label+' · ошибок чтения параметров: '+out.sampleErrors,'err');
+    else if(opt.flash) flashGotAll('Camera');
   }catch(e){
-    if(!(e&&e.name==='AbortError')) noteShow((opt.label||'cam/values')+' · '+errText(errEnv('network','нет связи')),'err');
+    out.complete=false;
+    out.ok=false;
+    if(ac.signal.aborted||(e&&e.name==='AbortError')) out.aborted=true;
+    else{
+      out.reason=reader?'truncated_stream':'network';
+      noteShow(label+' · '+(reader?'поток прерван':'нет связи'),'err');
+    }
   }finally{
+    if(reader) void reader.cancel().catch(()=>{});
     if(window._camParamsAbort===ac) window._camParamsAbort=null;
   }
   return out;
@@ -892,17 +933,16 @@ setOsdUi(false);
 const PresetUI=(()=>{
   const BANKS=10, SLOTS=10, MAX_PRESET=99;
   const OCC_KEY='esp_cam_preset_occ';
-  /** Pan/Tilt/Zoom: UI сразу; источник правды — ESP (clearAtLatest). Focus — нет. */
+  /** Pan/Tilt/Zoom: UI сразу; состояние подтверждается снимком ESP. Focus — нет. */
   const CLEAR_LATEST_HOLD={
     pan_left:1, pan_right:1, tilt_up:1, tilt_down:1, zoom_tele:1, zoom_wide:1
   };
   let bank=0, mode='recall', selected=1;
-  /** Подсветка «стоим на пресете» — только при presets.active с контроллера. */
+  /** Подсветка последней команды по presets.active с контроллера. */
   let latest=0;
   /** Номер последнего Latest (помнит ESP), даже после сброса active. */
   let remembered=0;
-  let occKnown=false;
-  /** Пока recall → #S, tick не должен рано включать .latest/.occ. */
+  /** Пока выполняется Recall, tick не меняет индикатор выбранного пресета. */
   let recallPending=0;
   const occ=new Array(100).fill(false);
   const banksEl=$('prbanks'), padEl=$('prquick'), info=$('prinfo');
@@ -976,12 +1016,12 @@ const PresetUI=(()=>{
     if(CLEAR_LATEST_HOLD[cmd]) clearLatest();
   }
   /** Зеркало RAM контроллера: presets.latest (число|null) + presets.active. */
-  function syncFromCtrl(number,active,opts){
-    if(recallPending && !(opts&&opts.force)) return;
+  function syncFromCtrl(number,active){
+    if(recallPending) return;
     let n=Number(number);
     if(number!==null&&number!==undefined&&n>=1&&n<=MAX_PRESET) remembered=n;
     else if(number===null) remembered=0;
-    if(active===true && remembered>=1 && occKnown && occ[remembered-1]){
+    if(active===true && remembered>=1){
       markLatest(remembered, false);
     }else if(!recallPending){
       clearLatest();
@@ -991,28 +1031,6 @@ const PresetUI=(()=>{
     if(window.IptvConfirm && typeof IptvConfirm.ask==='function')
       return IptvConfirm.ask(msg, 'Удалить');
     return window.confirm(msg);
-  }
-  /** После Recall: #S через REST — сверка слота и occ/latest. */
-  async function confirmViaLatest(n){
-    const d=await api('GET','/api/presets/latest',null,{label:'latest',quiet:true});
-    if(!d||!d.ok||!d.data) return false;
-    const raw=d.data.number;
-    const gotNum=(raw===null||raw===undefined)?0:Number(raw);
-    const active=d.data.active===true;
-    const match=gotNum===n && gotNum>=1;
-    if(match){
-      occ[n-1]=true;
-      syncFromCtrl(gotNum, active, {force:true});
-    }else{
-      occ[n-1]=false;
-      if(gotNum>=1&&gotNum<=MAX_PRESET) occ[gotNum-1]=true;
-      syncFromCtrl(gotNum>=1?gotNum:null, false, {force:true});
-      clearLatest();
-    }
-    saveOcc();
-    occKnown=true;
-    paintPad();
-    return match;
   }
   /** GET /api/presets/latest (#S) → latest/active; occ не трогаем. */
   async function refreshLatest(loud){
@@ -1035,16 +1053,9 @@ const PresetUI=(()=>{
       try{
         const d=await api('POST','/api/presets/{preset}/recall',null,{path:{preset:n},label:'preset recall',quiet:true});
         if(d&&d.ok){
-          occ[n-1]=true;
-          occKnown=true;
-          saveOcc();
-          markLatest(n);
           selected=n;
-          noteShow('preset recall · P'+String(n).padStart(2,'0'),'ok');
+          noteShow('preset recall sent · P'+String(n).padStart(2,'0'),'ok');
         }else if(d&&!d.ok){
-          occ[n-1]=false;
-          saveOcc();
-          clearLatest();
           report('preset recall',d);
         }
         return d;
@@ -1081,7 +1092,6 @@ const PresetUI=(()=>{
   function applyMap(list){
     occ.fill(false);
     (list||[]).forEach(n=>{ if(n>=1&&n<=MAX_PRESET) occ[n-1]=true; });
-    occKnown=true;
     saveOcc();
     paintPad();
   }
@@ -1124,9 +1134,9 @@ const PresetUI=(()=>{
     }
     paintPad();
   }
-  /* occ — только Map #PE, store/delete и успешный confirmViaLatest; не грузим localStorage. */
+  /* occ — только Map #PE, store/delete; не грузим localStorage. */
   paintPad();
-  const pui={applyMap, paintPad, clearArm, markLatest, clearLatest, onHoldMove, refreshLatest, refreshOccupied, syncFromCtrl, confirmViaLatest, rev:'20251203-post409'};
+  const pui={applyMap, paintPad, clearArm, markLatest, clearLatest, onHoldMove, refreshLatest, refreshOccupied, syncFromCtrl, rev:'20251203-post409'};
   window.PresetUI=pui;
   return pui;
 })();

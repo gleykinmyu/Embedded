@@ -232,6 +232,48 @@ test('нажатие во время stop ждёт его завершения',
   assert.equal(net.overlap, false);
 });
 
+test('новое нажатие не отменяет ожидающий STOP после pointer cancel', async () => {
+  const { net, ctl } = setup();
+  ctl.press('pan', 1);
+  ctl.release('pan');
+  ctl.press('tilt', -1);
+  await net.ok(0);
+  assert.equal(net.calls[1].path, '/api/motion/stop');
+  await net.ok(1);
+  assert.deepEqual(net.calls[2].body, { tilt: -60 });
+  assert.equal(net.overlap, false);
+});
+
+test('timeout motion прекращает удержание и отправляет STOP', async () => {
+  const { clock, net, ctl } = setup();
+  ctl.press('pan', 1);
+  ctl.releaseAll(true);
+  ctl.press('tilt', -1);
+  net.calls[0].resolve({ ok: false, error: { code: 'timeout' } });
+  await flush();
+  assert.equal(net.calls[1].path, '/api/motion/stop');
+  await net.ok(1);
+  clock.advance(1000);
+  assert.equal(net.calls.length, 2);
+  assert.equal(ctl.isHeld('tilt'), false);
+});
+
+test('ошибка STOP отменяет ожидающее движение, повторное нажатие сначала повторяет STOP', async () => {
+  const { clock, net, ctl } = setup();
+  ctl.press('pan', 1);
+  await net.ok(0);
+  ctl.releaseAll(true);
+  ctl.press('zoom', 1);
+  await net.fail(1);
+  clock.advance(1000);
+  assert.equal(ctl.isHeld('zoom'), false);
+  assert.equal(net.calls.length, 2);
+  ctl.press('tilt', -1);
+  assert.equal(net.calls[2].path, '/api/motion/stop');
+  await net.ok(2);
+  assert.deepEqual(net.calls[3].body, { tilt: -60 });
+});
+
 test('ошибка stop → onError, без повторных stop', async () => {
   const { net, ctl, errors } = setup();
   ctl.press('pan', 1);
