@@ -204,7 +204,10 @@ protected:
         size_t* response_len = nullptr,
         uint32_t timeout_ms = kCameraRxTimeoutMs);
 
+    // Called with the transport lock held for the complete camera exchange.
     Status waitAck(uint32_t timeout_ms);
+    Status receiveFrame(uint8_t* frame, size_t* frame_len, uint32_t timeout_ms);
+    Status receiveResponse(uint8_t* response, size_t response_cap, size_t* response_len, uint32_t timeout_ms);
     /** Запись: ACK (если есть) и эхо STX…ETX, совпадающее с TX. */
     Status waitWriteComplete(uint32_t timeout_ms);
     Status copyResponsePayload(

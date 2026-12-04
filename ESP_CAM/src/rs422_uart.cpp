@@ -18,7 +18,12 @@ size_t Rs422Uart::read(uint8_t *buffer, size_t maxSize) {
     if (!open_ || buffer == nullptr || maxSize == 0) {
         return 0;
     }
-    const int n = uart_read_bytes(static_cast<uart_port_t>(RS422_UART_NUM), buffer, maxSize, 0);
+    const auto port = static_cast<uart_port_t>(RS422_UART_NUM);
+    int n = uart_read_bytes(port, buffer, maxSize, 0);
+    if (n == 0) {
+        // Wait for one byte so an idle line yields CPU without delaying short frames.
+        n = uart_read_bytes(port, buffer, 1, 1);
+    }
     return n > 0 ? static_cast<size_t>(n) : 0;
 }
 

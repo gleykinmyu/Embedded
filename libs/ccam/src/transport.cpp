@@ -14,6 +14,18 @@ Transport::Transport(BIF::IByteStream& stream, NowMsFn now_ms, BIF::ILockable& l
 {
 }
 
+void Transport::purge()
+{
+    BIF::LockGuard guard(lock_);
+    purgeUnlocked();
+}
+
+void Transport::purgeUnlocked()
+{
+    pending_pos_ = pending_end_ = 0;
+    stream_.purge();
+}
+
 Status Transport::send(const uint8_t* data, size_t len)
 {
     BIF::LockGuard guard(lock_);
@@ -36,7 +48,7 @@ Status Transport::sendUnlocked(const uint8_t* data, size_t len)
     }
 
     // Старые ответы (eR1 / поздний aPC и т.п.) иначе портят следующий transact.
-    stream_.purge();
+    purgeUnlocked();
 
     size_t off = 0;
     const uint32_t t0 = now_ms_();
@@ -105,25 +117,27 @@ Status Transport::transactUnlocked(
     size_t got = 0;
     const uint32_t t0 = now_ms_();
     while (got < rx_cap) {
-        if (static_cast<uint32_t>(now_ms_() - t0) >= timeout_ms) {
-            break;
-        }
-        const size_t n = stream_.read(rx + got, rx_cap - got);
-        if (n == 0) {
-            continue;
-        }
-        const size_t from = got;
-        got += n;
-        // P/T кадр заканчивается CR; camera — ETX. Обрываем по любому.
-        for (size_t i = from; i < got; ++i) {
-            if (rx[i] == kPtCr || rx[i] == kEtx || rx[i] == kAck) {
-                got = i + 1;
-                if (rx_len != nullptr) {
-                    *rx_len = got;
-                }
-                emitTrace('R', rx, got);
-                return Status::Ok;
+        if (pending_pos_ == pending_end_) {
+            if (static_cast<uint32_t>(now_ms_() - t0) >= timeout_ms) {
+                break;
             }
+            pending_pos_ = 0;
+            const size_t space = rx_cap - got;
+            const size_t limit = space < sizeof(pending_rx_) ? space : sizeof(pending_rx_);
+            pending_end_ = stream_.read(pending_rx_, limit);
+            if (pending_end_ == 0) {
+                continue;
+            }
+        }
+        // Keep bytes after the terminator for a receive-only continuation.
+        const uint8_t byte = pending_rx_[pending_pos_++];
+        rx[got++] = byte;
+        if (byte == kPtCr || byte == kEtx || byte == kAck) {
+            if (rx_len != nullptr) {
+                *rx_len = got;
+            }
+            emitTrace('R', rx, got);
+            return Status::Ok;
         }
     }
 

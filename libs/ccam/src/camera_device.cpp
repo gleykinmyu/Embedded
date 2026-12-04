@@ -114,61 +114,76 @@ void CameraDeviceBase::appendLastRx(const uint8_t* data, size_t len)
     last_rx_len_ += n;
 }
 
-Status CameraDeviceBase::waitAck(uint32_t timeout_ms)
-{
-    // Камера/мост может отдать запоздавший STX…ETX от прошлого Q/O.
-    // Нельзя принимать первый ETX как Nack — ждём ACK до дедлайна.
-    const uint32_t t0 = transport_.nowMs();
-    for (;;) {
-        const uint32_t elapsed = transport_.nowMs() - t0;
-        if (elapsed >= timeout_ms) {
-            transport_.purge();
-            return Status::Timeout;
-        }
-        const uint32_t left = timeout_ms - elapsed;
-
-        uint8_t buf[kCameraFrameMax];
-        size_t rx_len = 0;
-        Status st = transport_.transact(nullptr, 0, buf, sizeof(buf), &rx_len, left);
-        appendLastRx(buf, rx_len);
-
-        if (st == Status::Timeout) {
-            transport_.purge();
-            return Status::Timeout;
-        }
-        if (st != Status::Ok || rx_len == 0) {
-            continue;
-        }
-
-        for (size_t i = 0; i < rx_len; ++i) {
-            if (buf[i] == kAck) {
-                return Status::Ok;
-            }
-        }
-        // STX…ETX / мусор без ACK — отбрасываем и продолжаем ждать.
-    }
-}
-
 namespace {
-
-bool payloadIsErrorReply(const uint8_t* payload, size_t len)
-{
-    return payload != nullptr && len >= 3 && payload[0] == 'E' && payload[1] == 'R' &&
-           payload[2] >= '0' && payload[2] <= '9';
-}
 
 bool frameInnerPayload(const uint8_t* frame, size_t frame_len, const uint8_t** payload, size_t* payload_len)
 {
-    if (payload == nullptr || payload_len == nullptr || frame == nullptr || frame_len < 3 ||
-        frame[0] != kStx || frame[frame_len - 1] != kEtx) {
+    if (frame == nullptr || frame_len < 3 || frame[0] != kStx || frame[frame_len - 1] != kEtx) {
         return false;
+    }
+    for (size_t i = 1; i < frame_len - 1; ++i) {
+        if (frame[i] < 0x20 || frame[i] > 0x7e) {
+            return false;
+        }
     }
     *payload = &frame[1];
     *payload_len = frame_len - 2;
     return true;
 }
 
+bool payloadIsErrorReply(const uint8_t* payload, size_t len)
+{
+    // Panasonic Convertible Camera Protocol: ER1/ER2/ER3 plus 1–3 command characters.
+    if (len < 5 || len > 7 || payload[2] < '1' || payload[2] > '3' || payload[3] != kCmdSep) {
+        return false;
+    }
+    for (size_t i = 4; i < len; ++i) {
+        const uint8_t c = payload[i];
+        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '/')) {
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace
+
+Status CameraDeviceBase::waitAck(uint32_t timeout_ms)
+{
+    const uint32_t t0 = transport_.nowMs();
+    for (;;) {
+        const uint32_t elapsed = transport_.nowMs() - t0;
+        if (elapsed >= timeout_ms) {
+            return Status::Timeout;
+        }
+        uint8_t frame[kCameraFrameMax];
+        size_t len = 0;
+        const Status st = receiveFrame(frame, &len, timeout_ms - elapsed);
+        if (st != Status::Ok) {
+            return st;
+        }
+        if (len == 1 && frame[0] == kAck) {
+            return Status::Ok;
+        }
+        // A complete response left over from an earlier query is not an ACK.
+    }
+}
+
+Status CameraDeviceBase::receiveFrame(uint8_t* frame, size_t* frame_len, uint32_t timeout_ms)
+{
+    const Status st = transport_.transactUnlocked(nullptr, 0, frame, kCameraFrameMax, frame_len, timeout_ms);
+    appendLastRx(frame, *frame_len);
+    if (st != Status::Ok) {
+        return st;
+    }
+    const uint8_t* payload = nullptr;
+    size_t payload_len = 0;
+    if (frameInnerPayload(frame, *frame_len, &payload, &payload_len) && payload_len >= 2 &&
+        payload[0] == 'E' && payload[1] == 'R') {
+        return payloadIsErrorReply(payload, payload_len) ? Status::Nack : Status::Io;
+    }
+    return Status::Ok;
+}
 
 void CameraDeviceBase::settleAfterWrite(uint32_t settle_ms)
 {
@@ -183,84 +198,32 @@ void CameraDeviceBase::settleAfterWrite(uint32_t settle_ms)
         }
         uint8_t buf[kCameraFrameMax];
         size_t n = 0;
-        const Status st = transport_.transact(nullptr, 0, buf, sizeof(buf), &n, slice);
-        if (st == Status::Ok && n > 0) {
-            appendLastRx(buf, n);
+        const Status st = receiveFrame(buf, &n, slice);
+        if (st != Status::Ok && st != Status::Timeout) {
+            break;
         }
     }
 }
 
 Status CameraDeviceBase::waitWriteComplete(uint32_t timeout_ms)
 {
-    const uint8_t* sent = nullptr;
-    size_t sent_len = 0;
-    if (!frameInnerPayload(last_tx_, last_tx_len_, &sent, &sent_len)) {
-        return Status::Io;
-    }
-
     const uint32_t t0 = transport_.nowMs();
-    uint8_t frame[kCameraFrameMax];
-    size_t frame_len = 0;
-    bool in_frame = false;
-
-    while (transport_.nowMs() - t0 < timeout_ms) {
-        const uint32_t left = timeout_ms - (transport_.nowMs() - t0);
-        uint8_t buf[kCameraFrameMax];
-        size_t chunk_len = 0;
-        const Status st = transport_.transact(nullptr, 0, buf, sizeof(buf), &chunk_len, left);
-        if (st == Status::Timeout && !in_frame && frame_len == 0) {
-            transport_.purge();
+    for (;;) {
+        const uint32_t elapsed = transport_.nowMs() - t0;
+        if (elapsed >= timeout_ms) {
             return Status::Timeout;
         }
-        if (st != Status::Ok || chunk_len == 0) {
-            continue;
+        uint8_t frame[kCameraFrameMax];
+        size_t len = 0;
+        const Status st = receiveFrame(frame, &len, timeout_ms - elapsed);
+        if (st != Status::Ok) {
+            return st;
         }
-        appendLastRx(buf, chunk_len);
-
-        for (size_t i = 0; i < chunk_len; ++i) {
-            const uint8_t b = buf[i];
-            if (!in_frame) {
-                if (b == kAck) {
-                    continue;
-                }
-                if (b == kStx) {
-                    in_frame = true;
-                    frame_len = 0;
-                    frame[frame_len++] = b;
-                    continue;
-                }
-                continue;
-            }
-            if (frame_len >= sizeof(frame)) {
-                in_frame = false;
-                frame_len = 0;
-                return Status::Buffer;
-            }
-            frame[frame_len++] = b;
-            if (b != kEtx) {
-                continue;
-            }
-
-            in_frame = false;
-            const uint8_t* echo = nullptr;
-            size_t echo_len = 0;
-            if (!frameInnerPayload(frame, frame_len, &echo, &echo_len)) {
-                frame_len = 0;
-                continue;
-            }
-            if (payloadIsErrorReply(echo, echo_len)) {
-                return Status::Nack;
-            }
-            if (sent_len == echo_len && std::memcmp(sent, echo, sent_len) == 0) {
-                settleAfterWrite(120);
-                return Status::Ok;
-            }
-            frame_len = 0;
+        if (len == last_tx_len_ && std::memcmp(last_tx_, frame, len) == 0) {
+            settleAfterWrite(120);
+            return Status::Ok;
         }
     }
-
-    transport_.purge();
-    return Status::Timeout;
 }
 
 Status CameraDeviceBase::transact(
@@ -274,60 +237,60 @@ Status CameraDeviceBase::transact(
         *response_len = 0;
     }
 
+    BIF::LockGuard guard(transport_.lock_);
     clearLastExchange();
     storeLastTx(frame.bytes(), frame.size());
 
-    Status st = transport_.send(frame.bytes(), frame.size());
+    Status st = transport_.sendUnlocked(frame.bytes(), frame.size());
     if (st != Status::Ok) {
         return st;
     }
-
     if (response == nullptr || response_cap == 0) {
-        return waitWriteComplete(timeout_ms);
+        st = waitWriteComplete(timeout_ms);
+    } else {
+        st = waitAck(timeout_ms);
+        if (st == Status::Ok) {
+            st = receiveResponse(response, response_cap, response_len, timeout_ms);
+        }
     }
-
-    st = waitAck(timeout_ms);
     if (st != Status::Ok) {
-        return st;
+        transport_.purgeUnlocked();
     }
+    return st;
+}
 
-    uint8_t scratch[kCameraFrameMax];
-    size_t total = 0;
-
-    while (total < response_cap) {
-        size_t chunk_len = 0;
-        st = transport_.transact(nullptr, 0, scratch, sizeof(scratch), &chunk_len, timeout_ms);
+Status CameraDeviceBase::receiveResponse(
+    uint8_t* response, size_t response_cap, size_t* response_len, uint32_t timeout_ms)
+{
+    const uint32_t t0 = transport_.nowMs();
+    for (;;) {
+        const uint32_t elapsed = transport_.nowMs() - t0;
+        if (elapsed >= timeout_ms) {
+            return Status::Timeout;
+        }
+        uint8_t frame[kCameraFrameMax];
+        size_t len = 0;
+        const Status st = receiveFrame(frame, &len, timeout_ms - elapsed);
         if (st != Status::Ok) {
-            break;
+            return st;
         }
-
-        if (chunk_len == 0) {
-            break;
+        if (len == 1 && frame[0] == kAck) {
+            continue;
         }
-
-        appendLastRx(scratch, chunk_len);
-
-        if (total + chunk_len > response_cap) {
+        const uint8_t* payload = nullptr;
+        size_t payload_len = 0;
+        if (!frameInnerPayload(frame, len, &payload, &payload_len)) {
+            return Status::Io;
+        }
+        if (len > response_cap) {
             return Status::Buffer;
         }
-
-        std::memcpy(&response[total], scratch, chunk_len);
-        total += chunk_len;
-
-        if (scratch[chunk_len - 1] == kEtx) {
-            break;
+        std::memcpy(response, frame, len);
+        if (response_len != nullptr) {
+            *response_len = len;
         }
+        return Status::Ok;
     }
-
-    if (response_len != nullptr) {
-        *response_len = total;
-    }
-
-    // Ответ камеры заканчивается ETX. Накопленное без завершающего ETX (обрыв, мусор) не успех.
-    if (total > 0 && response[total - 1] != kEtx) {
-        return Status::Timeout;
-    }
-    return (total > 0) ? Status::Ok : Status::Timeout;
 }
 
 Status CameraDeviceBase::copyResponsePayload(
@@ -339,23 +302,17 @@ Status CameraDeviceBase::copyResponsePayload(
     if (out == nullptr || out_cap == 0) {
         return Status::Param;
     }
-
-    if (response == nullptr || response_len < 2 || response[0] != kStx) {
+    out[0] = '\0';
+    const uint8_t* payload = nullptr;
+    size_t len = 0;
+    if (!frameInnerPayload(response, response_len, &payload, &len)) {
         return Status::Io;
     }
-
-    size_t copy_len = response_len;
-    if (response[response_len - 1] == kEtx) {
-        --copy_len;
+    if (len >= out_cap) {
+        return Status::Buffer;
     }
-    if (response[0] == kStx) {
-        --copy_len;
-    }
-
-    const size_t n = (copy_len < out_cap - 1) ? copy_len : out_cap - 1;
-    std::memcpy(out, &response[1], n);
-    out[n] = '\0';
-
+    std::memcpy(out, payload, len);
+    out[len] = '\0';
     return Status::Ok;
 }
 
@@ -414,9 +371,17 @@ Status CameraDeviceBase::requestEntry(
 
     st = transact(frame, response, sizeof(response), &response_len, timeout_ms);
     if (st != Status::Ok) {
+        out[0] = '\0';
         return st;
     }
-
+    // Typed camera queries use Oxx derived from Qxx, independently of the write verb.
+    // Validate before copying into caller storage so unrelated data never escapes.
+    if (std::strlen(entry.query) != 3 || response_len < 7 ||
+        response[1] != 'O' || response[2] != entry.query[1] ||
+        response[3] != entry.query[2] || response[4] != kCmdSep) {
+        out[0] = '\0';
+        return Status::Io;
+    }
     return copyResponsePayload(response, response_len, out, out_cap);
 }
 
@@ -670,22 +635,20 @@ Status copyDataField(const char* payload, char* out, size_t out_cap)
         out[0] = '\0';
         return Status::Io;
     }
-    size_t i = 0;
-    for (; data[i] != '\0' && i + 1 < out_cap; ++i) {
-        out[i] = data[i];
+    const size_t len = std::strlen(data);
+    if (len >= out_cap) {
+        out[0] = '\0';
+        return Status::Buffer;
     }
-    out[i] = '\0';
+    std::memcpy(out, data, len + 1);
     return Status::Ok;
 }
 
-/** Меню-ответ: префикс Oxx, subcode и поле данных; ER* — отказ камеры (не токен после «:»). */
+/** Меню-ответ: префикс Oxx, subcode и поле данных. */
 Status validateMenuQueryPayload(catalog::MenuBank bank, uint8_t subcode, const char* payload)
 {
     if (payload == nullptr || payload[0] == '\0') {
         return Status::Io;
-    }
-    if (payload[0] == 'E' && payload[1] == 'R' && payload[2] >= '0' && payload[2] <= '9') {
-        return Status::Nack;
     }
     const char* prefix = catalog::menuSetPrefix(bank);
     const char* qprefix = catalog::menuQueryPrefix(bank);

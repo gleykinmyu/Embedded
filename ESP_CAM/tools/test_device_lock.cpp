@@ -347,8 +347,33 @@ void test_transact_frame_end()
     size_t unread = 0;
     expect(run_rx({"p1\r", "p2\r"}, 16, &n, &got, &unread) == ccam::Status::Ok && got == "p1\r" && unread == 1,
            "rx stops at first terminator, next frame is not read");
-    expect(run_rx({"p1\rp2\r"}, 16, &n, &got) == ccam::Status::Ok && got == "p1\r" && n == 3,
-           "rx trims bytes after the first terminator");
+    for (const auto& chunks : {std::vector<std::string>{"p1\rp2\r"}, std::vector<std::string>{"p1\r", "p2\r"}}) {
+        DepthLock lock;
+        ChunkStream stream;
+        stream.chunks = chunks;
+        ccam::Transport bus(stream, &now_ms, lock);
+        uint8_t rx[16];
+        const uint8_t tx[] = {'#', 'O', '\r'};
+        expect(bus.transact(tx, sizeof(tx), rx, sizeof(rx), &n, 100) == ccam::Status::Ok &&
+                   n == 3 && std::memcmp(rx, "p1\r", n) == 0,
+               "first terminator ends first frame");
+        expect(bus.transact(nullptr, 0, rx, sizeof(rx), &n, 100) == ccam::Status::Ok &&
+                   n == 3 && std::memcmp(rx, "p2\r", n) == 0,
+               "receive-only continuation preserves next frame");
+    }
+
+    DepthLock lock;
+    ChunkStream stream;
+    stream.chunks = {"p1\rstale\r", "fresh\r"};
+    ccam::Transport bus(stream, &now_ms, lock);
+    uint8_t rx[16];
+    const uint8_t tx[] = {'#', 'O', '\r'};
+    expect(bus.transact(tx, sizeof(tx), rx, sizeof(rx), &n, 100) == ccam::Status::Ok &&
+               n == 3 && std::memcmp(rx, "p1\r", n) == 0,
+           "start exchange with buffered extra frame");
+    expect(bus.transact(tx, sizeof(tx), rx, sizeof(rx), &n, 100) == ccam::Status::Ok &&
+               n == 6 && std::memcmp(rx, "fresh\r", n) == 0,
+           "new transmission invalidates buffered extra frame");
 }
 
 } // namespace
