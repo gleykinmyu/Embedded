@@ -43,13 +43,12 @@ struct HttpMu {
 
 HttpStatus::HttpStatus(EthLan8720 &eth, Ph350Ctrl &pt) : eth_(eth), pt_(pt) {
     mu_ = xSemaphoreCreateMutex();
-    if (!auth_.begin()) {
-        return;
-    }
+    // Hardware STOP retries must run even when auth cannot start.
+    const bool auth_ready = auth_.begin();
     if (xTaskCreate(&HttpStatus::sessionWatchTask, "sess_wd", app_tasks::kSessWdStackWords, this, 6,
                     &sess_wd_task_) != pdPASS) {
         ESP_LOGE(TAG, "sess_wd task failed");
-    } else {
+    } else if (auth_ready) {
         pt_.setSessionWatchReady();
     }
 }

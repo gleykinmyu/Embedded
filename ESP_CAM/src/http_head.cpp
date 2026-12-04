@@ -348,10 +348,6 @@ esp_err_t http_get_presets(httpd_req_t *req)
     if (!bus_allowed(req, &sent)) {
         return sent;
     }
-    if (!http_require_head_cap(req, Cap::PresetMap, "preset_map", &sent)) {
-        return sent;
-    }
-
     Ph350Ctrl *ctrl = http_ctrl(req);
     if (!ctrl) {
         return http_send_error(req, HttpError::Internal, "internal");
@@ -360,15 +356,21 @@ esp_err_t http_get_presets(httpd_req_t *req)
     bool occupied[100] = {};
     ccam::Status st = ccam::Status::Ok;
     MotionGate gate;
+    bool supports_map = false;
     {
         Ph350Ctrl::DeviceLock dev(*ctrl);
         gate = http_bus_admit(req, caller);
-        if (gate == MotionGate::Proceed) {
+        supports_map = http_head_cap(ctrl->ptCaps(), Cap::PresetMap);
+        if (gate == MotionGate::Proceed && supports_map) {
             auto *ipt = static_cast<ccam::devices::IntegratedPtzBase *>(&ctrl->pt());
             st = ipt->requestPresetMap(occupied);
         }
     }
     if (!http_bus_ok(req, gate, &sent)) {
+        return sent;
+    }
+    if (!supports_map) {
+        http_send_unsupported(req, "preset_map", &sent);
         return sent;
     }
     if (st != ccam::Status::Ok) {

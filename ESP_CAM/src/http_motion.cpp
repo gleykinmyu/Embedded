@@ -193,6 +193,9 @@ esp_err_t http_motion_rate(httpd_req_t *req)
     if (!ctrl) {
         return http_send_error(req, HttpError::Internal, "internal");
     }
+    if (http_caller(req) != caller) {
+        return http_send_error(req, HttpError::Unauthorized, "unauthorized");
+    }
     if (!ctrl->setDefaultRate(rate)) {
         return http_send_error(req, HttpError::Internal, "default rate storage failed");
     }
