@@ -88,7 +88,7 @@ namespace nex {
         /** Ответ со строкой (заголовок **0x70** — текстовое значение атрибута, длина не фиксирована). */
         struct getString {
             constexpr static uint8_t Header = 0x70;
-            char chars[RxFrame::MAX_PAYLOAD]{};
+            char chars[RxFrame::MAX_PAYLOAD + 1u]{};
             uint16_t length = 0;
         };
 
@@ -195,14 +195,6 @@ namespace nex {
                     return Status::Length;
                 return kVariableLength;
             }
-        }
-
-        /** `true`, если `n` — допустимая длина кадра (заголовок + payload) после снятия `0xFF×3`. */
-        [[nodiscard]] constexpr bool frameLengthOk(uint8_t header, uint16_t n) noexcept {
-            if (header == 0u)
-                return n == Status::Length || n == evSystem::StartupLength;
-            const uint16_t expect = frameLength(header);
-            return expect == kVariableLength || n == expect;
         }
 
         /** Закрытие MCU `MsgBox` по кнопке (внутреннее, не с UART). */

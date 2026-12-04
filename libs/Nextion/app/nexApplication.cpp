@@ -217,7 +217,9 @@ void Application::update() noexcept {
 
     Message m{};
     // Сначала привязка к активной tx (`dispatchResponse`), иначе — события панели.
-    while (_gateway.receive(m)) {
+    static_assert(NEX_RX_BYTE_BUDGET > 0u);
+    std::size_t byteBudget = NEX_RX_BYTE_BUDGET;
+    while (_gateway.receive(m, now_ms, _timeoutMs, byteBudget)) {
         if (dispatchResponse(m, _gateway.isTxIdle()))
             continue;
         dispatchEvent(m);
@@ -281,6 +283,8 @@ void Application::processTransportFault(MISC::time_t now_ms) noexcept {
         break;
 
     case Gateway::Status::RxOverflow:
+    case Gateway::Status::RxMalformed:
+    case Gateway::Status::RxTimeout:
         _gateway.clearError();
         break;
 
