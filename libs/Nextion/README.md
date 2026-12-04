@@ -69,6 +69,8 @@ ctest --test-dir /tmp/nextion-native -V
 
 Команды выполняются из корня Embedded.
 
+[Формат пользовательских кадров и пример HMI](USER_EVENTS.md).
+
 ## Конфигурация
 
 Размер очереди Session задаётся глобальным compile-time define в `nexConfig.hpp`:

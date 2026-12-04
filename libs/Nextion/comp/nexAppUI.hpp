@@ -37,6 +37,8 @@ public:
 
     /** Touch → `IPage::onTouch`; при modal — только блок (redraw — в `dispatchTouchXY`). */
     virtual void onTouch(const msg::evTouch& e) override;
+    void onUserCompEvent(const msg::evUserComp& e) noexcept override;
+    virtual void onUnknownUserRoute(Route) noexcept {}
     /** `evMsgBox`: сначала компонент (`route.comp`), затем страница. */
     virtual void onMsgBox(const msg::evMsgBox& e) noexcept override;
     /** Modal overlay полностью ушёл + `refreshPage` уже поставлен → страница. */

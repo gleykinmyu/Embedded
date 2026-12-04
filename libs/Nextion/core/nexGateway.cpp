@@ -21,7 +21,7 @@ RxFramer::Error RxFramer::takeError() noexcept {
     return result;
 }
 
-void RxFramer::beginFrame(uint8_t header, bool lengthPrefixed) noexcept {
+void RxFramer::beginFrame(uint8_t header) noexcept {
     _state = State::WaitHeader;
     _terms = 0;
     frame.length = 0;
@@ -30,7 +30,7 @@ void RxFramer::beginFrame(uint8_t header, bool lengthPrefixed) noexcept {
     frame.header = header;
     frame.length = 1;
     const uint16_t length = msg::frameLength(header);
-    if (lengthPrefixed) {
+    if (header == msg::evUser::Header || header == msg::evUserComp::Header) {
         _state = State::ReadLength;
     } else if (header == 0u) {
         _state = State::ZeroPrefix;
@@ -58,11 +58,11 @@ bool RxFramer::complete() noexcept {
     return true;
 }
 
-bool RxFramer::appendByte(uint8_t byte, bool lengthPrefixed) noexcept {
+bool RxFramer::appendByte(uint8_t byte) noexcept {
     const bool terminator = byte == Physical::TERM_BYTE;
     switch (_state) {
     case State::WaitHeader:
-        beginFrame(byte, lengthPrefixed);
+        beginFrame(byte);
         return false;
 
     case State::ZeroPrefix:
@@ -74,18 +74,23 @@ bool RxFramer::appendByte(uint8_t byte, bool lengthPrefixed) noexcept {
             _state = State::CollectPayload;
             return false;
         }
-        _state = State::WaitTerminator;
         if (terminator) {
+            _state = State::WaitTerminator;
             _terms = 1;
-            return false;
+        } else {
+            _error = Error::Malformed;
+            _state = State::Resync;
         }
-        break;
+        return false;
 
     case State::ReadLength:
         _remaining = byte;
         if (_remaining >= RxFrame::MAX_PAYLOAD) {
             _error = Error::Overflow;
             _state = State::SkipPayload;
+        } else if (frame.header == msg::evUserComp::Header && byte < msg::evUserComp::RouteLength) {
+            _error = Error::Malformed;
+            _state = _remaining != 0u ? State::SkipPayload : State::Resync;
         } else {
             frame.payload[0] = byte;
             ++frame.length;
@@ -147,7 +152,7 @@ bool RxFramer::appendByte(uint8_t byte, bool lengthPrefixed) noexcept {
 
     // A non-terminator may be the first byte of the next frame.
     _error = Error::Malformed;
-    beginFrame(byte, lengthPrefixed);
+    beginFrame(byte);
     return false;
 }
 
@@ -166,6 +171,19 @@ void TranslateMessage(const RxFrame& f, Message& out)
     }
 
     switch (h) {
+    case msg::evUser::Header: {
+        auto& e = out.emplace<msg::evUser>();
+        e.length = f.payload[0];
+        std::memcpy(e.data, f.payload + 1u, e.length);
+        return;
+    }
+    case msg::evUserComp::Header: {
+        auto& e = out.emplace<msg::evUserComp>();
+        e.route = Route{f.payload[1], f.payload[2]};
+        e.length = f.payload[0] - msg::evUserComp::RouteLength;
+        std::memcpy(e.data, f.payload + 1u + msg::evUserComp::RouteLength, e.length);
+        return;
+    }
     case msg::getString::Header: {
         msg::getString s{};
         s.length = msg::payloadSize(f.length);

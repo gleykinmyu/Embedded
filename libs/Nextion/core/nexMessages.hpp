@@ -162,6 +162,23 @@ namespace nex {
             Code code;
         };
 
+        struct UserPayload {
+            static constexpr std::size_t Capacity =
+                RxFrame::MAX_PAYLOAD <= 256u ? RxFrame::MAX_PAYLOAD - 1u : 255u;
+            uint8_t length = 0;
+            uint8_t data[Capacity]{};
+        };
+
+        struct evUser : UserPayload {
+            static constexpr uint8_t Header = 0xa0u;
+        };
+
+        struct evUserComp : UserPayload {
+            static constexpr uint8_t Header = 0xa1u;
+            static constexpr uint8_t RouteLength = 2u;
+            Route route{};
+        };
+
         /** Нет фиксированной длины кадра (`0x70` и неизвестный заголовок). */
         constexpr uint16_t kVariableLength = 0xFFFFu;
 
@@ -226,7 +243,9 @@ namespace nex {
         msg::evPage,
         msg::evSystem,
         msg::evTransparent,
-        msg::evMsgBox>;
+        msg::evMsgBox,
+        msg::evUser,
+        msg::evUserComp>;
 
 inline const char* cstr(msg::Status::Code c) noexcept {
     switch (c) {

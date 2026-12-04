@@ -257,6 +257,12 @@ void printRxLine(const RxFrame& wire, const Message& parsed) noexcept {
             NEX_DBG_TRACE_RX("RX msg evSystem code=0x%02X", static_cast<unsigned>(static_cast<uint8_t>(m.code)));
         } else if constexpr (std::is_same_v<T, msg::evTransparent>) {
             NEX_DBG_TRACE_RX("RX msg evTransparent code=0x%02X", static_cast<unsigned>(static_cast<uint8_t>(m.code)));
+        } else if constexpr (std::is_same_v<T, msg::evUser>) {
+            NEX_DBG_TRACE_RX("RX msg evUser len=%u", static_cast<unsigned>(m.length));
+        } else if constexpr (std::is_same_v<T, msg::evUserComp>) {
+            NEX_DBG_TRACE_RX("RX msg evUserComp page=%u comp=%u len=%u",
+                static_cast<unsigned>(m.route.page), static_cast<unsigned>(m.route.comp),
+                static_cast<unsigned>(m.length));
         } else if constexpr (std::is_same_v<T, msg::evMsgBox>) {
             NEX_DBG_TRACE_RX("RX msg evMsgBox page=%u comp=%u tag=%u action=%u",
                 static_cast<unsigned>(m.route.page), static_cast<unsigned>(m.route.comp),

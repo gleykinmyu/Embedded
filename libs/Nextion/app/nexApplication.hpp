@@ -109,6 +109,9 @@ public:
      */
     virtual void onAfterMsgBox(const msg::evMsgBox& e) noexcept;
     virtual void onPageChange(const msg::evPage& e) noexcept;
+    /** Payload принадлежит сообщению и действителен до возврата из callback. */
+    virtual void onUserEvent(const msg::evUser&) noexcept {}
+    virtual void onUserCompEvent(const msg::evUserComp&) noexcept {}
     virtual void onSystemEvent(const msg::evSystem&) {}
     virtual void onTransparentEvent(const msg::evTransparent&) {}
     virtual void onResponse(const msg::getNumeric& response, Route route, uint8_t tag) noexcept;

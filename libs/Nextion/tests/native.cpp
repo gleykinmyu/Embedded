@@ -1,4 +1,5 @@
 #include "app/nexApplication.hpp"
+#include "core/nexUserEventReader.hpp"
 #include "examples/example2/app.hpp"
 
 #include <algorithm>
@@ -201,18 +202,18 @@ void checkStandardFrames() {
 
 void checkLengthPrefixedFraming() {
     nex::RxFramer framer;
-    // Synthetic header exercises the generic parser before the application ABI is chosen.
-    constexpr uint8_t testHeader = 0xe0;
-    const auto append = [&](uint8_t byte) { return framer.appendByte(byte, byte == testHeader); };
+    // Exercise the longest payload and recovery at the wire boundary.
+    constexpr uint8_t testHeader = nex::msg::evUser::Header;
+    const auto append = [&](uint8_t byte) { return framer.appendByte(byte); };
 
     CHECK(!append(testHeader));
-    CHECK(!append(5));
-    for (uint8_t byte : {0u, 0xffu, 0xffu, 0xffu, 0x22u})
+    CHECK(!append(4));
+    for (uint8_t byte : {0u, 0xffu, 0xffu, 0xffu})
         CHECK(!append(byte));
     CHECK(!append(0xff) && !append(0xff) && append(0xff));
-    CHECK(framer.frame.length == 7);
-    CHECK(framer.frame.payload[0] == 5);
-    CHECK(framer.frame.payload[1] == 0 && framer.frame.payload[5] == 0x22);
+    CHECK(framer.frame.length == 6);
+    CHECK(framer.frame.payload[0] == 4);
+    CHECK(framer.frame.payload[1] == 0 && framer.frame.payload[4] == 0xff);
     CHECK(!append(testHeader) && !append(0));
     CHECK(!append(0xff) && !append(0xff) && append(0xff));
     CHECK(framer.frame.length == 2);
@@ -254,11 +255,15 @@ void checkRxRecovery() {
     stream.rx = {0x65, 2, 5, 2, 0xff, 0xff, 0xff};
     CHECK(!gateway.receive(message, 1, 10, budget));
     CHECK(gateway.getStatus() == Status::RxMalformed);
-    stream.rx = {0, 0, 1, 0xff, 0xff, 0xff, 0x66, 7, 0xff, 0xff, 0xff};
-    CHECK(!gateway.receive(message, 1, 10, budget));
-    CHECK(gateway.getStatus() == Status::RxMalformed);
-    CHECK(gateway.receive(message, 1, 10, budget));
-    CHECK(std::get<nex::msg::evPage>(message).page == 7);
+    for (const std::deque<uint8_t>& badPrefix : {
+            std::deque<uint8_t>{0, 1}, std::deque<uint8_t>{0, 0, 1}}) {
+        stream.rx = badPrefix;
+        stream.rx.insert(stream.rx.end(), {0xff, 0xff, 0xff, 0x66, 7, 0xff, 0xff, 0xff});
+        CHECK(!gateway.receive(message, 1, 10, budget));
+        CHECK(gateway.getStatus() == Status::RxMalformed);
+        CHECK(gateway.receive(message, 1, 10, budget));
+        CHECK(std::get<nex::msg::evPage>(message).page == 7);
+    }
 
     stream.rx = {0x71, 0x11};
     constexpr auto nearWrap = std::numeric_limits<MISC::time_t>::max() - 4;
@@ -288,6 +293,108 @@ void checkRxBudget() {
     CHECK(stream.rx.size() == 5);
 }
 
+class EventTestApp : public nex::AppUI<1> {
+public:
+    explicit EventTestApp(MockStream& stream) : AppUI(stream, {320, 240}, {clockMs, 20}) {}
+
+    struct TestPage : nex::Page<1> {
+        struct TestComponent : nex::Component {
+            explicit TestComponent(TestPage& page)
+                : Component(page, "n0", Type::Number, 1, false) {}
+            void onUserEvent(const nex::msg::evUserComp& e) noexcept override { last = e; }
+            nex::msg::evUserComp last{};
+        };
+        explicit TestPage(nex::IAppUI& app) : Page(app, "page0", 0) {}
+        void onUserEvent(const nex::msg::evUserComp&) noexcept override { ++pageEvents; }
+        TestComponent component{*this};
+        unsigned pageEvents = 0;
+    };
+    TestPage page{*this};
+    unsigned globalEvents = 0;
+    unsigned badRoutes = 0;
+    unsigned responses = 0;
+    nex::msg::evUser lastGlobal{};
+    nex::Route lastBadRoute{};
+
+    void onUserEvent(const nex::msg::evUser& e) noexcept override {
+        lastGlobal = e;
+        ++globalEvents;
+    }
+    void onUnknownUserRoute(nex::Route route) noexcept override {
+        ++badRoutes;
+        lastBadRoute = route;
+    }
+    void onResponse(const nex::msg::getNumeric& value, nex::Route route, uint8_t tag) noexcept override {
+        CHECK(value.value == 100 && route == nex::Route(0, 1) && tag == 5);
+        ++responses;
+    }
+};
+
+void checkUserEvents() {
+    MockStream stream;
+    stream.writeBudget = 128;
+    EventTestApp app(stream);
+    static constexpr nex::Literal name{"n0"}, attribute{"val"};
+    CHECK(app.tryEnqueue({nex::cmd::Get::numeric({nex::CompRef(name), attribute}),
+        {0, 1}, 5, nex::Transaction::Kind::GetNumeric}));
+
+    stream.rx = {0xa0, 0, 0xff, 0xff, 0xff, 0xa1, 2, 0, 0, 0xff, 0xff, 0xff};
+    app.update();
+    CHECK(app.globalEvents == 1 && app.lastGlobal.length == 0);
+    CHECK(app.page.pageEvents == 1 && app.responses == 0);
+
+    constexpr bool fitsBinarySample = nex::msg::UserPayload::Capacity >= 6;
+    if (fitsBinarySample) {
+        stream.rx = {0xa1, 6, 0, 1, 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+    } else {
+        stream.rx = {0xa1, 3, 0, 1, 0, 0xff, 0xff, 0xff};
+    }
+    stream.rx.insert(stream.rx.end(), {0x71, 100, 0, 0, 0, 0xff, 0xff, 0xff});
+    app.update();
+    CHECK(app.responses == 1);
+    const auto& event = app.page.component.last;
+    CHECK(event.route == nex::Route(0, 1) && event.length == (fitsBinarySample ? 4 : 1));
+    nex::UserEventReader bytes(event);
+    if (fitsBinarySample) {
+        uint32_t word = 0;
+        CHECK(bytes.readU32(word) && word == 0xffffff00u);
+    } else {
+        uint8_t zero = 55;
+        CHECK(bytes.readU8(zero) && zero == 0);
+    }
+    CHECK(bytes.remaining() == 0);
+    uint8_t missing = 55;
+    CHECK(!bytes.readU8(missing) && missing == 55);
+
+    stream.rx = {0xa1, 2, 0, 99, 0xff, 0xff, 0xff, 0xa1, 2, 1, 0, 0xff, 0xff, 0xff};
+    app.update();
+    CHECK(app.badRoutes == 2 && app.lastBadRoute == nex::Route(1, 0));
+
+    for (uint8_t length : {0u, 1u}) {
+        stream.rx = {0xa1, length};
+        if (length == 1)
+            stream.rx.push_back(0xff);
+        stream.rx.insert(stream.rx.end(), {0xff, 0xff, 0xff, 0xa0, 0, 0xff, 0xff, 0xff});
+        app.update();
+        CHECK(app.lastError().isAppError());
+        app.update();
+    }
+    CHECK(app.globalEvents == 3 && app.page.pageEvents == 1 && app.badRoutes == 2);
+
+    nex::msg::evUser sample{};
+    sample.length = 4;
+    std::fill_n(sample.data, sample.length, 0xff);
+    nex::UserEventReader signedData(sample);
+    int32_t value = 0;
+    CHECK(signedData.readI32(value) && value == -1);
+    nex::UserEventReader shorts(sample);
+    uint16_t part = 0;
+    CHECK(shorts.readU16(part) && part == 65535);
+    const uint8_t* range = nullptr;
+    CHECK(!shorts.readBytes(range, 3) && range == nullptr && shorts.remaining() == 2);
+    CHECK(shorts.readBytes(range, 2) && *range == 0xff && shorts.remaining() == 0);
+}
+
 template<class T>
 void printLayout(const char* name) {
     std::printf("%s %zu/%zu\n", name, sizeof(T), alignof(T));
@@ -303,6 +410,7 @@ int main() {
     checkLengthPrefixedFraming();
     checkRxRecovery();
     checkRxBudget();
+    checkUserEvents();
     printLayout<nex::Command>("Command");
     printLayout<nex::Transaction>("Transaction");
     std::printf("Slot %zu/%zu\n", nex::detail::TransactionQueue::kSlotSize,

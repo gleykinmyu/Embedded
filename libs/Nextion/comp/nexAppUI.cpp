@@ -64,6 +64,12 @@ void IAppUI::onTouch(const msg::evTouch& e) {
         p->onTouch(e);
 }
 
+void IAppUI::onUserCompEvent(const msg::evUserComp& e) noexcept {
+    IPage* const page = getPage(e.route.page);
+    if (page == nullptr || !page->dispatchUserEvent(e))
+        onUnknownUserRoute(e.route);
+}
+
 void IAppUI::onMsgBox(const msg::evMsgBox& e) noexcept {
     // comp != 0: только виджет; comp == 0: страница (и fallback, если виджет не найден).
     if (e.route.comp != 0u) {

@@ -11,6 +11,7 @@
 #include "comp/nexAppUI.hpp"
 #include "app/nexPublicFacades.hpp"
 #include "core/nexSession.hpp"
+#include "core/nexUserEventReader.hpp"
 #include "comp/nexAttributes.hpp"
 #include "comp/nexComponents.hpp"
 #include "comp/nexSlidingLog.hpp"

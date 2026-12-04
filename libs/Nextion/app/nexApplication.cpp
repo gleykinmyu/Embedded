@@ -359,6 +359,14 @@ bool Application::dispatchResponse(const Message& m, bool txIdle) noexcept {
 }
 
 void Application::dispatchEvent(const Message& m) noexcept {
+    if (const auto* e = std::get_if<msg::evUser>(&m)) {
+        onUserEvent(*e);
+        return;
+    }
+    if (const auto* e = std::get_if<msg::evUserComp>(&m)) {
+        onUserCompEvent(*e);
+        return;
+    }
     if (const auto* e = std::get_if<msg::evPage>(&m)) {
         onPageChange(*e);
         return;

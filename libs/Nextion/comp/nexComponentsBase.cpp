@@ -51,6 +51,20 @@ void IPage::onTouch(const msg::evTouch& e) {
     }
 }
 
+bool IPage::dispatchUserEvent(const msg::evUserComp& e) noexcept {
+    if (e.route.page != ID)
+        return false;
+    if (e.route.comp == kPageCompId) {
+        onUserEvent(e);
+        return true;
+    }
+    if (Component* const component = getComponent(e.route.comp)) {
+        component->onUserEvent(e);
+        return true;
+    }
+    return false;
+}
+
 void IPage::onStatus(const msg::Status& status, Route route) {
     if (Component* const c = getComponent(route.comp))
         c->onStatus(status);

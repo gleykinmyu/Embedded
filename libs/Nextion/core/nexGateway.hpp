@@ -21,8 +21,7 @@ public:
 
     void reset() noexcept;
     [[nodiscard]] bool pending() const noexcept { return _state != State::WaitHeader; }
-    // The length-prefixed hint is used only when starting a frame.
-    bool appendByte(uint8_t byte, bool lengthPrefixed = false) noexcept;
+    bool appendByte(uint8_t byte) noexcept;
     Error takeError() noexcept;
 
 private:
@@ -31,7 +30,7 @@ private:
         CollectTerminated, SkipPayload, Resync
     };
 
-    void beginFrame(uint8_t header, bool lengthPrefixed) noexcept;
+    void beginFrame(uint8_t header) noexcept;
     bool complete() noexcept;
 
     State _state = State::WaitHeader;
