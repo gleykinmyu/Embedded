@@ -1,4 +1,5 @@
 #include "app/nexApplication.hpp"
+#include "examples/example2/app.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -127,6 +128,19 @@ void checkApplication() {
     CHECK(app.currentPage() == 3);
 }
 
+void checkExample2() {
+    MockStream stream;
+    nex::examples::TenButtonsApp app(stream, clockMs);
+    stream.rx = {0x66, 0, 0xff, 0xff, 0xff, 0x65, 0, 4, 1, 0xff, 0xff, 0xff};
+    app.update();
+    CHECK(app.currentPage() == 0);
+    CHECK(app.button_hits[0][3] == 1);
+    stream.rx = {0x66, 1, 0xff, 0xff, 0xff, 0x65, 1, 10, 1, 0xff, 0xff, 0xff};
+    app.update();
+    CHECK(app.currentPage() == 1);
+    CHECK(app.button_hits[1][9] == 1);
+}
+
 template<class T>
 void printLayout(const char* name) {
     std::printf("%s %zu/%zu\n", name, sizeof(T), alignof(T));
@@ -137,6 +151,7 @@ void printLayout(const char* name) {
 int main() {
     checkQueue();
     checkApplication();
+    checkExample2();
     printLayout<nex::Command>("Command");
     printLayout<nex::Transaction>("Transaction");
     std::printf("Slot %zu/%zu\n", nex::detail::TransactionQueue::kSlotSize,

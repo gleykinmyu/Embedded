@@ -1,14 +1,11 @@
 /**
- * Отладочный вывод библиотеки (`NEX_DEBUG`, `NEX_IDMAP_DEBUG`, `NEX_TRACE_TX`/`RX`/`RX_WIRE`,
+ * Отладочный вывод библиотеки (`NEX_DEBUG`, `NEX_TRACE_TX`/`RX`/`RX_WIRE`,
  * `NEX_OVL_DEBUG` — см. `build_flags`).
  */
 
 #include <cstdio>
 
 #if defined(NEX_DEBUG)
-#  if !defined(NEX_IDMAP_DEBUG)
-#    define NEX_IDMAP_DEBUG 1
-#  endif
 #  if !defined(NEX_TRACE_TX)
 #    //define NEX_TRACE_TX 1
 #  endif
@@ -23,20 +20,10 @@
 #  endif
 #endif
 
-#if defined(NEX_CID_DEBUG) && !defined(NEX_IDMAP_DEBUG)
-#  define NEX_IDMAP_DEBUG 1
-#endif
-
 #if defined(NEX_DEBUG)
 #  define NEX_DBG(...) printf(__VA_ARGS__)
 #else
 #  define NEX_DBG(...) ((void)0)
-#endif
-
-#if defined(NEX_IDMAP_DEBUG)
-#  define NEX_DBG_IDMAP(...) printf(__VA_ARGS__)
-#else
-#  define NEX_DBG_IDMAP(...) ((void)0)
 #endif
 
 #if defined(NEX_TRACE_TX)

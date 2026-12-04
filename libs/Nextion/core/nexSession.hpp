@@ -92,9 +92,6 @@ public:
     using CommandStorage = StorageFor<
         cmd::assign::Text, cmd::assign::TextSubtract, cmd::assign::Numeric,
         cmd::System, cmd::Page, cmd::Cfgpio, cmd::Get,
-#if NEX_CMD_STRING
-        cmd::String,
-#endif
         cmd::Component, cmd::Move, cmd::WaveForm, cmd::Eeprom, cmd::Play,
         cmd::File, cmd::Directory, cmd::FileStream,
         cmd::gui::ClearScreen, cmd::gui::Picture, cmd::gui::PictureCrop,

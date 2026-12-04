@@ -125,7 +125,6 @@ protected:
     virtual void dispatchEvent(const Message& m) noexcept;
 
 private:
-    friend class SmartApp;
 
     void abortSessionFault() noexcept;
     void processTransportFault(MISC::time_t now_ms) noexcept;

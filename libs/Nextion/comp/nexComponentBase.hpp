@@ -10,7 +10,6 @@ namespace nex {
 
     class Application;
     class IAppUI;
-    class SmartApp;
     class IPage;
     class Component;
 
@@ -79,7 +78,6 @@ namespace nex {
 
     private:
         MEM_OBJ_REGISTRY_FRIEND;
-        friend class SmartApp;
         friend void detail::registerComponent(IPage& page, Component& c) noexcept;
 
         /** `ID` фиксирован при создании; реестр страниц его не меняет. */

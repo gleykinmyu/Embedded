@@ -345,55 +345,6 @@ bool Get::serialize(TxFrame& tx) const noexcept {
     return printAttrLexeme(tx, _operand);
 }
 
-#if NEX_CMD_STRING
-bool String::serialize(TxFrame& tx) const noexcept {
-    _status = Status::OK;
-    if (_kind == Kind::Covx) {
-        if (!NEX_CMD_PRINT_LIT(tx, "covx") || !printSpace(tx))
-            return false;
-        return printAttrLexeme(tx, _a1) && printComma(tx) && printAttrLexeme(tx, _a2)
-            && printComma(tx) && printInt32(tx, _i1) && printComma(tx)
-            && printInt32(tx, _u.i2);
-    }
-
-    if (_kind == Kind::Substr) {
-        if (!NEX_CMD_PRINT_LIT(tx, "substr") || !printSpace(tx))
-            return false;
-        return printAttrLexeme(tx, _a1) && printComma(tx) && printAttrLexeme(tx, _a2)
-            && printComma(tx) && printUint32(tx, static_cast<uint32_t>(_i1)) && printComma(tx)
-            && printUint32(tx, static_cast<uint32_t>(_u.i2));
-    }
-
-    if (_kind == Kind::Strlen) {
-        if (!NEX_CMD_PRINT_LIT(tx, "strlen") || !printSpace(tx))
-            return false;
-        return printAttrLexeme(tx, _a1) && printComma(tx) && printAttrLexeme(tx, _a2);
-    }
-
-    if (_kind == Kind::Btlen) {
-        if (!NEX_CMD_PRINT_LIT(tx, "btlen") || !printSpace(tx))
-            return false;
-        return printAttrLexeme(tx, _a1) && printComma(tx) && printAttrLexeme(tx, _a2);
-    }
-
-    if (_kind != Kind::Spstr)
-        return fail(Status::UnknownKind);
-
-    if (_u.delim == nullptr)
-        return fail(Status::NullPointer);
-    if (!NEX_CMD_PRINT_LIT(tx, "spstr") || !printSpace(tx))
-        return false;
-    const size_t ndq = std::strlen(_u.delim);
-    if (ndq == 0u)
-        return fail(Status::EmptyLiteral);
-    if (ndq > static_cast<size_t>(UINT16_MAX))
-        return fail(Status::TxFrameOverflow);
-    return printAttrLexeme(tx, _a1) && printComma(tx) && printAttrLexeme(tx, _a2)
-        && printComma(tx) && pushBytes(tx, _u.delim, static_cast<uint16_t>(ndq))
-        && printComma(tx) && printUint32(tx, static_cast<uint32_t>(_i1));
-}
-#endif /* NEX_CMD_STRING */
-
 bool Component::serialize(TxFrame& tx) const noexcept {
     _status = Status::OK;
     const CompRef target{_page, _comp};

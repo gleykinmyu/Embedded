@@ -1,5 +1,5 @@
 /**
- * Пример 2: 2 страницы x 10 кнопок — CompIdMap Discover, затем touch.
+ * Пример 2: 2 страницы x 10 кнопок — фиксированные HMI ID и touch.
  * Приложение: ../example2/app.hpp
  *
  * Сборка: pio run -e example2  (по умолчанию)
@@ -21,35 +21,12 @@ int main(void)
     board.serial1.open(250000);
     board.serial2.open(250000);
 
-    NEX_DBG("Nextion example2: 2 pages x 10 buttons + IdMap discover\n");
+    NEX_DBG("Nextion example2: 2 pages x 10 buttons\n");
 
     board.led.Off();
     uint32_t last_blink_ms = 0;
 
     app.restartScreen();
-
-    // Дать UART обработать `rest` и дождаться готовности панели до Discover.
-    {
-        const uint32_t t0 = board.GetTick();
-        while ((board.GetTick() - t0) < 2000u)
-            app.update();
-    }
-
-    const uint32_t boot = board.GetTick();
-    app.runIdMapDiscover(boot);
-
-    while (app.tickIdMapDiscover(board.GetTick())) {
-        if ((board.GetTick() - boot) > 120000u) {
-            NEX_DBG("[ex2] Discover timeout\n");
-            break;
-        }
-    }
-
-    if (!app.id_map_poll_ok) {
-        NEX_DBG("[ex2] Running without successful IdMap poll (touch may not route)\n");
-    } else {
-        NEX_DBG("[ex2] Ready for touch (switch pages on panel to test page1)\n");
-    }
 
     while (1) {
         const uint32_t now = board.GetTick();

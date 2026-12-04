@@ -10,7 +10,6 @@
 #include "app/nexApplication.hpp"
 #include "comp/nexAppUI.hpp"
 #include "app/nexPublicFacades.hpp"
-#include "smartApp/nexSmartApp.hpp"
 #include "core/nexSession.hpp"
 #include "comp/nexAttributes.hpp"
 #include "comp/nexComponents.hpp"
