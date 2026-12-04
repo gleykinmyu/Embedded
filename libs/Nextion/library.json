@@ -7,6 +7,6 @@
   "build": {
     "libArchive": false,
     "extraScript": "syncHMI/pio_hmi_gen.py",
-    "srcFilter": "+<app/*.cpp> +<comp/*.cpp> +<core/*.cpp> +<overlay/*.cpp> +<overlay/comp/*.cpp>"
+    "srcFilter": "+<app/*.cpp> +<comp/*.cpp> +<core/*.cpp> +<full/*.cpp> +<overlay/*.cpp> +<overlay/comp/*.cpp>"
   }
 }

@@ -95,14 +95,24 @@ void Application::onTimeout(const Transaction& active) noexcept {
 bool Application::resumeReadsAfterSync() noexcept {
     if (_session.hasQueued() || !_gateway.isTxIdle() || !_stream.isOpen())
         return false;
+    auto* const requests = requestHooks();
+    if (requests == nullptr)
+        return false;
     _gateway.resetReceive();
-    _readsBlocked = false;
+    requests->resync();
     _statusMayBePending = false;
     return true;
 }
 
-bool Application::checkReadAllowed(const Transaction& tx) noexcept {
-    if (!_readsBlocked || !tx.isRead())
+bool Application::checkOperationAllowed(const Transaction& tx) noexcept {
+    if (tx.kind == Transaction::Kind::TransparentTx || tx.kind == Transaction::Kind::RawDataRx) {
+        reportStatus(makeAppError(AppError::ServiceUnavailable, 0), tx.route);
+        return false;
+    }
+    if (!tx.isRead())
+        return true;
+    const auto* const requests = requestHooks();
+    if (requests != nullptr && !requests->blocked())
         return true;
     reportStatus(makeAppError(AppError::RequestRecovery, 0), tx.route);
     return false;
@@ -131,9 +141,11 @@ void Application::finish(Result result, const std::optional<Message>& message) n
         notice.data = std::monostate{};
     }
 
-    if (tx->isRead() && (result == Result::Timeout || result == Result::RxError
-                         || result == Result::TxError))
-        _readsBlocked = true;
+    if (tx->isRead()) {
+        if (auto* const requests = requestHooks())
+            requests->finish(result == Result::Timeout || result == Result::RxError
+                || result == Result::TxError);
+    }
     if (result == Result::Sent && bkcmd != BkCmd::Off)
         _statusMayBePending = true;
     else if (result == Result::Success && tx->isRead())
@@ -143,7 +155,7 @@ void Application::finish(Result result, const std::optional<Message>& message) n
 }
 
 bool Application::tryEnqueue(Transaction tx) noexcept {
-    if (!checkReadAllowed(tx))
+    if (!checkOperationAllowed(tx))
         return false;
     if (_session.tryEnqueue(tx))
         return true;
@@ -168,13 +180,13 @@ bool Application::requestAttribute(const detail::AttributeRead& request) noexcep
 }
 
 bool Application::submit(Transaction tx) noexcept {
-    if (!checkReadAllowed(tx))
+    if (!checkOperationAllowed(tx))
         return false;
     if (_session.tryEnqueue(tx))
         return true;
     if (_session.isQueueFull()) {
         if (waitForQueue(false)) {
-            if (!checkReadAllowed(tx))
+            if (!checkOperationAllowed(tx))
                 return false;
             if (_session.tryEnqueue(tx))
                 return true;
@@ -277,7 +289,8 @@ bool Application::pumpProtocol() noexcept {
     const auto now_ms = nowMs();
 
     if (_session.hasQueued() && !_session.isActive() && _gateway.isTxIdle()) {
-        if (_readsBlocked && _session.current()->isRead()) {
+        auto* const requests = _session.current()->isRead() ? requestHooks() : nullptr;
+        if (_session.current()->isRead() && (requests == nullptr || requests->blocked())) {
             finish(Result::Cancelled, makeAppError(AppError::RequestRecovery, 0));
         } else if (!_session.begin(_gateway)) {
             finish(Result::SerializeError, appErrorFrom(_session.getStatus(), _gateway.getStatus()));
@@ -293,13 +306,28 @@ bool Application::pumpProtocol() noexcept {
     static_assert(NEX_RX_BYTE_BUDGET > 0u);
     std::size_t byteBudget = NEX_RX_BYTE_BUDGET;
     while (_pending.space() > 2u && _gateway.receive(message, now_ms, _timeoutMs, byteBudget)) {
+        if (const auto* system = std::get_if<msg::evSystem>(&message)) {
+            if (system->code == msg::evSystem::Code::StartupPreamble
+                || system->code == msg::evSystem::Code::NextionReady) {
+                if (_session.isActive() && _session.current()->isRead()) {
+                    if (!_gateway.isTxIdle())
+                        _gateway.cancelTransmit();
+                    finish(Result::RxError, appErrorFrom(Session::Status::ReceiveFailed));
+                }
+            }
+        }
         if (!dispatchResponse(message, _gateway.isTxIdle()))
             defer({message});
     }
     processTransportFault();
     // Give a buffered reply one bounded RX pass before checking the deadline.
     const BkCmd waitMode = _statusMayBePending ? BkCmd::Off : static_cast<BkCmd>(bkcmd);
-    if (_session.pollTimeout(_gateway, now_ms, _timeoutMs, waitMode)) {
+    if (_session.isActive() && _session.current()->isRead() && _gateway.isTxIdle()) {
+        if (auto* const requests = requestHooks()) {
+            if (requests->pollDeadline(now_ms, _timeoutMs))
+                finish(Result::Timeout);
+        }
+    } else if (_session.pollTimeout(_gateway, now_ms, _timeoutMs, waitMode)) {
         if (_session.getStatus() == Session::Status::Timeout)
             finish(Result::Timeout);
         else if (_session.getStatus() == Session::Status::Complete)
@@ -333,55 +361,26 @@ bool Application::dispatchResponse(const Message& m, bool txIdle) noexcept {
     if (active == nullptr)
         return false;
 
-    if (const auto* st = std::get_if<msg::Status>(&m)) {
-        if (_statusMayBePending || !active->correlatesWith(*st, bkcmd))
+    if (active->isRead()) {
+        auto* const requests = requestHooks();
+        if (requests == nullptr)
             return false;
-        if (active->isRead()) {
-            if (st->isOK())
-                return false;
-            finish(Result::PanelError, m);
-            return true;
-        }
-        if (active->kind != Transaction::Kind::Command
-            || active->sessionWaitMask(bkcmd) == msg::kAwaitingNone)
+        const auto statusMask = _statusMayBePending ? msg::kAwaitingNone
+            : active->awaiting_status & msg::bkcmdAllowedStatus(bkcmd);
+        const auto reply = requests->classify(m, active->kind == Transaction::Kind::GetString, statusMask);
+        if (reply == detail::RequestHooks::Reply::Unmatched)
             return false;
-        finish(st->isOK() ? Result::Success : Result::PanelError, m);
+        finish(reply == detail::RequestHooks::Reply::Value ? Result::Success : Result::PanelError, m);
         return true;
     }
 
-    switch (active->kind) {
-    case Transaction::Kind::GetNumeric:
-        if (std::holds_alternative<msg::getNumeric>(m)) {
-            finish(Result::Success, m);
-            return true;
-        }
+    const auto* status = std::get_if<msg::Status>(&m);
+    if (status == nullptr || _statusMayBePending || active->kind != Transaction::Kind::Command
+        || active->sessionWaitMask(bkcmd) == msg::kAwaitingNone
+        || !active->correlatesWith(*status, bkcmd))
         return false;
-
-    case Transaction::Kind::GetString:
-        if (std::holds_alternative<msg::getString>(m)) {
-            finish(Result::Success, m);
-            return true;
-        }
-        return false;
-
-    case Transaction::Kind::Command:
-        return false;
-
-    case Transaction::Kind::TransparentTx:
-        // NEX-R301: `evTransparent` + follow-up bytes; `pollTimeout` для transparent mode.
-        if (const auto* tr = std::get_if<msg::evTransparent>(&m)) {
-            (void)tr;
-            // onTransparentEvent(*tr); _session.end(...);
-            return false;
-        }
-        return false;
-
-    case Transaction::Kind::RawDataRx:
-        // NEX-R301: raw RX chunks после преамбулы read/raw.
-        return false;
-    }
-
-    return false;
+    finish(status->isOK() ? Result::Success : Result::PanelError, m);
+    return true;
 }
 
 void Application::dispatchEvent(const Message& m) noexcept {

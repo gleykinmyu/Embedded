@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <deque>
 #include <limits>
+#include <string>
 #include <vector>
 
 namespace {
@@ -302,6 +303,7 @@ public:
         struct TestComponent : nex::Component {
             explicit TestComponent(TestPage& page)
                 : Component(page, "n0", Type::Number, 1, false) {}
+            const nex::attr::String<0> text{*this, nex::attr::Id::Txt};
             void onUserEvent(const nex::msg::evUserComp& e) noexcept override { last = e; }
             nex::msg::evUserComp last{};
         };
@@ -314,6 +316,7 @@ public:
     unsigned globalEvents = 0;
     unsigned badRoutes = 0;
     unsigned responses = 0;
+    std::string stringResponse;
     nex::msg::evUser lastGlobal{};
     nex::Route lastBadRoute{};
 
@@ -328,6 +331,10 @@ public:
     void onResponse(const nex::msg::getNumeric& value, nex::Route route, uint8_t tag) noexcept override {
         CHECK(value.value == 100 && route == nex::Route(0, 1) && tag == 5);
         ++responses;
+    }
+    void onResponse(const nex::msg::getString& value, nex::Route route, uint8_t tag) noexcept override {
+        CHECK(route == nex::Route(0, 1) && tag == static_cast<uint8_t>(nex::attr::Id::Txt));
+        stringResponse.assign(value.chars, value.length);
     }
 };
 
@@ -591,6 +598,41 @@ void checkUncorrelatedAcknowledgement() {
     CHECK(app.results.back() == Result::Success);
 }
 
+void checkRequestSession() {
+    MockStream stream;
+    stream.writeBudget = 128;
+    EventTestApp app(stream);
+    CHECK(!app.get(app.page.component.text));
+    stream.rx = {0x66, 0, 0xff, 0xff, 0xff};
+    app.update();
+    CHECK(app.get(app.page.component.text));
+    stream.rx = {0x70, 'a', 0, 'b', 0xff, 0xff, 0xff};
+    app.update();
+    CHECK(app.stringResponse == std::string("a\0b", 3));
+
+    CHECK(app.get(app.page.component.text));
+    stream.rx = {0x88, 0xff, 0xff, 0xff, 0x70, 'x', 0xff, 0xff, 0xff};
+    app.update();
+    CHECK(app.lastError().isAppError() && app.stringResponse == std::string("a\0b", 3));
+    CHECK(!app.get(app.page.component.text));
+    CHECK(app.resumeReadsAfterSync());
+    CHECK(app.get(app.page.component.text));
+}
+
+void checkServiceUnavailable() {
+    MockStream stream;
+    nex::Application app(stream, {320, 240}, {clockMs, 20});
+    static constexpr nex::Literal sys0{"sys0"};
+    const auto command = nex::cmd::assign::Numeric({nex::kEmptyLiteral, sys0}, 1);
+    CHECK(!app.tryEnqueue({command, {}, 0, nex::Transaction::Kind::RawDataRx}));
+    CHECK(!app.tryEnqueue({command, {}, 0, nex::Transaction::Kind::TransparentTx}));
+    CHECK(nex::appErrorReporter(app.lastError()) == nex::AppError::ServiceUnavailable);
+    stream.writeBudget = 128;
+    app.requestCurrentPage();
+    app.update();
+    CHECK(stream.tx == (std::vector<uint8_t>{'s', 'e', 'n', 'd', 'm', 'e', 0xff, 0xff, 0xff}));
+}
+
 template<class T>
 void printLayout(const char* name) {
     std::printf("%s %zu/%zu\n", name, sizeof(T), alignof(T));
@@ -613,10 +655,13 @@ int main() {
     checkRecovery();
     checkNoReplayOnRxFault();
     checkUncorrelatedAcknowledgement();
+    checkRequestSession();
+    checkServiceUnavailable();
     printLayout<nex::Command>("Command");
     printLayout<nex::Transaction>("Transaction");
     std::printf("Slot %zu/%zu\n", nex::detail::TransactionQueue::kSlotSize,
         nex::detail::TransactionQueue::kSlotAlignment);
     printLayout<nex::Message>("Message");
     printLayout<nex::Application>("Application");
+    printLayout<nex::detail::RequestSession>("RequestSession");
 }

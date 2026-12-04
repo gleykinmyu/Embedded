@@ -11,6 +11,7 @@
 #include "nexErrors.hpp"
 #include "nexApplicationFacades.hpp"
 #include "nexSysVars.hpp"
+#include "../full/nexRequestSession.hpp"
 
 namespace nex {
 
@@ -163,6 +164,7 @@ protected:
     [[nodiscard]] virtual bool dispatchResponse(const Message& m, bool txIdle) noexcept;
     /** События вне активной транзакции: `0x65`, `0x66`, status вне активной транзакции, `evMsgBox`, … */
     virtual void dispatchEvent(const Message& m) noexcept;
+    [[nodiscard]] virtual detail::RequestHooks* requestHooks() noexcept { return &_requests; }
 
 private:
     friend class SysVarBase;
@@ -184,7 +186,7 @@ private:
     void deferStatus(msg::Status status, Route route = {}) noexcept;
     void reportStatus(msg::Status status, Route route) noexcept;
     [[nodiscard]] bool requestAttribute(const detail::AttributeRead& request) noexcept;
-    bool checkReadAllowed(const Transaction& tx) noexcept;
+    bool checkOperationAllowed(const Transaction& tx) noexcept;
     void finish(Result result, const std::optional<Message>& message = std::nullopt) noexcept;
     void processTransportFault() noexcept;
 
@@ -196,7 +198,7 @@ private:
 
     msg::Status _lastError{};
     Route _lastErrorRoute{};
-    bool _readsBlocked = false;
+    detail::RequestSession _requests;
     bool _statusMayBePending = false;
     uint8_t _currentPage = 0xFFu;
     static_assert(NEX_PENDING_EVENT_CAPACITY >= 3u);

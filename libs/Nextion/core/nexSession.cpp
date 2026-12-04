@@ -95,7 +95,7 @@ bool Session::pollTimeout(Gateway& gateway, MISC::time_t now_ms, MISC::time_t ti
 
     case Transaction::Kind::GetNumeric:
     case Transaction::Kind::GetString:
-        break;
+        return false;
     }
 
     _responseTimer.startOnce(now_ms, timeout_ms);
