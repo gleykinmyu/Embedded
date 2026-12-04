@@ -45,6 +45,9 @@ public:
         msg::Status::Mask awaiting_status = msg::kAwaitingAllPanel) noexcept;
 
     [[nodiscard]] bool isEmpty() const noexcept;
+    [[nodiscard]] bool isRead() const noexcept {
+        return kind == Kind::GetNumeric || kind == Kind::GetString;
+    }
 
     [[nodiscard]] const Command& command() const noexcept;
 

@@ -51,15 +51,7 @@ public:
     /** Завершить активную транзакцию: снять таймер, pop головы очереди. @a success — сбросить статусы ошибок. */
     void end(bool success) noexcept;
 
-    /** Get / Command с ожиданием panel-status; не assign (`kAwaitingNone`), не transparent. */
-    [[nodiscard]] bool canRetryActive(BkCmd bkcmd) const noexcept;
-
-    /** Повторная отправка active tx без `pop()`; вызывать при `canRetryActive` и `gateway.isTxIdle()`. */
-    bool retryActive(Gateway& gateway, BkCmd bkcmd) noexcept;
-
-    void resetActive() noexcept;
     void clearTimeout() noexcept;
-    void noteReceiveFailed() noexcept { _status = Status::ReceiveFailed; }
 
     /**
      * Таймаут ответа: проверка дедлайна; после полного TX — постановка таймера или `ResponseComplete`.

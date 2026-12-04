@@ -17,6 +17,10 @@ detail::AttributeRead SysVarBase::readRequest() const noexcept {
     return {target(), Route::sysVar(), tag, detail::ReadKind::Numeric, _app};
 }
 
+void SysVarBase::reportInvalidValue() const noexcept {
+    _app.reportStatus(appErrorFrom(Command::Status::InvalidFields), Route::sysVar());
+}
+
 AttrRef SysVarBase::target() const noexcept {
     return AttrRef{kEmptyLiteral, name};
 }

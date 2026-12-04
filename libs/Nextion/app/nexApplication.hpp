@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include "ringbuffer.hpp"
 #include "../../Interfaces/ibyte_stream.hpp"
 #include "../core/nexTypes.hpp"
@@ -10,9 +11,6 @@
 #include "nexErrors.hpp"
 #include "nexApplicationFacades.hpp"
 #include "nexSysVars.hpp"
-
-/** Повторы re-TX head при `Gateway::StreamRxError` (после исходной отправки). */
-static constexpr uint8_t kMaxRxFaultRetries = 2u;
 
 namespace nex {
 
@@ -77,7 +75,23 @@ public:
     void setTimeout(MISC::time_t ms) noexcept { _timeoutMs = ms; }
     [[nodiscard]] MISC::time_t getTimeout() const noexcept { return _timeoutMs; }
 
-    /** Кэш последнего `onStatus` (после dedup в базовом override). */
+    enum class Result : uint8_t { Sent, Success, PanelError, SerializeError, TxError, RxError,
+        Timeout, Cancelled };
+
+    struct Completion {
+        Route route;
+        uint8_t tag;
+        Transaction::Kind kind;
+        Result result;
+    };
+
+    /** Вызывается один раз после освобождения слота операции. */
+    virtual void onCompletion(const Completion&) noexcept {}
+
+    /** После внешней синхронизации линии и панели. Требует пустой FIFO. */
+    [[nodiscard]] bool resumeReadsAfterSync() noexcept;
+
+    /** Последняя ошибка, до явного clearErrors(). */
     [[nodiscard]] const msg::Status& lastError() const noexcept { return _lastError; }
     [[nodiscard]] Route lastErrorRoute() const noexcept { return _lastErrorRoute; }
     [[nodiscard]] uint8_t lastErrorPage() const noexcept { return _lastErrorRoute.page; }
@@ -151,13 +165,15 @@ protected:
     virtual void dispatchEvent(const Message& m) noexcept;
 
 private:
+    friend class SysVarBase;
 
     // Pending owns the Message while the receive frame and FIFO slots are reused.
     struct Notification {
-        std::variant<Message, Transaction> data{Message{}};
+        std::variant<Message, Transaction, std::monostate> data{Message{}};
         Route route{};
         uint8_t tag = 0;
         bool routed = false;
+        std::optional<Completion> completion;
     };
 
     [[nodiscard]] bool submit(Transaction tx) noexcept;
@@ -168,8 +184,9 @@ private:
     void deferStatus(msg::Status status, Route route = {}) noexcept;
     void reportStatus(msg::Status status, Route route) noexcept;
     [[nodiscard]] bool requestAttribute(const detail::AttributeRead& request) noexcept;
-    void abortSessionFault() noexcept;
-    void processTransportFault(MISC::time_t now_ms) noexcept;
+    bool checkReadAllowed(const Transaction& tx) noexcept;
+    void finish(Result result, const std::optional<Message>& message = std::nullopt) noexcept;
+    void processTransportFault() noexcept;
 
     ScreenLayout _screen{};
 
@@ -179,9 +196,10 @@ private:
 
     msg::Status _lastError{};
     Route _lastErrorRoute{};
-    uint8_t _rxFaultRetries = 0u;
+    bool _readsBlocked = false;
+    bool _statusMayBePending = false;
     uint8_t _currentPage = 0xFFu;
-    static_assert(NEX_PENDING_EVENT_CAPACITY >= 2u);
+    static_assert(NEX_PENDING_EVENT_CAPACITY >= 3u);
     MISC::RingBuffer<Notification, NEX_PENDING_EVENT_CAPACITY> _pending;
     bool _dispatching = false;
     bool _notificationBackpressure = false;

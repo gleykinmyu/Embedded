@@ -388,6 +388,18 @@ bool Gateway::transmit(MISC::time_t now_ms, MISC::time_t timeout_ms) noexcept {
     return true;
 }
 
+void Gateway::cancelTransmit() noexcept {
+    _txFramer.reset();
+    _txStallTimer.stop();
+    _stream.purgeOutput();
+}
+
+void Gateway::resetReceive() noexcept {
+    _rxFramer.reset();
+    _stream.purge();
+    _stream.clearErrors();
+}
+
 bool Gateway::writeTransparentRaw(const uint8_t* data, size_t len) noexcept {
     if (data == nullptr) {
         _status = Status::NullPointer;

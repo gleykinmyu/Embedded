@@ -112,6 +112,8 @@ public:
     bool transmit(MISC::time_t now_ms, MISC::time_t timeout_ms) noexcept;
     bool receive(Message& out, MISC::time_t now_ms, MISC::time_t timeout_ms,
         std::size_t& byteBudget);
+    void cancelTransmit() noexcept;
+    void resetReceive() noexcept;
     bool writeTransparentRaw(const uint8_t* data, size_t len) noexcept;
 
 private:

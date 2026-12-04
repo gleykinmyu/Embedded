@@ -25,12 +25,7 @@ bool Session::tryEnqueue(Transaction tx) noexcept {
             _status = Status::Idle;
         return true;
     }
-    const Status fail = queueToSession(_queue.getStatus());
-    /* Full не пишем здесь — noteQueueFull() после stall в Application. */
-    if (fail == Status::QueueFull)
-        return false;
-    if (!_txActive)
-        _status = fail;
+    _status = queueToSession(_queue.getStatus());
     return false;
 }
 
@@ -71,49 +66,6 @@ void Session::end(bool success) noexcept {
         clearError();
 }
 
-bool Session::canRetryActive(BkCmd bkcmd) const noexcept {
-    if (!isActive())
-        return false;
-
-    const Transaction* const tx = current();
-    if (tx == nullptr || tx->isEmpty())
-        return false;
-
-    switch (tx->kind) {
-    case Transaction::Kind::GetNumeric:
-    case Transaction::Kind::GetString:
-        return true;
-    case Transaction::Kind::Command:
-        return tx->sessionWaitMask(bkcmd) != msg::kAwaitingNone;
-    case Transaction::Kind::TransparentTx:
-    case Transaction::Kind::RawDataRx:
-        return false;//TODO доделать когда вернемся к TransparentTx и RawDataRx
-    }
-    return false;
-}
-
-bool Session::retryActive(Gateway& gateway, BkCmd bkcmd) noexcept {
-    if (!canRetryActive(bkcmd))
-        return false;
-
-    if (!gateway.isTxIdle())
-        return false;
-
-    const Transaction* const tx = current();
-    if (tx == nullptr || tx->isEmpty())
-        return false;
-
-    if (!gateway.pushCommand(tx->command())) {
-        _status = Status::PushFailed;
-        return false;
-    }
-
-    clearTimeout();
-    _txActive = true;
-    _status = Status::Active;
-    return true;
-}
-
 bool Session::pollTimeout(Gateway& gateway, MISC::time_t now_ms, MISC::time_t timeout_ms, BkCmd bkcmd) noexcept {
     if (_responseTimer.isRunning() && isActive()) {
         if (_responseTimer.timedOut(now_ms)) {
@@ -152,13 +104,6 @@ bool Session::pollTimeout(Gateway& gateway, MISC::time_t now_ms, MISC::time_t ti
 
 void Session::clearTimeout() noexcept {
     _responseTimer.stop();
-}
-
-void Session::resetActive() noexcept {
-    clearTimeout();
-    _txActive = false;
-    if (_status == Status::Active)
-        _status = Status::Idle;
 }
 
 } // namespace nex

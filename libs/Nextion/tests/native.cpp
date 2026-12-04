@@ -24,6 +24,7 @@ public:
     std::vector<uint8_t> tx;
     std::size_t writeBudget = 0;
     bool opened = true;
+    Status status = Status::OK;
 
     std::size_t write(const uint8_t* data, std::size_t size) override {
         const auto count = opened ? std::min(size, writeBudget) : 0;
@@ -47,8 +48,8 @@ public:
     bool open(uint32_t baud) override { return opened = baud != 0; }
     void close() override { opened = false; }
     bool isOpen() override { return opened; }
-    Status getStatus() override { return Status::OK; }
-    void clearErrors() override {}
+    Status getStatus() override { return status; }
+    void clearErrors() override { status = Status::OK; }
 };
 
 MISC::time_t ticks = 0;
@@ -491,6 +492,105 @@ void checkTxStallProgress() {
     CHECK(gateway.getStatus() == nex::Gateway::Status::StreamTxError);
 }
 
+class CompletionTestApp : public nex::Application {
+public:
+    explicit CompletionTestApp(MockStream& stream) : Application(stream, {320, 240}, {clockMs, 20}) {}
+    std::vector<Result> results;
+    std::vector<int32_t> responses;
+    void onCompletion(const Completion& c) noexcept override { results.push_back(c.result); }
+    void onResponse(const nex::msg::getNumeric& response, nex::Route route, uint8_t tag) noexcept override {
+        Application::onResponse(response, route, tag);
+        responses.push_back(response.value);
+    }
+};
+
+void checkRecovery() {
+    using Result = nex::Application::Result;
+    using Status = nex::msg::Status;
+    static_assert(Status::maskBit(Status::Code::Unrecognized_Header) == 0);
+    static_assert(Status::maskBit(Status::Code::Success) == 2);
+
+    MockStream stream;
+    stream.writeBudget = 512;
+    CompletionTestApp app(stream);
+
+    CHECK(app.get(app.sys[0]));
+    CHECK(app.get(app.sys[1]));
+    app.sys[2] = 42;
+    app.update();
+    ticks += 20;
+    app.update();
+    CHECK(app.results == (std::vector<Result>{Result::Timeout}));
+    CHECK(app.lastError().isAppError());
+    CHECK(!app.get(app.sys[0]));
+    stream.rx = {0x71, 99, 0, 0, 0, 0xff, 0xff, 0xff, 0x71, 99, 0, 0, 0, 0xff, 0xff, 0xff};
+    app.update();
+    app.update();
+    CHECK(app.responses.empty());
+    CHECK(app.results == (std::vector<Result>{Result::Timeout, Result::Cancelled, Result::Sent}));
+    CHECK(app.lastError().isAppError());
+    CHECK(app.resumeReadsAfterSync());
+
+    CHECK(app.get(app.sys[0]));
+    app.update();
+    ticks += 20;
+    stream.rx = {0x71, 7, 0, 0, 0, 0xff, 0xff, 0xff, 0x71, 7, 0, 0, 0, 0xff, 0xff, 0xff};
+    app.update();
+    CHECK(app.responses == (std::vector<int32_t>{7}) && app.results.back() == Result::Success);
+    CHECK(app.lastError().isAppError());
+
+    app.clearErrors();
+    CHECK(app.lastError().isOK());
+    app.bkcmd = static_cast<nex::BkCmd>(9);
+    CHECK(app.lastError().isAppError());
+    CHECK(static_cast<nex::BkCmd>(app.bkcmd) == nex::BkCmd::OnFailure);
+}
+
+void checkNoReplayOnRxFault() {
+    MockStream stream;
+    stream.writeBudget = 256;
+    CompletionTestApp app(stream);
+    app.bkcmd.applyResponse({static_cast<int32_t>(nex::BkCmd::Always)});
+    static constexpr nex::Literal sys0{"sys0"};
+    const auto command = nex::cmd::assign::Numeric({nex::kEmptyLiteral, sys0}, 1,
+        nex::Command::Op::Add);
+    app.enqueue({command, {}});
+    app.update();
+    const std::size_t written = stream.tx.size();
+    stream.status = BIF::IByteStream::Status::DataError;
+    app.update();
+    app.update();
+    CHECK(app.results.back() == nex::Application::Result::RxError);
+    CHECK(stream.tx.size() == written);
+}
+
+void checkUncorrelatedAcknowledgement() {
+    using Result = nex::Application::Result;
+    MockStream stream;
+    stream.writeBudget = 256;
+    CompletionTestApp app(stream);
+    app.bkcmd.applyResponse({static_cast<int32_t>(nex::BkCmd::Always)});
+    app.sys[0] = 9;
+    app.update();
+
+    static constexpr nex::Literal sys1{"sys1"};
+    const auto command = nex::cmd::assign::Numeric({nex::kEmptyLiteral, sys1}, 10);
+    app.enqueue({command, {}});
+    stream.rx = {0x01, 0xff, 0xff, 0xff};
+    app.update();
+    CHECK(app.results == (std::vector<Result>{Result::Sent, Result::Sent}));
+
+    CHECK(app.get(app.sys[1]));
+    stream.rx = {0x1a, 0xff, 0xff, 0xff, 0x71, 10, 0, 0, 0, 0xff, 0xff, 0xff};
+    app.update();
+    CHECK(app.results.back() == Result::Success && app.lastError().status ==
+        nex::msg::Status::Code::Invalid_VarName_Attr);
+    app.enqueue({command, {}});
+    stream.rx = {0x01, 0xff, 0xff, 0xff};
+    app.update();
+    CHECK(app.results.back() == Result::Success);
+}
+
 template<class T>
 void printLayout(const char* name) {
     std::printf("%s %zu/%zu\n", name, sizeof(T), alignof(T));
@@ -510,6 +610,9 @@ int main() {
     checkTypedGetOrder();
     checkDeferredDispatch();
     checkTxStallProgress();
+    checkRecovery();
+    checkNoReplayOnRxFault();
+    checkUncorrelatedAcknowledgement();
     printLayout<nex::Command>("Command");
     printLayout<nex::Transaction>("Transaction");
     std::printf("Slot %zu/%zu\n", nex::detail::TransactionQueue::kSlotSize,

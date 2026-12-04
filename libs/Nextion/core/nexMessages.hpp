@@ -45,7 +45,7 @@ namespace nex {
                 AppError = 0xFB,
                 Unrecognized_Header = 0xFF //Не существует в NIS
             };
-            Code status = Code::Invalid_Instruction;
+            Code status = Code::Success;
 
             /** С шины — обычно не заполняются; зарезервированы для расширений MCU. */
             uint8_t tag_1 = 0u;
@@ -56,7 +56,8 @@ namespace nex {
             [[nodiscard]] constexpr bool isAppError() const noexcept { return status == Code::AppError; }
 
             [[nodiscard]] static constexpr Mask maskBit(Code code) noexcept {
-                return 1ull << static_cast<uint8_t>(code);
+                const auto bit = static_cast<uint8_t>(code);
+                return bit < 64u ? Mask{1} << bit : Mask{0};
             }
 
             /** Есть ли код `status` в битовой маске. */

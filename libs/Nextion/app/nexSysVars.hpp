@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <type_traits>
 
 #include "../core/nexCommands.hpp"
 #include "../core/nexMessages.hpp"
@@ -62,6 +63,7 @@ protected:
     Application& _app;
 
     [[nodiscard]] AttrRef target() const noexcept;
+    void reportInvalidValue() const noexcept;
 
     void enqueueTransaction(const Command& cmd, Transaction::Kind kind = Transaction::Kind::Command,
         msg::Status::Mask awaiting_status = msg::kAwaitingAllPanel) const noexcept;
@@ -95,6 +97,12 @@ public:
     [[nodiscard]] constexpr operator T() const noexcept { return _val; }
 
     SysVar& operator=(const T& v) noexcept {
+        if constexpr (std::is_same_v<T, BkCmd>) {
+            if (v > BkCmd::Always) {
+                reportInvalidValue();
+                return *this;
+            }
+        }
         _val = v;
         const cmd::assign::Numeric cmd(target(), wire::toWire(v));
         enqueueTransaction(cmd, Transaction::Kind::Command, msg::kAwaitingNone);
