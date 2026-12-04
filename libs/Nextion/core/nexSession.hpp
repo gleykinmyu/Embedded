@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include "../nexConfig.hpp"
@@ -82,12 +83,27 @@ public:
     };
 
     static const std::size_t kCapacity = static_cast<std::size_t>(NEX_SESSION_QUEUE_CAPACITY);
+    // Every built-in command that can be copied into a queue slot.
+    template<class... Commands>
+    struct StorageFor {
+        static constexpr std::size_t alignment = std::max({alignof(Commands)...});
+        static constexpr std::size_t size = std::max({sizeof(Commands)...});
+    };
+    using CommandStorage = StorageFor<
+        cmd::assign::Text, cmd::assign::TextSubtract, cmd::assign::Numeric,
+        cmd::System, cmd::Page, cmd::Cfgpio, cmd::Get,
 #if NEX_CMD_STRING
-    static constexpr std::size_t kMaxObjectSize = 40u; /**< `sizeof(cmd::String)` */
-#else
-    static constexpr std::size_t kMaxObjectSize = 32u; /**< пик без String: `cmd::Move` */
+        cmd::String,
 #endif
-    static constexpr std::size_t kMaxAlign = alignof(std::max_align_t);
+        cmd::Component, cmd::Move, cmd::WaveForm, cmd::Eeprom, cmd::Play,
+        cmd::File, cmd::Directory, cmd::FileStream,
+        cmd::gui::ClearScreen, cmd::gui::Picture, cmd::gui::PictureCrop,
+        cmd::gui::TextInRegion, cmd::gui::Rect, cmd::gui::Line, cmd::gui::Circle,
+        EmptyCommand>;
+
+    static constexpr std::size_t kMaxAlign = CommandStorage::alignment;
+    static constexpr std::size_t kMaxObjectSize =
+        (CommandStorage::size + kMaxAlign - 1u) / kMaxAlign * kMaxAlign;
 
     TransactionQueue() noexcept = default;
     ~TransactionQueue() noexcept;
@@ -110,22 +126,16 @@ public:
 
 private:
     static_assert(kCapacity > 0u, "NEX_SESSION_QUEUE_CAPACITY must be > 0");
-    static_assert(kMaxObjectSize >= kMaxAlign);
-    static_assert(kMaxObjectSize % kMaxAlign == 0u);
-    static_assert(kMaxAlign >= alignof(std::max_align_t));
-#if NEX_CMD_STRING
-    static_assert(sizeof(cmd::String) <= kMaxObjectSize);
-#endif
-    static_assert(sizeof(cmd::Move) <= kMaxObjectSize);
-    static_assert(sizeof(cmd::File) <= kMaxObjectSize);
-    static_assert(sizeof(cmd::assign::Text) <= kMaxObjectSize);
-    static_assert(sizeof(cmd::gui::TextInRegion) <= kMaxObjectSize);
-
     struct Slot {
         alignas(kMaxAlign) unsigned char storage[kMaxObjectSize] = {};
         Transaction data = {};
     };
 
+public:
+    static constexpr std::size_t kSlotSize = sizeof(Slot);
+    static constexpr std::size_t kSlotAlignment = alignof(Slot);
+
+private:
     Slot slots_[kCapacity] = {};
     std::size_t head_ = 0;
     std::size_t tail_ = 0;

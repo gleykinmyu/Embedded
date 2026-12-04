@@ -118,23 +118,23 @@ void TranslateMessage(const RxFrame& f, Message& out)
     }
     case msg::evTouch::Header:
         out = msg::evTouch{
-            .route = Route{f.payload[0], f.payload[1]},
-            .state = static_cast<TouchState>(f.payload[2]),
+            Route{f.payload[0], f.payload[1]},
+            static_cast<TouchState>(f.payload[2]),
         };
         return;
     case static_cast<uint8_t>(msg::evTouchXY::Mode::Awake):
     case static_cast<uint8_t>(msg::evTouchXY::Mode::Sleep):
         out = msg::evTouchXY{
-            .mode = static_cast<msg::evTouchXY::Mode>(h),
-            .pos = Point{
+            static_cast<msg::evTouchXY::Mode>(h),
+            Point{
                 static_cast<Coord>((uint16_t(f.payload[0]) << 8) | f.payload[1]),
                 static_cast<Coord>((uint16_t(f.payload[2]) << 8) | f.payload[3]),
             },
-            .state = static_cast<TouchState>(f.payload[4]),
+            static_cast<TouchState>(f.payload[4]),
         };
         return;
     case msg::evPage::Header:
-        out = msg::evPage{.page = f.payload[0]};
+        out = msg::evPage{f.payload[0]};
         return;
     case static_cast<uint8_t>(msg::evTransparent::Code::BlockComplete):
     case static_cast<uint8_t>(msg::evTransparent::Code::ReadyToReceive):

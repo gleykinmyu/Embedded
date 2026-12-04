@@ -357,3 +357,9 @@ R03–R04 намеренно ранние: пользовательские со
 - Потребители библиотеки: PUMS Console, PUMS Server, DMX и семь STM32-примеров. На исходной ревизии все используют общую Application/Session. AVR зависит от сторонней Easy Nextion Library. Ссылки на Nextion в ESP32-конфигурациях закомментированы.
 - Зависимости C++: `libs/Interfaces` (в частности, `IByteStream` и `MsTimer`) и `libs/mem` (в частности, статические реестры). Сборки МК также используют свой board/драйвер UART. Генерация HMI использует Python и скрипты `syncHMI`.
 - Baseline Linux x86-64: `g++ -std=c++17 -pedantic-errors -Ilibs -Ilibs/Nextion -Ilibs/Interfaces -Ilibs/mem -Ilibs/debug -fsyntax-only libs/Nextion/{app,comp,core,smartApp,overlay,overlay/comp}/*.cpp` завершилась ошибкой: 32-байтный слот мал для команд x86-64, декодер использует designated initializers C++20. Нативной цели и тестов Nextion на исходной ревизии нет.
+
+### R01 — нативный baseline
+
+- GCC 14.2, Linux x86-64, C++17. Команды из корня репозитория: `cmake -S libs/Nextion -B /tmp/nextion-native -DCMAKE_BUILD_TYPE=Release`, `cmake --build /tmp/nextion-native`, `ctest --test-dir /tmp/nextion-native -V`. Повторить в отдельном build-каталоге с `-DNEX_CMD_STRING=ON`.
+- Обе конфигурации прошли CTest: очередь (переполнение, wrap-around, FIFO, ошибки копирования, деструкторы), частичная TX, приём page и выбор активной страницы.
+- `sizeof/alignof` x86-64: Command 16/8, Transaction 24/8, Message 72/4. При 64 слотах: Slot 80/8 и Application 6168/8 по умолчанию, 104/8 и 7704/8 при включённом `cmd::String`.

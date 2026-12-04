@@ -80,8 +80,8 @@ Transaction::Transaction(const Command& cmd, Route route, uint8_t tag, Kind kind
     : kind(kind)
     , route(route)
     , tag(tag)
-    , awaiting_status(awaiting_status)
     , _command(&cmd)
+    , awaiting_status(awaiting_status)
 {}
 
 Transaction::Transaction(const Command& cmd, uint8_t page, uint8_t comp, uint8_t tag, Kind kind,
