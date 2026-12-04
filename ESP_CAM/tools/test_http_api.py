@@ -629,7 +629,7 @@ CAM_CAP_KEYS = (
     "lens_interface",
     "menu_left_right",
 )
-HEAD_MODELS = {"ph350", "ph360", "ph650", "ph405", "he130", "he870", "ue150", "iptz"}
+HEAD_MODELS = {"ph350", "ph360", "ph650", "ph405", "he130", "he870", "ue150"}
 CAM_MODELS = {"e650", "e600", "he130", "he870", "ue150"}
 POWER_CODE = {
     "off": 0,

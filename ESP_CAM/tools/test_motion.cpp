@@ -561,12 +561,12 @@ void test_session_gate_edges()
 
 void test_call_sites()
 {
-    expect(source_has("src/ph350_ctrl.cpp", "Скорость по умолчанию не меняет Hold/Lease"), "default rate leaves lease alone");
+
     expect(source_has("src/ph350_ctrl.cpp", "Сохранение пресета не двигает оси") &&
                source_has("src/http_head.cpp", "storePreset") &&
                source_has("src/cli_eth01.cpp", "storePreset"),
            "preset save uses shared storePreset");
-    expect(source_has("src/ota_espota.cpp", "otaHaltMotion"), "ota asks for a halt");
+
     expect(source_has("src/ph350_ctrl.cpp", "haltTracked"), "model change halts the old object");
     expect(source_has("src/ph350_ctrl.cpp", "haltMotion") &&
                source_has("src/ph350_ctrl.cpp", "recallPreset"),

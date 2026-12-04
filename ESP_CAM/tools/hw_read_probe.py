@@ -18,7 +18,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
-from jsonschema import Draft202012Validator
+from check_samples import schema_validator
 from jsonschema.exceptions import ValidationError
 
 from test_http_api import Client, Reply, TIMEOUT_S, UI, allow_login, open_operator
@@ -70,30 +70,6 @@ def resolve_ref(spec: dict[str, Any], ref: str) -> Any:
     for part in ref[2:].split("/"):
         node = node[part]
     return node
-
-
-def deref_schema(spec: dict[str, Any], schema: Any, seen: set[str] | None = None) -> Any:
-    if seen is None:
-        seen = set()
-    if not isinstance(schema, dict):
-        return schema
-    if "$ref" in schema:
-        ref = schema["$ref"]
-        if ref in seen:
-            return {}
-        seen.add(ref)
-        return deref_schema(spec, resolve_ref(spec, ref), seen)
-    out: dict[str, Any] = {}
-    for key, val in schema.items():
-        if key == "$ref":
-            continue
-        if isinstance(val, dict):
-            out[key] = deref_schema(spec, val, seen)
-        elif isinstance(val, list):
-            out[key] = [deref_schema(spec, item, seen) if isinstance(item, dict) else item for item in val]
-        else:
-            out[key] = val
-    return out
 
 
 def enum_for_param(spec: dict[str, Any], param: dict[str, Any]) -> list[str]:
@@ -207,8 +183,7 @@ def validate_json(spec: dict[str, Any], schema: dict[str, Any] | None, body: obj
     if "$ref" in schema:
         schema = resolve_ref(spec, schema["$ref"])
     try:
-        resolved = deref_schema(spec, schema)
-        Draft202012Validator(resolved).validate(body)
+        schema_validator(spec, schema).validate(body)
     except ValidationError as exc:
         return exc.message
     return None

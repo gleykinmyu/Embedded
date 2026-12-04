@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate host/hw JSON samples against OpenAPI 200 response schemas."""
+"""Validate host/hw JSON samples against OpenAPI response schemas."""
 
 from __future__ import annotations
 
@@ -32,28 +32,19 @@ def resolve_ref(spec: dict[str, Any], ref: str) -> Any:
     return node
 
 
-def deref_schema(spec: dict[str, Any], schema: Any, seen: set[str] | None = None) -> Any:
-    if seen is None:
-        seen = set()
-    if not isinstance(schema, dict):
-        return schema
-    if "$ref" in schema:
-        ref = schema["$ref"]
-        if ref in seen:
-            return {}
-        seen.add(ref)
-        return deref_schema(spec, resolve_ref(spec, ref), seen)
-    out: dict[str, Any] = {}
-    for key, val in schema.items():
-        if key == "$ref":
-            continue
-        if isinstance(val, dict):
-            out[key] = deref_schema(spec, val, seen)
-        elif isinstance(val, list):
-            out[key] = [deref_schema(spec, item, seen) if isinstance(item, dict) else item for item in val]
-        else:
-            out[key] = val
-    return out
+def schema_validator(spec: dict[str, Any], schema: dict[str, Any]) -> Draft202012Validator:
+    return Draft202012Validator({**schema, "components": spec.get("components", {})})
+
+
+def test_repeated_refs() -> None:
+    ref = {"$ref": "#/components/schemas/TestNumber"}
+    spec = {"components": {"schemas": {"TestNumber": {"type": "integer"}}}}
+    schema = {"type": "object", "properties": {"first": ref, "second": ref}}
+    validator = schema_validator(spec, schema)
+    if not validator.is_valid({"first": 1, "second": 2}):
+        raise AssertionError("identical refs must both accept valid values")
+    if validator.is_valid({"first": 1, "second": "invalid"}):
+        raise AssertionError("the second ref accepted an invalid value")
 
 
 def operation_index(spec: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -91,8 +82,7 @@ def validate_file(path: Path, spec: dict[str, Any], schema: dict[str, Any]) -> s
     except (OSError, json.JSONDecodeError) as exc:
         return str(exc)
     try:
-        resolved = deref_schema(spec, schema)
-        Draft202012Validator(resolved).validate(body)
+        schema_validator(spec, schema).validate(body)
     except ValidationError as exc:
         return exc.message
     return None
@@ -109,6 +99,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    test_repeated_refs()
     spec = load_spec()
     ops = operation_index(spec)
 
@@ -130,15 +121,17 @@ def main() -> int:
             print(f"FAIL {path.name}: expected <operationId>__<variant>.json", file=sys.stderr)
             fails += 1
             continue
-        op_id, _variant = stem.split("__", 1)
+        op_id, variant = stem.split("__", 1)
+        status_tag, separator, _ = variant.partition("_")
+        status = int(status_tag) if separator and status_tag.isdecimal() else 200
         meta = ops.get(op_id)
         if not meta:
             print(f"FAIL {path.name}: unknown operationId {op_id}", file=sys.stderr)
             fails += 1
             continue
-        schema = response_schema(spec, meta["operation"])
+        schema = response_schema(spec, meta["operation"], status)
         if schema is None:
-            print(f"FAIL {path.name}: no JSON schema for 200", file=sys.stderr)
+            print(f"FAIL {path.name}: no JSON schema for {status}", file=sys.stderr)
             fails += 1
             continue
         err = validate_file(path, spec, schema)

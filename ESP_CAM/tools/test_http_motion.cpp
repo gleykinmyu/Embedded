@@ -289,6 +289,13 @@ void test_omitted_axis_untouched()
 
 void test_zero_is_explicit_stop()
 {
+    motion_api::MotionCommand command;
+    command.present[0] = true;
+    expect(!motion_api::startsMotion(command), "only zero speeds are explicit stops");
+    command.present[1] = true;
+    command.speed[1] = -1;
+    expect(motion_api::startsMotion(command), "a mixed request uses the motion admission");
+
     reset_clock();
     Rig rig;
     expect(rig.apply(make(true, 50, false, 0, false, 0, false, 0)).status == ccam::Status::Ok, "pan lease");
@@ -701,13 +708,37 @@ std::string section(const std::string &text, const char *from, const char *to)
     return text.substr(a, b == std::string::npos ? std::string::npos : b - a);
 }
 
-size_t count_of(const std::string &text, const char *needle)
+void test_lifecycle_call_sites()
 {
-    size_t n = 0;
-    for (size_t pos = text.find(needle); pos != std::string::npos; pos = text.find(needle, pos + 1)) {
-        ++n;
-    }
-    return n;
+    const std::string ota = section(read_file("src/ota_espota.cpp"), "void handle_invite", "void ota_task");
+    const auto auth = ota.find("if (!auth_ok");
+    const auto halt = ota.find("!g_halt(");
+    const auto flash = ota.find("run_flash(");
+    expect(auth < halt && halt < flash, "OTA authorizes before requiring STOP and flashing");
+
+    const std::string ctrl = read_file("src/ph350_ctrl.cpp");
+    const std::string boot = section(ctrl, "bool Ph350Ctrl::begin", "void Ph350Ctrl::loadSettings");
+    expect(boot.find("loadSettings();") < boot.find("haltMotion()") &&
+               boot.find("haltMotion()") < boot.find("startHealthTask();"),
+           "boot selects the model and transmits STOP before starting polling");
+    const std::string network = section(read_file("src/http_setup.cpp"), "esp_err_t http_put_network", nullptr);
+    const auto reserve = network.find("maintenanceBegin()");
+    const auto stop = network.find("ctrl->haltMotion()");
+    const auto failed_stop = network.find("return http_send_device_failure(req, stop");
+    const auto persist = network.find(".configure(");
+    const auto timer = network.find("esp_timer_start_once(");
+    const auto accepted = network.find("return http_finish_ok(");
+    expect(reserve < stop && stop < failed_stop && failed_stop < persist &&
+               persist < timer && timer < accepted,
+           "network reboot refuses failed STOP before saving and arming the timer");
+
+    const std::string startup = read_file("src/main_eth01.cpp");
+    expect(startup.find("pt.begin()") < startup.find("static HttpStatus") &&
+               startup.find("static HttpStatus") < startup.find("eth.begin("),
+           "boot establishes STOP before starting watchdog and opening HTTP");
+    const std::string drive = section(ctrl, "Ph350Ctrl::driveAxis", "Ph350Ctrl::stopAxis");
+    expect(drive.find("session_watch_ready_ && !otaIsBusy()") != std::string::npos,
+           "velocity requires a successfully created session watchdog");
 }
 
 void test_call_sites()
@@ -751,14 +782,26 @@ void test_call_sites()
     expect(core.find("haltTracked") != std::string::npos && core.find("goHome") != std::string::npos,
            "home halts the four axes before goHome");
     const std::string ctrl = read_file("src/ph350_ctrl.cpp");
-    expect(count_of(ctrl, "publishMotion();") >= 9, "every MotionAxes mutation republishes the status snapshot");
+    const char *axis_methods[] = {"driveAxis", "stopAxis", "stopAxes", "expireMotion",
+                                  "haltMotion", "stopLegacy"};
+    for (const char *method : axis_methods) {
+        const std::string name = std::string("Ph350Ctrl::") + method + "(";
+        const std::string body = section(ctrl, name.c_str(), "\n}");
+        expect(body.find("motion_.") < body.find("publishMotion();"),
+               (std::string(method) + " publishes the motion snapshot after updating axes").c_str());
+    }
     expect(ctrl.find("motion_api::homeSequence") != std::string::npos, "Ph350Ctrl::goHome runs the shared sequence");
-    expect(section(ctrl, "void Ph350Ctrl::setDefaultRate", "void Ph350Ctrl::noteLatestPreset").find("DeviceLock") ==
-               std::string::npos,
-           "default rate does not wait for the bus");
+    const std::string set_rate = section(ctrl, "bool Ph350Ctrl::setDefaultRate", "\n}");
+    expect(!set_rate.empty() && set_rate.find("DeviceLock") == std::string::npos &&
+               set_rate.find("motion_.") == std::string::npos,
+           "default rate leaves the bus and motion state alone");
 
+    const std::string health = section(ctrl, "void Ph350Ctrl::publishHealth", "void Ph350Ctrl::copyHealth");
+    expect(health.find("next.head_error_valid = health_view_.head_error_valid") != std::string::npos &&
+               health.find("next.head_error_code = health_view_.head_error_code") != std::string::npos,
+           "health poll carries the cached head fault into the published snapshot");
     const std::string observe = read_file("src/http_observe.cpp");
-    expect(observe.find("copyMotion") != std::string::npos && observe.find("DeviceLock") == std::string::npos &&
+    expect(observe.find("copyStatus") != std::string::npos && observe.find("DeviceLock") == std::string::npos &&
                observe.find("globalStopOpen") == std::string::npos,
            "status reads the published motion snapshot without DeviceLock");
 }
@@ -787,6 +830,7 @@ int main()
     test_home_sequence();
     test_snapshot();
     test_render();
+    test_lifecycle_call_sites();
     test_call_sites();
     if (g_fails != 0) {
         std::printf("%d failed\n", g_fails);

@@ -9,6 +9,7 @@
 #include "transport/transport.hpp"
 #include "transport/types.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -39,6 +40,7 @@ protected:
 class WireStream final : public BIF::IByteStream {
 public:
     std::string wire;
+    std::string reply;
     int writes{0};
     int fail_write_after{0};
 
@@ -51,8 +53,14 @@ public:
         wire.append(reinterpret_cast<const char *>(data), size);
         return size;
     }
-    size_t read(uint8_t *, size_t) override { return 0; }
-    size_t available() const override { return 0; }
+    size_t read(uint8_t *data, size_t size) override
+    {
+        const size_t count = std::min(size, reply.size());
+        std::memcpy(data, reply.data(), count);
+        reply.erase(0, count);
+        return count;
+    }
+    size_t available() const override { return reply.size(); }
     size_t availableForWrite() const override { return 64; }
     void purge() override {}
     void purgeOutput() override {}
@@ -164,6 +172,73 @@ void test_aim_view_query()
     expect(!head_api::parseAimViewQuery("view=other", &view, &invalid) && invalid, "aim view invalid");
 }
 
+void test_aim_response_shapes()
+{
+    char out[64];
+    expect(head_api::renderAimReading(head_api::AimViewKind::Control, 42, 65535, out, sizeof(out)) > 0 &&
+               std::strcmp(out, R"({"view":"control","pan":42,"tilt":65535})") == 0,
+           "control aim reading includes view");
+    expect(head_api::renderAimReading(head_api::AimViewKind::Displayed, 65535, 65535, out, 48) > 0 &&
+               std::strcmp(out, R"({"view":"displayed","pan":65535,"tilt":65535})") == 0,
+           "displayed aim reading fits handler buffer");
+    expect(head_api::renderAimTarget({42, 65535}, out, sizeof(out)) > 0 &&
+               std::strcmp(out, R"({"pan":42,"tilt":65535})") == 0,
+           "aim mutation response matches AimTarget");
+}
+
+void test_error_envelope()
+{
+    char out[160];
+    expect(http_render_error("device_rejected", "device rejected", "preset not occupied", out,
+                             sizeof(out)) &&
+               std::strcmp(out, R"({"ok":false,"error":{"code":"device_rejected","message":"device rejected"}})") == 0,
+           "device rejection envelope omits malformed details");
+    expect(http_render_error("device_timeout", "device timeout", R"({"failed_axis":"zoom"})",
+                             out, sizeof(out)) &&
+               std::strcmp(out, R"({"ok":false,"error":{"code":"device_timeout","message":"device timeout","details":{"failed_axis":"zoom"}}})") == 0,
+           "device timeout envelope includes structured details");
+}
+
+void test_latest_preset_readback()
+{
+    head_api::PresetState preset;
+    preset.noteCommand(4);
+    preset.noteReadback(4);
+    expect(preset.latest == 4 && preset.active, "matching latest preserves commanded active");
+    preset.active = false;
+    preset.noteReadback(4);
+    expect(preset.latest == 4 && !preset.active, "latest GET after motion cannot reactivate preset");
+    preset.noteCommand(5);
+    preset.noteReadback(4);
+    expect(preset.latest == 4 && !preset.active, "different latest number does not inherit active");
+    preset.noteReadback(0);
+    expect(preset.latest == 0 && !preset.active, "unknown latest reset");
+}
+
+void test_diagnostic_response_copy()
+{
+    Rig rig;
+    char version[5] = {};
+    rig.stream.reply = "qSVABCD\r";
+    expect(rig.head.requestSoftwareVersion(version, sizeof(version)) == ccam::Status::Ok &&
+               std::strcmp(version, "ABCD") == 0,
+           "version preserves all bytes when the terminator fits");
+    rig.stream.reply = "qSVABCDE\r";
+    expect(rig.head.requestSoftwareVersion(version, sizeof(version)) == ccam::Status::Buffer,
+           "version rejects output truncation");
+    rig.stream.reply = std::string("qSVA\0B\r", 7);
+    expect(rig.head.requestSoftwareVersion(version, sizeof(version)) == ccam::Status::Io,
+           "version rejects embedded NUL on wire");
+
+    uint8_t preset = 7;
+    rig.stream.reply = "s42\r";
+    expect(rig.head.requestLatestPreset(preset) == ccam::Status::Ok && preset == 42,
+           "latest preset accepts a complete numeric reply");
+    rig.stream.reply = "s4X\r";
+    expect(rig.head.requestLatestPreset(preset) == ccam::Status::Io && preset == 42,
+           "malformed latest readback preserves the previous number");
+}
+
 void test_lens_units_roundtrip()
 {
     expect(ccam::ptLensToNorm(ccam::normToPtLens(0)) == 0, "optics unit min roundtrip");
@@ -173,7 +248,7 @@ void test_lens_units_roundtrip()
 void test_recall_sequence()
 {
     int step = 0;
-    const head_api::RecallResult ok = head_api::recallSequence(
+    const ccam::Status ok = head_api::recallSequence(
         [&] {
             ++step;
             return ccam::Status::Ok;
@@ -183,9 +258,9 @@ void test_recall_sequence()
             return ccam::Status::Ok;
         },
         [&] { ++step; });
-    expect(ok.status == ccam::Status::Ok && step == 3, "recall order halt recall note");
+    expect(ok == ccam::Status::Ok && step == 3, "recall order halt recall note");
     step = 0;
-    const head_api::RecallResult halt_fail = head_api::recallSequence(
+    const ccam::Status halt_fail = head_api::recallSequence(
         [&] {
             ++step;
             return ccam::Status::Timeout;
@@ -195,7 +270,20 @@ void test_recall_sequence()
             return ccam::Status::Ok;
         },
         [&] { ++step; });
-    expect(halt_fail.status == ccam::Status::Timeout && step == 1, "recall abort on halt fail");
+    expect(halt_fail == ccam::Status::Timeout && step == 1, "recall abort on halt fail");
+    const ccam::Status rejected = head_api::recallSequence(
+        [] { return ccam::Status::Ok; }, [] { return ccam::Status::Nack; }, [&] { ++step; });
+    expect(rejected == ccam::Status::Nack && step == 1, "recall preserves explicit device refusal");
+
+    Rig rig;
+    head_api::PresetState preset;
+    const ccam::Status sent = head_api::recallSequence(
+        [&] { return rig.motion.haltTracked(rig.head, &now_us); },
+        [&] { return rig.head.recallPreset(4); },
+        [&] { preset.noteCommand(4); });
+    expect(sent == ccam::Status::Ok && rig.stream.wire.find("#R04\r") != std::string::npos &&
+               rig.stream.wire.find("#S\r") == std::string::npos && preset.active,
+           "recall records transmitted command without a readback");
 }
 
 void test_store_preset_leaves_lease()
@@ -221,7 +309,7 @@ void test_aim_stops_pan_tilt_before_pt()
     const int before = rig.stream.writes;
     bool set_pt_called = false;
     const ccam::Status st = head_api::absoluteAimSequence(
-        [] {}, [&] { return rig.motion.stopAxes(rig.head, &now_us, kAim, 2); },
+        [&] { return rig.motion.stopAxes(rig.head, &now_us, kAim, 2); },
         [&] {
             set_pt_called = true;
             return ccam::Status::Ok;
@@ -235,7 +323,7 @@ void test_aim_skips_pt_when_stop_fails()
 {
     int set_pt_calls = 0;
     const ccam::Status st = head_api::absoluteAimSequence(
-        [] {}, [] { return ccam::Status::Timeout; },
+        [] { return ccam::Status::Timeout; },
         [&] {
             ++set_pt_calls;
             return ccam::Status::Ok;
@@ -276,6 +364,10 @@ int main()
     test_parse_optics_target();
     test_preset_path_segment();
     test_aim_view_query();
+    test_aim_response_shapes();
+    test_latest_preset_readback();
+    test_error_envelope();
+    test_diagnostic_response_copy();
     test_lens_units_roundtrip();
     test_recall_sequence();
     test_store_preset_leaves_lease();

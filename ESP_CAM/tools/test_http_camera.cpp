@@ -65,16 +65,27 @@ void expect_str(const std::string &got, const std::string &want, const std::stri
 }
 
 class DepthLock final : public BIF::ILockable {
+public:
+    int depth{0};
+    int acquisitions{0};
+    bool nested{false};
+
 protected:
-    void lock() override {}
-    void unlock() override {}
+    void lock() override
+    {
+        nested |= depth != 0;
+        ++depth;
+        ++acquisitions;
+    }
+    void unlock() override { --depth; }
 };
 
 /** Камера на проводе: ACK на любую команду, ответ STX…ETX на запросы Qxx. */
 class CamStream final : public BIF::IByteStream {
 public:
     std::vector<std::string> frames;
-    std::deque<std::string> chunks; ///< ACK и кадр ответа приходят раздельными порциями
+    std::deque<std::string> chunks;
+    std::vector<std::string> scripted_reply; // Override the UART response for one exchange.
     std::set<std::string> silent;                ///< cmd3 без ответа вообще (нет ACK)
     std::map<std::string, std::string> answers;  ///< кадр целиком или cmd3 → payload
     bool all_silent{false};
@@ -92,7 +103,12 @@ public:
             text.pop_back();
         }
         frames.push_back(text);
-        react(text);
+        if (scripted_reply.empty()) {
+            react(text);
+        } else {
+            chunks.assign(scripted_reply.begin(), scripted_reply.end());
+            scripted_reply.clear();
+        }
         return size;
     }
     size_t read(uint8_t *buffer, size_t max_size) override
@@ -490,6 +506,32 @@ void test_source_order()
 void test_body_parsing()
 {
     const CameraModelId e650 = CameraModelId::E650;
+    for (const CameraModelId model : {e650, CameraModelId::E600, CameraModelId::He130, CameraModelId::He870,
+                                      CameraModelId::Ue150}) {
+        const auto caps = ccam::devices::camCapsFor(model);
+        char catalog[8192];
+        expect(renderCatalog(model, caps, catalog, sizeof(catalog)) > 0, "ND model catalog renders");
+        cJSON *root = cJSON_Parse(catalog);
+        const cJSON *params = cJSON_GetObjectItemCaseSensitive(root, "parameters");
+        const cJSON *nd = cJSON_GetObjectItemCaseSensitive(params, "nd");
+        expect((nd != nullptr) == caps.synchro, "ND is listed only when enabled");
+        if (nd) {
+            const cJSON *choices = cJSON_GetObjectItemCaseSensitive(nd, "choices");
+            const cJSON *choice = nullptr;
+            expect(cJSON_GetArraySize(choices) == 4, "ND catalog has four steps");
+            cJSON_ArrayForEach(choice, choices) {
+                const cJSON *value = cJSON_GetObjectItemCaseSensitive(choice, "value");
+                if (!cJSON_IsString(value)) {
+                    expect(false, "ND choice has a string value");
+                    continue;
+                }
+                std::string json_body = std::string("{\"step\":") + value->valuestring + "}";
+                expect(write_op(model, "nd-filter", json_body.c_str()).parsed, "ND accepts advertised step");
+            }
+        }
+        cJSON_Delete(root);
+    }
+
     /* choices */
     Written w = write_op(e650, "shutter", "{\"choice\":\"10\"}");
     expect(w.parsed && w.data == "{\"choice\":\"10\"}", "shutter choice ok");
@@ -562,7 +604,7 @@ void test_body_parsing()
 
     /* integer ranges */
     expect(write_op(e650, "nd-filter", "{\"step\":3}").parsed && !write_op(e650, "nd-filter", "{\"step\":4}").parsed,
-           "nd step bounds 0..15");
+           "nd step bounds 0..3");
     expect(write_op(e650, "nd-filter", "{\"step\":0}").parsed && !write_op(e650, "nd-filter", "{\"step\":-1}").parsed,
            "nd step lower bound");
     expect(write_op(e650, "chroma", "{\"level\":-3}").parsed && write_op(e650, "chroma", "{\"level\":3}").parsed &&
@@ -831,6 +873,68 @@ void test_wire_conversion()
 
 /* ------------------------------------------------------------------------------------- */
 
+void test_camera_exchange_integrity()
+{
+    Rig rig(CameraModelId::E650);
+    uint8_t mode = 99;
+    rig.stream.scripted_reply = {"\x06\x02" "OAW:2" "\x03"};
+    expect(rig.cam->requestAwcMode(mode) == Status::Ok && mode == 2,
+           "coalesced ACK and answer are retained");
+    expect(!rig.lock.nested && rig.lock.depth == 0 && rig.lock.acquisitions == 1,
+           "camera exchange acquires transport lock once without recursion");
+
+    rig.stream.scripted_reply = {"\x06", "\x06\x02" "OA", "W:2", "\x03"};
+    expect(rig.cam->requestAwcMode(mode) == Status::Ok && mode == 2,
+           "fragmented answer with duplicate ACK");
+
+    rig.stream.scripted_reply = {"\x02" "ORS:1" "\x03\x06\x02" "OAW:2" "\x03"};
+    expect(rig.cam->requestAwcMode(mode) == Status::Ok && mode == 2,
+           "delayed frame before ACK cannot satisfy the new query");
+
+    rig.stream.scripted_reply = {"\x06\x02" "ORS:1" "\x03"};
+    expect(rig.cam->requestAwcMode(mode) == Status::Io && mode == 2,
+           "foreign reply cannot replace typed value");
+    rig.stream.scripted_reply = {"\x06\x02" "OAW:2"};
+    expect(rig.cam->requestAwcMode(mode) == Status::Timeout,
+           "incomplete frame times out");
+    rig.stream.scripted_reply = {"\x06\x02" "OAW:" "\x03"};
+    expect(rig.cam->requestAwcMode(mode) == Status::Io,
+           "missing data is rejected");
+    rig.stream.scripted_reply = {"\x06\x02" "OAW:2" "\x01\x03"};
+    expect(rig.cam->requestAwcMode(mode) == Status::Io,
+           "control bytes in payload are rejected");
+
+    rig.stream.scripted_reply = {"\x02" "ER1:QAW" "\x03"};
+    expect(rig.cam->requestAwcMode(mode) == Status::Nack, "documented ER before ACK is a refusal");
+    rig.stream.scripted_reply = {"\x06\x02" "ER2:QAW" "\x03"};
+    expect(rig.cam->requestAwcMode(mode) == Status::Nack, "documented ER after ACK is a refusal");
+    rig.stream.scripted_reply = {"\x06\x02" "ER3:OAW" "\x03"};
+    expect(rig.cam->sendRaw("OAW", "2") == Status::Nack, "documented write refusal");
+    rig.stream.scripted_reply = {"\x06\x02" "ER9:QAW" "\x03"};
+    expect(rig.cam->requestAwcMode(mode) == Status::Io, "undocumented ER is invalid");
+    rig.stream.scripted_reply = {"\x06\x02" "OAW:2" "\x03"};
+    expect(rig.cam->sendRaw("OAW", "2") == Status::Ok, "coalesced write ACK and echo");
+
+    rig.stream.scripted_reply = {"\x06\x02" "OAW:1" "\x03"};
+    expect(rig.cam->sendRaw("OAW", "2") == Status::Timeout,
+           "different echo cannot confirm a camera write");
+    rig.stream.scripted_reply = {"\x06" + std::string("\x02") + std::string(64, 'X')};
+    expect(rig.cam->requestAwcMode(mode) == Status::Buffer,
+           "oversized UART frame reports buffer error");
+
+    char exact[8] = {};
+    expect(rig.cam->requestModel(exact, sizeof(exact)) == Status::Ok &&
+               std::strcmp(exact, "AW-E650") == 0,
+           "model value and NUL fit exactly");
+    char short_text[7] = "old";
+    expect(rig.cam->requestModel(short_text, sizeof(short_text)) == Status::Buffer && short_text[0] == '\0',
+           "model value cannot be silently truncated");
+    char short_payload[11] = "old";
+    expect(rig.cam->requestRaw("QID", short_payload, sizeof(short_payload)) == Status::Buffer &&
+               short_payload[0] == '\0',
+           "framed response payload cannot be silently truncated");
+}
+
 void test_menu_keys_and_samples()
 {
     bool open = false;
@@ -1036,7 +1140,7 @@ bool catalog_valid(const cJSON *root, CameraModelId model, const CamCaps &caps, 
     } expect_keys[] = {
         {"white_balance", true}, {"scene", true},        {"shutter", true},       {"synchro", caps.synchro},
         {"gamma", caps.gamma},   {"agc_ceiling", caps.agc_max}, {"master_detail", caps.total_dtl},
-        {"genlock", caps.genlock}, {"bars", true},       {"detail", true}, {"nd", true},
+        {"genlock", caps.genlock}, {"bars", true},       {"detail", true}, {"nd", caps.synchro},
         {"metering_area", true}, {"hd_detail", caps.hd_detail},
     };
     for (const auto &k : expect_keys) {
@@ -1570,6 +1674,7 @@ int main()
     test_source_order();
     test_body_parsing();
     test_wire_conversion();
+    test_camera_exchange_integrity();
     test_menu_keys_and_samples();
     test_catalogs();
     test_catalog_findings();

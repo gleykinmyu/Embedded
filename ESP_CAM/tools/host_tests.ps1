@@ -43,6 +43,16 @@ $HostTestDefs = @(
         )
     }
     @{
+        Name    = "test_http_reply"
+        TestCpp = Join-Path $PSScriptRoot "test_http_reply.cpp"
+        Includes = @((Join-Path $PSScriptRoot "mocks\http_reply"))
+        Sources = @(
+            (Join-Path $ProjectRoot "src\http_reply.cpp")
+            (Join-Path $ProjectRoot "src\http_json.cpp")
+            (Join-Path $CJsonDir "cJSON.c")
+        )
+    }
+    @{
         Name    = "test_http_motion"
         TestCpp = Join-Path $PSScriptRoot "test_http_motion.cpp"
         Sources = @(
@@ -231,7 +241,11 @@ function Invoke-HostCppTest {
         $cObjects += $obj
     }
     if ($compileOk) {
-        $compileArgs = @($CompileFlags) + @($Def.TestCpp) + $cppSources + $cObjects + @("-o", $exe)
+        $extraIncludes = @()
+        if ($Def.ContainsKey("Includes")) {
+            $extraIncludes = @($Def.Includes | ForEach-Object { "-I$_" })
+        }
+        $compileArgs = @($CompileFlags) + $extraIncludes + @($Def.TestCpp) + $cppSources + $cObjects + @("-o", $exe)
         $compileOut += & $Clang @compileArgs 2>&1 | ForEach-Object { "$_" }
         $compileOk = ($LASTEXITCODE -eq 0)
     }
@@ -403,6 +417,8 @@ Invoke-PythonCheck -Label "check_http_routes" -RelPath "tools\check_http_routes.
 Invoke-PythonCheck -Label "test_lock_scope" -RelPath "tools\test_lock_scope.py"
 Invoke-PythonCheck -Label "test_http_stream_headers" -RelPath "tools\test_http_stream_headers.py"
 Invoke-PythonCheck -Label "check_ui_api" -RelPath "tools\check_ui_api.py"
+Invoke-PythonCheck -Label "check_ui" -RelPath "tools\check_ui.py"
+Invoke-PythonCheck -Label "test_http_auth" -RelPath "tools\test_http_auth.py"
 
 Write-Step "Python: check_samples"
 $sampleDirs = @(
@@ -434,6 +450,7 @@ foreach ($js in @("hold.js", "app.js", "osd.js", "auth.js")) {
     Invoke-NodeCheck -Label "node_check:$js" -NodeArgs @("--check", (Join-Path $ProjectRoot "src\www\js\$js"))
 }
 Invoke-NodeCheck -Label "test_ui_hold" -NodeArgs @((Join-Path $PSScriptRoot "test_ui_hold.mjs"))
+Invoke-NodeCheck -Label "test_ui_camera_stream" -NodeArgs @((Join-Path $PSScriptRoot "test_ui_camera_stream.mjs"))
 
 if ($Firmware) {
     Invoke-FirmwareBuild

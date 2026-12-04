@@ -171,6 +171,31 @@ void test_ipv4()
     expect(setup_api::parseIpv4Decimal("255.0.255.0", &mask), "mask hole parse");
     expect(!setup_api::isContiguousSubnetMask(mask), "mask non-contiguous");
 
+    for (unsigned prefix = 1; prefix <= 32; ++prefix) {
+        const uint32_t prefix_bits = 0xFFFFFFFFu << (32 - prefix);
+        char text[16];
+        std::snprintf(text, sizeof(text), "%u.%u.%u.%u", prefix_bits >> 24,
+                      (prefix_bits >> 16) & 255u, (prefix_bits >> 8) & 255u, prefix_bits & 255u);
+        expect(setup_api::parseIpv4Decimal(text, &mask) && setup_api::isContiguousSubnetMask(mask),
+               "valid contiguous prefix");
+    }
+    expect(!setup_api::isContiguousSubnetMask(0), "reject /0 mask");
+    expect(setup_api::parseIpv4Decimal("254.255.255.0", &mask) &&
+               !setup_api::isContiguousSubnetMask(mask), "reject mask hole across octets");
+    expect(setup_api::parseIpv4Decimal("192.168.1.1", &addr), "static host parse");
+    expect(setup_api::parseIpv4Decimal("255.255.255.252", &mask) &&
+               setup_api::isInterfaceAddress(addr, mask), "accept /30 host address");
+    uint32_t gateway = 0;
+    expect(setup_api::parseIpv4Decimal("192.168.1.2", &gateway) &&
+               setup_api::isSubnetGateway(addr, mask, gateway), "accept /30 gateway");
+    expect(setup_api::parseIpv4Decimal("192.168.1.3", &gateway) &&
+               !setup_api::isSubnetGateway(addr, mask, gateway), "reject broadcast gateway");
+    expect(!setup_api::isSubnetGateway(addr, mask, addr), "reject local address as gateway");
+    expect(setup_api::parseIpv4Decimal("255.255.255.254", &mask) &&
+               !setup_api::isInterfaceAddress(addr, mask), "reject /31 static interface address");
+    expect(setup_api::isInterfaceAddress(addr, 0xFFFFFFFFu), "accept /32 static interface address");
+    expect(setup_api::isSubnetGateway(addr, 0xFFFFFFFFu, 0), "accept /32 without gateway");
+
     setup_api::NetworkBody net{};
     cJSON *root = obj("{\"address\":\"192.168.1.10\",\"mask\":\"255.255.255.0\"}");
     expect(setup_api::parseNetworkConfig(root, &net) && !net.has_gateway, "network no gateway");
@@ -182,8 +207,9 @@ void test_ipv4()
 
 void test_models()
 {
-    static const char *heads[] = {"ph350", "ph360", "ph650", "ph405", "he130", "he870", "ue150",
-                                  "iptz"};
+    static const char *heads[] = {"ph350", "ph360", "ph650", "ph405", "he130", "he870", "ue150"};
+    ccam::devices::PtModelId unsupported{};
+    expect(!setup_api::headModelFromApi("iptz", &unsupported), "reject abstract iptz model");
     for (const char *key : heads) {
         ccam::devices::PtModelId id{};
         expect(setup_api::headModelFromApi(key, &id), "head model from api");

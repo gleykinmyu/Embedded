@@ -136,6 +136,27 @@ int main()
     diag_api::CameraFrameBody cf{};
     expect(diag_api::parseCameraFrame(parse("{\"command\":\"OAW\"}"), &cf), "camera frame");
 
+    const auto parse_camera = [&](const char *json) {
+        cJSON *root = parse(json);
+        const bool ok = diag_api::parseCameraFrame(root, &cf);
+        cJSON_Delete(root);
+        return ok;
+    };
+    expect(!parse_camera(R"({"command":"QA"})"), "camera command rejects two characters");
+    expect(!parse_camera(R"({"command":"QAW1"})"), "camera command rejects four characters");
+    expect(!parse_camera(R"({"command":"Q:D"})"), "camera command rejects separator");
+    expect(parse_camera(R"({"command":"QAW","await_reply":false})") && !cf.await_reply && !cf.has_payload,
+           "camera no-data trigger preserves await_reply false");
+    expect(parse_camera(R"({"command":"OAW","payload":"01","await_reply":false})") &&
+               !cf.await_reply && cf.has_payload && std::strcmp(cf.payload, "01") == 0,
+           "camera acknowledged write preserves payload with await_reply false");
+
+    expect(diag_api::validHeadRawFrame("A123456789012345", nullptr), "head accepts 16 character command");
+    expect(!diag_api::validHeadRawFrame("A1234567890123456", nullptr), "head rejects 17 character command");
+    expect(!diag_api::validHeadRawFrame("O", "1\r#P99"), "head rejects embedded frame delimiter");
+    expect(!diag_api::validHeadRawFrame("O", "1:2"), "head rejects injected separator");
+    expect(!diag_api::validHeadRawFrame("O", "1234567890123456789012345"), "head rejects oversized payload");
+
     pt::Exposure ex{10, 20, 3};
     char buf[80];
     expect(diag_api::renderExposure(ex, buf, sizeof(buf)) > 0, "exposure json");
@@ -150,11 +171,41 @@ int main()
     expect(diag_api::renderVersion("AW-PH350", buf, sizeof(buf)) > 0, "head version json");
     write_host_sample("getHeadVersion", "fixture", buf);
 
+    const char control_text[] = {'"', '\\', '\b', '\f', '\r', '\n', '\t', '\x01', '\0'};
+    expect(diag_api::renderVersion(control_text, buf, sizeof(buf)) > 0, "version escapes controls");
+    cJSON *version = parse(buf);
+    const cJSON *value = cJSON_GetObjectItemCaseSensitive(version, "version");
+    expect(cJSON_IsString(value) && std::strcmp(value->valuestring, control_text) == 0,
+           "version preserves escaped bytes");
+    cJSON_Delete(version);
+
+    diag_api::FrameResult reply{};
+    std::strcpy(reply.reply, control_text);
+    expect(diag_api::renderFrameReply(reply, buf, sizeof(buf)) > 0, "frame escapes controls");
+    cJSON *frame = parse(buf);
+    value = cJSON_GetObjectItemCaseSensitive(frame, "reply");
+    expect(cJSON_IsString(value) && std::strcmp(value->valuestring, control_text) == 0,
+           "frame preserves escaped bytes");
+    cJSON_Delete(frame);
+    expect(diag_api::renderVersion("long version", buf, 18) == 0 &&
+               diag_api::renderFrameReply(reply, buf, 18) == 0,
+           "diagnostic renderers reject undersized buffers");
+
     expect(diag_api::renderStatusByte(0x55, buf, sizeof(buf)) > 0, "status byte json");
     write_host_sample("getHeaterStatus", "fixture", buf);
     write_host_sample("getDefrosterStatus", "fixture", buf);
 
     expect(diag_api::renderProtocolAccess(diag_api::ProtocolAccessMode::All, buf, sizeof(buf)) > 0, "protocol json");
+    char raw_json[diag_api::kFrameReplyJsonCapacity];
+    diag_api::FrameResult camera_reply{};
+    std::memset(camera_reply.reply, '"', sizeof(camera_reply.reply) - 1);
+    expect(diag_api::renderFrameReply(camera_reply, raw_json, sizeof(raw_json)) > 0,
+           "frame response accommodates full camera reply with escaped quotes");
+    cJSON *raw_root = parse(raw_json);
+    const cJSON *raw_value = cJSON_GetObjectItemCaseSensitive(raw_root, "reply");
+    expect(cJSON_IsString(raw_value) && std::strcmp(raw_value->valuestring, camera_reply.reply) == 0,
+           "maximum-length camera reply round-trips");
+    cJSON_Delete(raw_root);
     write_host_sample("getProtocolAccess", "all", buf);
 
     camera_api::ModelView view{};
