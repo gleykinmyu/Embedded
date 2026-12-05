@@ -1,0 +1,59 @@
+include "../includes/selection.nx" partial
+
+// Picture indices in app.toml (ui/tab_wide/*).
+const PIC_TAB_NORM = 33
+const PIC_TAB_PRESS = 34
+const PIC_TAB_ACTIVE = 35
+const PIC_TAB_ACTIVE_PRESS = 36
+
+function settingsShowTab(tab: number):
+  j = 0
+  while (j < 15) {
+    tmp = tSet00.id + j
+    if (j >= tab * 5 && j < tab * 5 + 5) {
+      vis tmp, 1
+    } else {
+      vis tmp, 0
+    }
+    j++
+  }
+
+function settingsLoadDemo():
+  tSet00.txt = "Язык: Русский"
+  tSet01.txt = "Подсветка группы: вкл"
+  tSet02.txt = "Автосохранение: 5 мин"
+  tSet03.txt = "Звук клавиш: выкл"
+  tSet04.txt = "Тема: тёмная"
+  tSet05.txt = "IP: 192.168.1.10"
+  tSet06.txt = "Маска: 255.255.255.0"
+  tSet07.txt = "Шлюз: 192.168.1.1"
+  tSet08.txt = "DMX universe: 1"
+  tSet09.txt = "Скорость UART: 115200"
+  tSet10.txt = "Версия ПО: 1.0.0-demo"
+  tSet11.txt = "Сборка: 2025-12-05"
+  tSet12.txt = "Сброс настроек: н/д"
+  tSet13.txt = "Калибровка дисплея: н/д"
+  tSet14.txt = "Журнал: 128 записей"
+
+on settings.load:
+  sendme
+  sel2Anchor.val = bTab0.id
+  sel2Init(SEL_UNDERLINE, 3, PIC_TAB_NORM, PIC_TAB_PRESS, PIC_TAB_ACTIVE, PIC_TAB_ACTIVE_PRESS)
+  sel2SetIndex(0)
+  settingsLoadDemo()
+  settingsShowTab(0)
+
+on bMain.up:
+  page main
+
+on bTab0.up:
+  sel2OnClick(0)
+  settingsShowTab(0)
+
+on bTab1.up:
+  sel2OnClick(1)
+  settingsShowTab(1)
+
+on bTab2.up:
+  sel2OnClick(2)
+  settingsShowTab(2)

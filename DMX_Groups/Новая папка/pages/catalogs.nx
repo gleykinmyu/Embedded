@@ -1,0 +1,128 @@
+include "../includes/selection.nx" partial
+
+include "../includes/colors.nx" partial
+
+const PIC_PAG_NORM = 37
+const PIC_PAG_PRESS = 38
+const PIC_PAG_ACTIVE = 39
+const PIC_PAG_ACTIVE_PRESS = 40
+
+function catStyleEditBtn(on: number):
+  if (on != 0) {
+    bEdit.bco = CLR_SELECTED
+    bEdit.bco2 = CLR_SELECTED_PRESSED
+  } else {
+    bEdit.bco = CLR_ACTION
+    bEdit.bco2 = CLR_PRESSED
+  }
+
+function catShowEdit(en: number):
+  catStyleEditBtn(en)
+  if (en != 0) {
+    vis bCreate, 1
+    vis bCopy, 1
+    vis bRename, 1
+    vis bDelete, 1
+  } else {
+    vis bCreate, 0
+    vis bCopy, 0
+    vis bRename, 0
+    vis bDelete, 0
+  }
+
+function catPagRefresh(idx: number):
+  j = 0
+  while (j < 3) {
+    tmp = pagAnchor.val + j
+    if (j == idx) {
+      b[tmp].pic = PIC_PAG_ACTIVE
+      b[tmp].pic2 = PIC_PAG_ACTIVE_PRESS
+    } else {
+      b[tmp].pic = PIC_PAG_NORM
+      b[tmp].pic2 = PIC_PAG_PRESS
+    }
+    j++
+  }
+  pagIndex.val = idx
+
+on catalogs.load:
+  sendme
+  bRow0.txt="show_alpha.nxs"
+  b[bF0d.id].txt="show_alpha.nxs"
+  bRow1.txt="dmx_groups_demo.nxs"
+  b[bF1d.id].txt="dmx_groups_demo.nxs"
+  bRow2.txt="winter_2025.nxs"
+  b[bF2d.id].txt="winter_2025.nxs"
+  bRow3.txt="backup_12-04.nxs"
+  b[bF3d.id].txt="backup_12-04.nxs"
+  bRow4.txt="empty.nxs"
+  b[bF4d.id].txt="empty.nxs"
+  bRow5.txt=""
+  b[bF5d.id].txt=""
+  bRow6.txt=""
+  b[bF6d.id].txt=""
+  selAnchor.val=bRow0.id
+  selInit(SEL_BORDER, 7, 0, 0, 0, 0)
+  catEditMode.val=0
+  catShowEdit(0)
+  pagAnchor.val=bPag0.id
+  catPagRefresh(0)
+
+on bMain.up:
+  page main
+
+on bSettings.up:
+  page settings
+
+on bLoad.up:
+  page main
+
+on bEdit.up:
+  if (catEditMode.val != 0) {
+    catEditMode.val = 0
+  } else {
+    catEditMode.val = 1
+  }
+  catShowEdit(catEditMode.val)
+
+on bCreate.up:
+  selSetIndex(0)
+
+on bCopy.up:
+  selSetIndex(1)
+
+on bRename.up:
+  page main
+
+on bDelete.up:
+  page main
+
+on bPag0.up:
+  catPagRefresh(0)
+
+on bPag1.up:
+  catPagRefresh(1)
+
+on bPag2.up:
+  catPagRefresh(2)
+
+on bRow0.up:
+  selOnClick(0)
+
+on bRow1.up:
+  selOnClick(1)
+
+on bRow2.up:
+  selOnClick(2)
+
+on bRow3.up:
+  selOnClick(3)
+
+on bRow4.up:
+  selOnClick(4)
+
+on bRow5.up:
+  selOnClick(5)
+
+on bRow6.up:
+  selOnClick(6)

@@ -1,0 +1,307 @@
+[
+  {
+    "path": "pictures/ui/object/normal.svg",
+    "width": 196,
+    "height": 66
+  },
+  {
+    "path": "pictures/ui/object/pressed.svg",
+    "width": 196,
+    "height": 66
+  },
+  {
+    "path": "pictures/ui/object/selected.svg",
+    "width": 196,
+    "height": 66
+  },
+  {
+    "path": "pictures/ui/object/selected_pressed.svg",
+    "width": 196,
+    "height": 66
+  },
+  {
+    "path": "pictures/ui/object/empty_normal.svg",
+    "width": 196,
+    "height": 66
+  },
+  {
+    "path": "pictures/ui/object/empty_pressed.svg",
+    "width": 196,
+    "height": 66
+  },
+  {
+    "path": "pictures/ui/tab/normal.svg",
+    "width": 198,
+    "height": 52
+  },
+  {
+    "path": "pictures/ui/tab/pressed.svg",
+    "width": 198,
+    "height": 52
+  },
+  {
+    "path": "pictures/ui/tab/active.svg",
+    "width": 198,
+    "height": 52
+  },
+  {
+    "path": "pictures/ui/tab/active_pressed.svg",
+    "width": 198,
+    "height": 52
+  },
+  {
+    "path": "pictures/ui/tab_wide/normal.svg",
+    "width": 332,
+    "height": 52
+  },
+  {
+    "path": "pictures/ui/tab_wide/pressed.svg",
+    "width": 332,
+    "height": 52
+  },
+  {
+    "path": "pictures/ui/tab_wide/active.svg",
+    "width": 332,
+    "height": 52
+  },
+  {
+    "path": "pictures/ui/tab_wide/active_pressed.svg",
+    "width": 332,
+    "height": 52
+  },
+  {
+    "path": "pictures/ui/pagination/normal.svg",
+    "width": 96,
+    "height": 44
+  },
+  {
+    "path": "pictures/ui/pagination/pressed.svg",
+    "width": 96,
+    "height": 44
+  },
+  {
+    "path": "pictures/ui/pagination/active.svg",
+    "width": 96,
+    "height": 44
+  },
+  {
+    "path": "pictures/ui/pagination/active_pressed.svg",
+    "width": 96,
+    "height": 44
+  },
+  {
+    "path": "pictures/ui/icons/home.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/groups.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/channels.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/folder.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/settings.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/lock.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/unlock.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/back.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/left.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/right.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/edit.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/add.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/delete.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/done.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/cancel.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/copy.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/load.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/save.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/members.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/clear.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/shift.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/backspace.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/cursor_right.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/show.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/hide.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/sd.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/all.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/selected.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/power.svg",
+    "width": 24,
+    "height": 24
+  },
+  {
+    "path": "pictures/ui/icons/64/groups.svg",
+    "width": 64,
+    "height": 64
+  },
+  {
+    "path": "pictures/ui/icons/64/channels.svg",
+    "width": 64,
+    "height": 64
+  },
+  {
+    "path": "pictures/ui/icons/64/folder.svg",
+    "width": 64,
+    "height": 64
+  },
+  {
+    "path": "pictures/ui/icons/32/folder.svg",
+    "width": 32,
+    "height": 32
+  },
+  {
+    "path": "pictures/ui/icons/48/lock.svg",
+    "width": 48,
+    "height": 48
+  },
+  {
+    "path": "pictures/ui/indicators/on.svg",
+    "width": 20,
+    "height": 20
+  },
+  {
+    "path": "pictures/ui/indicators/mixed.svg",
+    "width": 20,
+    "height": 20
+  },
+  {
+    "path": "pictures/ui/indicators/active.svg",
+    "width": 20,
+    "height": 20
+  },
+  {
+    "path": "pictures/ui/indicators/error.svg",
+    "width": 20,
+    "height": 20
+  },
+  {
+    "path": "pictures/ui/indicators/busy.svg",
+    "width": 20,
+    "height": 20
+  },
+  {
+    "path": "pictures/ui/msgbox/info.svg",
+    "width": 80,
+    "height": 80
+  },
+  {
+    "path": "pictures/ui/msgbox/question.svg",
+    "width": 80,
+    "height": 80
+  },
+  {
+    "path": "pictures/ui/msgbox/warning.svg",
+    "width": 80,
+    "height": 80
+  },
+  {
+    "path": "pictures/ui/msgbox/error.svg",
+    "width": 80,
+    "height": 80
+  }
+]

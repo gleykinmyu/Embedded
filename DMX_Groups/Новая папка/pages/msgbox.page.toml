@@ -1,0 +1,211 @@
+[page]
+name = "msgbox"
+type = "page"
+x = 0
+y = 0
+w = 1024
+h = 600
+sta = 0
+
+[[component]]
+name = "t0"
+type = "text"
+aph = 50
+x = 0
+y = 0
+w = 1024
+h = 600
+lockobj = 1
+bco = "#000000"
+txt = ""
+txt_maxl = 0
+
+[[component]]
+name = "tPan"
+type = "text"
+x = 162
+y = 100
+w = 700
+h = 400
+lockobj = 1
+style = 1
+borderc = "#666666"
+bco = "#292929"
+txt = ""
+txt_maxl = 0
+
+[[component]]
+name = "pIcon"
+type = "picture"
+x = 180
+y = 118
+w = 80
+h = 80
+lockobj = 1
+pic = "info"
+
+[[component]]
+name = "tTitle"
+type = "text"
+x = 278
+y = 112
+w = 560
+h = 44
+lockobj = 1
+font = "PUMS_24"
+bco = "#292929"
+pco = "#ffa600"
+xcen = 0
+ycen = 1
+txt = "Title"
+txt_maxl = 48
+
+[[component]]
+name = "tBody"
+type = "text"
+x = 180
+y = 168
+w = 664
+h = 220
+lockobj = 1
+font = "PUMS_18"
+bco = "#292929"
+pco = "#efebef"
+xcen = 0
+ycen = 0
+isbr = 1
+txt = ""
+txt_maxl = 256
+
+[[component]]
+name = "b0"
+type = "button"
+x = 362
+y = 416
+w = 300
+h = 64
+lockobj = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#efebef"
+pco2 = "#efebef"
+txt = "OK"
+txt_maxl = 32
+
+[[component]]
+name = "b1"
+type = "button"
+x = 187
+y = 416
+w = 300
+h = 64
+lockobj = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#efebef"
+pco2 = "#efebef"
+txt = ""
+txt_maxl = 32
+
+[[component]]
+name = "b2"
+type = "button"
+x = 362
+y = 460
+w = 300
+h = 64
+lockobj = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#efebef"
+pco2 = "#efebef"
+txt = ""
+txt_maxl = 32
+
+[[component]]
+name = "msgReqId"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "msgTitle"
+type = "variable"
+vscope = 1
+sta = 1
+txt = ""
+txt_maxl = 64
+
+[[component]]
+name = "msgBody"
+type = "variable"
+vscope = 1
+sta = 1
+txt = ""
+txt_maxl = 256
+
+[[component]]
+name = "msgIconType"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "msgBtnCount"
+type = "variable"
+vscope = 1
+val = 1
+
+[[component]]
+name = "msgBtn0"
+type = "variable"
+vscope = 1
+sta = 1
+txt = "OK"
+txt_maxl = 32
+
+[[component]]
+name = "msgBtn1"
+type = "variable"
+vscope = 1
+sta = 1
+txt = ""
+txt_maxl = 32
+
+[[component]]
+name = "msgBtn2"
+type = "variable"
+vscope = 1
+sta = 1
+txt = ""
+txt_maxl = 32
+
+[[component]]
+name = "msgDanger0"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "msgDanger1"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "msgDanger2"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "msgReturnPage"
+type = "variable"
+vscope = 1
+val = 0

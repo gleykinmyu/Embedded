@@ -1,0 +1,169 @@
+[page]
+name = "main"
+type = "page"
+x = 0
+y = 0
+w = 1024
+h = 600
+bco = "#111511"
+
+[[component]]
+name = "tTopBar"
+type = "text"
+x = 0
+y = 0
+w = 1024
+h = 64
+lockobj = 1
+bco = "#1C211E"
+txt = ""
+txt_maxl = 0
+
+[[component]]
+name = "tTitle"
+type = "text"
+x = 16
+y = 6
+w = 104
+h = 52
+lockobj = 1
+font = "PUMS_24"
+bco = "#1C211E"
+pco = "#EEEEEE"
+ycen = 1
+txt = "ПУНР"
+txt_maxl = 8
+
+[[component]]
+name = "tCatalog"
+type = "text"
+x = 148
+y = 6
+w = 748
+h = 52
+lockobj = 1
+font = "PUMS_24"
+bco = "#1C211E"
+pco = "#EEEEEE"
+xcen = 0
+ycen = 1
+txt = ""
+txt_maxl = 64
+
+[[component]]
+name = "bLock"
+type = "button"
+x = 908
+y = 6
+w = 52
+h = 52
+sta = 2
+style = 1
+borderc = "#1C211E"
+pic = "ui/icons/lock"
+pic2 = "ui/icons/unlock"
+bco = "#1C211E"
+bco2 = "#38434A"
+txt = ""
+txt_maxl = 0
+
+[[component]]
+name = "bSettings"
+type = "button"
+x = 960
+y = 6
+w = 52
+h = 52
+sta = 2
+style = 1
+borderc = "#1C211E"
+pic = "ui/icons/settings"
+pic2 = "ui/icons/settings"
+bco = "#1C211E"
+bco2 = "#38434A"
+txt = ""
+txt_maxl = 0
+
+[[component]]
+name = "bGroups"
+type = "button"
+x = 16
+y = 210
+w = 320
+h = 180
+style = 1
+borderc = "#53636D"
+font = "PUMS_24"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+ycen = 2
+txt = "ГРУППЫ"
+txt_maxl = 16
+isbr = 1
+
+[[component]]
+name = "pGroups"
+type = "picture"
+x = 144
+y = 268
+w = 64
+h = 64
+lockobj = 1
+pic = "ui/icons/64/groups"
+
+[[component]]
+name = "bChannels"
+type = "button"
+x = 352
+y = 210
+w = 320
+h = 180
+style = 1
+borderc = "#53636D"
+font = "PUMS_24"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+ycen = 2
+txt = "КАНАЛЫ"
+txt_maxl = 16
+isbr = 1
+
+[[component]]
+name = "pChannels"
+type = "picture"
+x = 480
+y = 268
+w = 64
+h = 64
+lockobj = 1
+pic = "ui/icons/64/channels"
+
+[[component]]
+name = "bCatalogs"
+type = "button"
+x = 688
+y = 210
+w = 320
+h = 180
+style = 1
+borderc = "#53636D"
+font = "PUMS_24"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+ycen = 2
+txt = "КАТАЛОГИ"
+txt_maxl = 16
+isbr = 1
+
+[[component]]
+name = "pCatalogs"
+type = "picture"
+x = 816
+y = 268
+w = 64
+h = 64
+lockobj = 1
+pic = "ui/icons/64/folder"

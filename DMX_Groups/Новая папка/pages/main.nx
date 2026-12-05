@@ -1,0 +1,27 @@
+// PUNR main (§7.1): navigation only. MAIN_PAGE_ID = 0.
+
+on main.load:
+  sendme
+  tCatalog.txt = "Каталог"
+
+on bGroups.up:
+  matrixKind=0
+  page groups
+
+on bChannels.up:
+  matrixKind=1
+  page groups
+
+on bCatalogs.up:
+  page catalogs
+
+on bSettings.up:
+  page settings
+
+on bLock.up:
+  password.pwdReqId.val = 1
+  password.pwdMinLen.val = 4
+  password.pwdMaxLen.val = 8
+  password.pwdReturnPage.val = 0
+  password.pwdTitle.txt = ""
+  page password

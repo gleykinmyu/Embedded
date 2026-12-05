@@ -1,0 +1,529 @@
+[page]
+name = "catalogs"
+type = "page"
+x = 0
+y = 0
+w = 1024
+h = 600
+bco = "#111511"
+
+[[component]]
+name = "bSettings"
+type = "button"
+x = 0
+y = 0
+w = 48
+h = 48
+lockobj = 1
+sta = 2
+style = 1
+borderc = "#1C211E"
+pic = "ui/icons/settings"
+bco = "#1C211E"
+pic2 = "ui/icons/settings"
+bco2 = "#38434A"
+pco = "#EEEEEE"
+txt = ""
+isbr = 1
+
+[[component]]
+name = "bMain"
+type = "button"
+sendkey = 1
+x = 53
+y = 0
+w = 200
+h = 48
+lockobj = 1
+style = 1
+borderc = "#1C211E"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "ГЛАВНАЯ"
+txt_maxl = 20
+isbr = 1
+
+[[component]]
+name = "tTitle"
+type = "text"
+x = 270
+y = 8
+w = 480
+h = 40
+lockobj = 1
+sta = 3
+font = "PUMS_24"
+bco = "#111511"
+pco = "#FFA629"
+xcen = 0
+txt = "КАТАЛОГ ШОУ"
+txt_maxl = 24
+
+[[component]]
+name = "bRow0"
+type = "button"
+sendkey = 3
+x = 8
+y = 108
+w = 792
+h = 66
+lockobj = 1
+style = 1
+borderc = "#666666"
+bco = "#292929"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+xcen = 0
+txt = ""
+txt_maxl = 64
+isbr = 1
+
+[[component]]
+name = "bRow1"
+type = "button"
+sendkey = 3
+x = 8
+y = 174
+w = 792
+h = 66
+lockobj = 1
+style = 1
+borderc = "#666666"
+bco = "#292929"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+xcen = 0
+txt = ""
+txt_maxl = 64
+isbr = 1
+
+[[component]]
+name = "bRow2"
+type = "button"
+sendkey = 3
+x = 8
+y = 240
+w = 792
+h = 66
+lockobj = 1
+style = 1
+borderc = "#666666"
+bco = "#292929"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+xcen = 0
+txt = ""
+txt_maxl = 64
+isbr = 1
+
+[[component]]
+name = "bRow3"
+type = "button"
+sendkey = 3
+x = 8
+y = 306
+w = 792
+h = 66
+lockobj = 1
+style = 1
+borderc = "#666666"
+bco = "#292929"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+xcen = 0
+txt = ""
+txt_maxl = 64
+isbr = 1
+
+[[component]]
+name = "bRow4"
+type = "button"
+sendkey = 3
+x = 8
+y = 372
+w = 792
+h = 66
+lockobj = 1
+style = 1
+borderc = "#666666"
+bco = "#292929"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+xcen = 0
+txt = ""
+txt_maxl = 64
+isbr = 1
+
+[[component]]
+name = "bRow5"
+type = "button"
+sendkey = 3
+x = 8
+y = 438
+w = 792
+h = 66
+lockobj = 1
+style = 1
+borderc = "#666666"
+bco = "#292929"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+xcen = 0
+txt = ""
+txt_maxl = 64
+isbr = 1
+
+[[component]]
+name = "bRow6"
+type = "button"
+sendkey = 3
+x = 8
+y = 504
+w = 792
+h = 66
+lockobj = 1
+style = 1
+borderc = "#666666"
+bco = "#292929"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+xcen = 0
+txt = ""
+txt_maxl = 64
+isbr = 1
+
+[[component]]
+name = "bF0d"
+type = "text"
+x = 28
+y = 140
+w = 400
+h = 20
+sta = 3
+font = "PUMS_18"
+pco = "#EEEEEE"
+xcen = 0
+txt = ""
+txt_maxl = 32
+
+[[component]]
+name = "bF1d"
+type = "text"
+x = 28
+y = 206
+w = 400
+h = 20
+sta = 3
+font = "PUMS_18"
+pco = "#EEEEEE"
+xcen = 0
+txt = ""
+txt_maxl = 32
+
+[[component]]
+name = "bF2d"
+type = "text"
+x = 28
+y = 272
+w = 400
+h = 20
+sta = 3
+font = "PUMS_18"
+pco = "#EEEEEE"
+xcen = 0
+txt = ""
+txt_maxl = 32
+
+[[component]]
+name = "bF3d"
+type = "text"
+x = 28
+y = 338
+w = 400
+h = 20
+sta = 3
+font = "PUMS_18"
+pco = "#EEEEEE"
+xcen = 0
+txt = ""
+txt_maxl = 32
+
+[[component]]
+name = "bF4d"
+type = "text"
+x = 28
+y = 404
+w = 400
+h = 20
+sta = 3
+font = "PUMS_18"
+pco = "#EEEEEE"
+xcen = 0
+txt = ""
+txt_maxl = 32
+
+[[component]]
+name = "bF5d"
+type = "text"
+x = 28
+y = 470
+w = 400
+h = 20
+sta = 3
+font = "PUMS_18"
+pco = "#EEEEEE"
+xcen = 0
+txt = ""
+txt_maxl = 32
+
+[[component]]
+name = "bF6d"
+type = "text"
+x = 28
+y = 536
+w = 400
+h = 20
+sta = 3
+font = "PUMS_18"
+pco = "#EEEEEE"
+xcen = 0
+txt = ""
+txt_maxl = 32
+
+[[component]]
+name = "bLoad"
+type = "button"
+sendkey = 1
+x = 816
+y = 108
+w = 200
+h = 48
+lockobj = 1
+style = 1
+borderc = "#53636D"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "ЗАГРУЗИТЬ"
+txt_maxl = 20
+isbr = 1
+
+[[component]]
+name = "bEdit"
+type = "button"
+sendkey = 1
+x = 816
+y = 168
+w = 200
+h = 48
+lockobj = 1
+style = 1
+borderc = "#53636D"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "РЕДАКТ."
+txt_maxl = 20
+isbr = 1
+
+[[component]]
+name = "bCreate"
+type = "button"
+sendkey = 1
+x = 816
+y = 228
+w = 200
+h = 48
+lockobj = 1
+style = 1
+borderc = "#53636D"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "СОЗДАТЬ"
+txt_maxl = 20
+isbr = 1
+
+[[component]]
+name = "bCopy"
+type = "button"
+sendkey = 1
+x = 816
+y = 288
+w = 200
+h = 48
+lockobj = 1
+style = 1
+borderc = "#53636D"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "КОПИРОВАТЬ"
+txt_maxl = 24
+isbr = 1
+
+[[component]]
+name = "bRename"
+type = "button"
+sendkey = 1
+x = 816
+y = 348
+w = 200
+h = 48
+lockobj = 1
+style = 1
+borderc = "#53636D"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "ПЕРЕИМЕНОВАТЬ"
+txt_maxl = 24
+isbr = 1
+
+[[component]]
+name = "bDelete"
+type = "button"
+sendkey = 1
+x = 816
+y = 408
+w = 200
+h = 48
+lockobj = 1
+style = 1
+borderc = "#53636D"
+bco = "#513333"
+bco2 = "#704444"
+pco = "#EEEEEE"
+txt = "УДАЛИТЬ"
+txt_maxl = 20
+isbr = 1
+
+[[component]]
+name = "bPag0"
+type = "button"
+x = 360
+y = 548
+w = 96
+h = 44
+sta = 2
+style = 1
+pic = "ui/pagination/normal"
+pic2 = "ui/pagination/pressed"
+pco = "#EEEEEE"
+font = "PUMS_18"
+xcen = 1
+ycen = 1
+txt = "1"
+txt_maxl = 4
+isbr = 1
+
+[[component]]
+name = "bPag1"
+type = "button"
+x = 464
+y = 548
+w = 96
+h = 44
+sta = 2
+style = 1
+pic = "ui/pagination/normal"
+pic2 = "ui/pagination/pressed"
+pco = "#EEEEEE"
+font = "PUMS_18"
+xcen = 1
+ycen = 1
+txt = "2"
+txt_maxl = 4
+isbr = 1
+
+[[component]]
+name = "bPag2"
+type = "button"
+x = 568
+y = 548
+w = 96
+h = 44
+sta = 2
+style = 1
+pic = "ui/pagination/normal"
+pic2 = "ui/pagination/pressed"
+pco = "#EEEEEE"
+font = "PUMS_18"
+xcen = 1
+ycen = 1
+txt = "3"
+txt_maxl = 4
+isbr = 1
+
+[[component]]
+name = "catEditMode"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "pagIndex"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "pagAnchor"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "selIndex"
+type = "variable"
+vscope = 1
+val = -1
+
+[[component]]
+name = "selMode"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "selCount"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "selPic0"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "selPic1"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "selPic2"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "selPic3"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "selEnMask"
+type = "variable"
+vscope = 1
+val = -1
+
+[[component]]
+name = "selAnchor"
+type = "variable"
+vscope = 1
+val = 0

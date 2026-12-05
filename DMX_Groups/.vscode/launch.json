@@ -1,0 +1,48 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "nxwright",
+      "request": "launch",
+      "name": "Simulate NDCC (2)",
+      "sourceFolder": "${workspaceFolder}/Новая папка",
+      // Optional: a page to start the simulation on, rather than running program.nx.
+      // "page": "",
+      // Optional, if starting on a page: the values to start with, by component and attribute.
+      // "values": {"t0.txt": "Hello", "n0.val": 5},
+      // Optional: other values for app.toml's [defines], for this simulation. Give a whole number for a define whose default is a number, and a text for one whose default is a text.
+      // "defines": {"ACCENT": "#ff3030", "LIMIT": 40},
+      // Optional: the file that keeps the EEPROM, as the Nextion Editor keeps its eeprom.bin: the simulation starts from it, and each write the app makes reaches it. Made when missing. Without it, the EEPROM starts empty and lasts for the simulation alone.
+      // "eeprom": "",
+      // Optional: what the screen's serial line is connected to. A serial port is {"name": "COM4", "baud": 115200}, a program that listens at an address is {"tcp": "127.0.0.1:7000"}, "emulator" is the project's MCU emulator, and "none" is no port.
+      "serialPort": {"tcp": "127.0.0.1:4242"},
+      // Optional: how many seconds the app waits for the project's MCU emulator to connect before the app starts, when the MCU port is Emulator. 0 starts the app at once. Without emulatorWait, that time is the wait of the [mcu] table in app.toml, or 10 seconds.
+      // "emulatorWait": 10,
+      // Optional: the full path of a file saved from the Signal generator panel. The generators in that file start with the simulation.
+      // "signalGenerators": "",
+      // Optional: the level each GPIO input starts at, 0 or 1, by pin. Without it, every input reads 1, as a pull-up input that nothing drives does. The Simulator section changes the levels while the app runs.
+      // "gpioInputs": {"pio2": 0},
+      // Optional: the first virtual SD card (sd0/), a folder by its full path. Without it, the card is kept in memory.
+      // "sdCard0": "",
+      // Optional: the second virtual SD card (sd1/), a folder by its full path. Without it, the card is kept in memory.
+      // "sdCard1": "",
+      // Optional: the screen's pinyin table, for Chinese input: the Nextion Editor's input.bin, or a TFT file, by its full path. Without it, the installed Nextion Editor's, if one is found.
+      // "pinyinTable": "",
+      // Optional: stop the debugger at the first line that runs (defaults to true for tests, false otherwise).
+      // "stopOnEntry": false,
+      // Optional: serial input debug logging style (overrides nxwright.simulator.logReceived). 'text', 'hex' or 'both'.
+      // "logReceived": "text",
+      // Optional: serial output debug logging style (overrides nxwright.simulator.logSent). 'text', 'hex' or 'both'.
+      // "logSent": "hex",
+    },
+    {
+      "name": "PUNR TCP bridge",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "host.punr_bridge.tcp_server",
+      "args": ["--port", "4242", "-v"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    }
+  ]
+}

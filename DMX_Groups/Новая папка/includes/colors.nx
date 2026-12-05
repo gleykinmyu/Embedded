@@ -1,0 +1,29 @@
+// Project color constants — hex source: palette.toml ([defines]).
+// Catalog: docs/colors.md. Override here if a project needs a different palette.
+//
+// bco / bco2 / pco: 24-bit 0xRRGGBB (decimal).
+// borderc: RGB565 (decimal) — CLR565_*.
+
+const CLR_PAGE = 1119505
+const CLR_OBJECT = 2697513
+const CLR_BORDER = 6710886
+const CLR_NAV = 1843486
+const CLR_ACTION = 3687242
+const CLR_PRESSED = 5464941
+const CLR_SELECTED = 11103011
+const CLR_ACCENT = 16754217
+const CLR_ON = 61241
+const CLR_MIXED = 16758060
+const CLR_DANGER = 5321523
+const CLR_TEXT = 15658734
+const CLR_DISABLED = 2304035
+const CLR_DANGER_PRESSED = 7357508
+const CLR_SELECTED_PRESSED = 12419901
+const CLR_ERROR = 16733525
+
+const CLR565_BORDER = 25388
+const CLR565_ACCENT = 64805
+const CLR565_OBJECT = 10565
+const CLR565_SELECTED = 43844
+const CLR565_SELECTED_PRESSED = 48135
+const CLR565_PRESSED = 21261
