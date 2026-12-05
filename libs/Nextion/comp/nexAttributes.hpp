@@ -134,7 +134,7 @@ protected:
     bool enqueueMirrored(const Command& command, MirrorWrite& mirror) const noexcept {
         Transaction tx{command, {_parent.page.ID, _parent.id()}, tag(),
             Transaction::Kind::Command, msg::kAwaitingNone};
-        tx.mirror = &mirror;
+        tx.bindMirror(mirror);
         tx.revision = ++mirror.revision;
         const bool accepted = _parent.canAccess() && _parent.page.app.enqueue(tx);
         mirror.state = accepted ? MirrorState::Pending : MirrorState::Invalid;

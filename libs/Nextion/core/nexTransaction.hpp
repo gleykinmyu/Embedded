@@ -42,8 +42,27 @@ public:
     /** Panel status, принимаемые как ответ этой tx; `msg::kAwaitingNone` = NoAwaiting. */
     msg::Status::Mask awaiting_status = msg::kAwaitingAllPanel;
 
-    MirrorWrite* mirror = nullptr;
+private:
+    const void* binding_ = nullptr;
+public:
     uint32_t revision = 0;
+
+    void bindMirror(MirrorWrite& mirror) noexcept { binding_ = &mirror; }
+    void bindTx(const uint8_t* data) noexcept { binding_ = data; }
+    void bindRx(uint8_t* data) noexcept { binding_ = data; }
+    [[nodiscard]] MirrorWrite* mirror() const noexcept {
+        return const_cast<MirrorWrite*>(static_cast<const MirrorWrite*>(binding_));
+    }
+    [[nodiscard]] const uint8_t* txBuffer() const noexcept {
+        return static_cast<const uint8_t*>(binding_);
+    }
+    [[nodiscard]] uint8_t* rxBuffer() const noexcept {
+        return const_cast<uint8_t*>(txBuffer());
+    }
+
+    [[nodiscard]] bool isTransfer() const noexcept {
+        return kind == Kind::TransparentTx || kind == Kind::RawDataRx;
+    }
 
     Transaction() noexcept = default;
 

@@ -51,6 +51,14 @@ struct AttrRef {
      */
     class Command {
     public:
+        enum class TransferMode : uint8_t { None, Tx, Rx, FileTx };
+        struct Transfer {
+            TransferMode mode = TransferMode::None;
+            uint32_t count = 0;
+            uint32_t crc = 0;
+        };
+        [[nodiscard]] virtual Transfer transfer() const noexcept { return {}; }
+
         enum class Status : uint8_t {
             OK = 0,
             TxFrameOverflow,
@@ -472,6 +480,9 @@ namespace assign {
         static WaveForm refreshStart() noexcept { return WaveForm(Kind::RefreshStart, 0u, 0u, 0u); }
 
         bool serialize(TxFrame& tx) const noexcept override;
+        Transfer transfer() const noexcept override {
+            return _kind == Kind::AddT ? Transfer{TransferMode::Tx, _arg2} : Transfer{};
+        }
         NEX_COMMAND_SLOT(WaveForm)
 
     private:
@@ -513,6 +524,12 @@ namespace assign {
         }
 
         bool serialize(TxFrame& tx) const noexcept override;
+        Transfer transfer() const noexcept override {
+            if (!_transparent)
+                return {};
+            const auto count = _addr < 1024u && _u.byteCount <= 1024u - _addr ? _u.byteCount : 0u;
+            return {_op == Op::Write ? TransferMode::Tx : TransferMode::Rx, count};
+        }
         NEX_COMMAND_SLOT(Eeprom)
 
     private:
@@ -595,6 +612,13 @@ namespace assign {
         }
 
         bool serialize(TxFrame& tx) const noexcept override;
+        Transfer transfer() const noexcept override {
+            if (_op == Op::Read)
+                return {TransferMode::Rx, _num.read.count == 0u ? 4u : _num.read.count, _num.read.crcOption};
+            if (_op == Op::WriteT)
+                return {TransferMode::FileTx, _num.size};
+            return {};
+        }
         NEX_COMMAND_SLOT(File)
 
     private:

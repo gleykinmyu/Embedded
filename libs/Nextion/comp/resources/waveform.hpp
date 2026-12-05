@@ -53,12 +53,15 @@ struct WaveformChannels {
                 _owner.page.ID, _owner.id(), 0u, Transaction::Kind::Command, msg::kAwaitingNone});
         }
 
-        /** @experimental NEX-R215 — преамбула без TX payload; не для prod. */
-        void addt(uint32_t byteCount) noexcept
+        /** External samples must be valid until completion. */
+        bool addt(const uint8_t* samples, uint32_t byteCount) noexcept
         {
-            _owner.page.app.enqueue(Transaction{
-                cmd::WaveForm::addT(_owner.id(), _index, byteCount),
-                _owner.page.ID, _owner.id()});
+            if (!_owner.canAccess())
+                return false;
+            Transaction tx{cmd::WaveForm::addT(_owner.id(), _index, byteCount),
+                {_owner.page.ID, _owner.id()}, 0u, Transaction::Kind::TransparentTx};
+            tx.bindTx(samples);
+            return _owner.page.app.enqueue(tx);
         }
 
     private:

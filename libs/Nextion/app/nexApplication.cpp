@@ -104,8 +104,33 @@ bool Application::resumeReadsAfterSync() noexcept {
     return true;
 }
 
+bool Application::cancelService() noexcept {
+    if (!_session.isActive() || !_session.current()->isTransfer())
+        return false;
+    _gateway.cancelTransmit();
+    finish(Result::Cancelled, makeAppError(AppError::ServiceUnavailable, 0));
+    return true;
+}
+
+bool Application::resumeServicesAfterSync() noexcept {
+    auto* service = serviceHooks();
+    if (service == nullptr || _session.isActive() || !_gateway.isTxIdle() || !_stream.isOpen())
+        return false;
+    _gateway.resetReceive();
+    _gateway.clearError();
+    _statusMayBePending = false;
+    if (auto* requests = requestHooks())
+        requests->resync();
+    service->resync();
+    return true;
+}
+
 bool Application::checkOperationAllowed(const Transaction& tx) noexcept {
-    if (tx.kind == Transaction::Kind::TransparentTx || tx.kind == Transaction::Kind::RawDataRx) {
+    if (tx.isTransfer() || tx.command().transfer().mode != Command::TransferMode::None) {
+        auto* service = serviceHooks();
+        if (tx.isTransfer() && service && service->accepts(tx)
+            && (tx.kind != Transaction::Kind::RawDataRx || bkcmd == BkCmd::Off))
+            return true;
         reportStatus(makeAppError(AppError::ServiceUnavailable, 0), tx.route);
         return false;
     }
@@ -150,9 +175,14 @@ void Application::finish(Result result, const std::optional<Message>& message) n
         _statusMayBePending = true;
     else if (result == Result::Success && tx->isRead())
         _statusMayBePending = false;
-    if (tx->mirror && tx->mirror->revision == tx->revision) {
-        tx->mirror->state = result == Result::Sent ? MirrorState::Sent
+    if (auto* mirror = tx->isTransfer() ? nullptr : tx->mirror();
+        mirror && mirror->revision == tx->revision) {
+        mirror->state = result == Result::Sent ? MirrorState::Sent
             : result == Result::Success ? MirrorState::Confirmed : MirrorState::Invalid;
+    }
+    if (tx->isTransfer()) {
+        if (auto* service = serviceHooks())
+            service->finish(result != Result::Success && result != Result::SerializeError);
     }
     _session.end(result == Result::Success || result == Result::Sent);
     defer(notice);
@@ -291,6 +321,9 @@ bool Application::pumpProtocol() noexcept {
     if (_pending.space() < 3u)
         return false;
     const auto now_ms = nowMs();
+    auto* service = serviceHooks();
+    if (service && service->blocked())
+        return false;
 
     if (_session.hasQueued() && !_session.isActive() && _gateway.isTxIdle()) {
         auto* const requests = _session.current()->isRead() ? requestHooks() : nullptr;
@@ -304,6 +337,29 @@ bool Application::pumpProtocol() noexcept {
     if (!_session.transmit(_gateway, now_ms, _timeoutMs)) {
         finish(Result::TxError, appErrorFrom(_session.getStatus(), _gateway.getStatus()));
         _gateway.clearError();
+        if (service && service->blocked())
+            return true;
+    }
+
+    if (_session.isActive() && _session.current()->isTransfer()) {
+        using Outcome = detail::ServiceHooks::Outcome;
+        std::optional<Message> event;
+        const auto outcome = service->step(*_session.current(), _gateway, _stream,
+            now_ms, _timeoutMs, event);
+        if (event)
+            defer({*event});
+        switch (outcome) {
+        case Outcome::Pending: break;
+        case Outcome::Success: finish(Result::Success); break;
+        case Outcome::Timeout: finish(Result::Timeout); break;
+        case Outcome::Transport:
+        case Outcome::Protocol:
+            _gateway.cancelTransmit();
+            finish(outcome == Outcome::Transport ? Result::RxError : Result::PanelError,
+                makeAppError(AppError::ServiceUnavailable, static_cast<uint16_t>(outcome)));
+            break;
+        }
+        return true;
     }
 
     Message message{};

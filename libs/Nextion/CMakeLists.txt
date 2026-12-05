@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 project(Nextion LANGUAGES CXX)
 
 include(CTest)
+option(NEXTION_BUILD_SERVICE "Build exclusive transfer services" ON)
 option(NEXTION_BUILD_FULL "Build the typed request profile" ON)
 
 # Match the library source directories used by PlatformIO.
@@ -57,4 +58,17 @@ if(NEXTION_HMI_INPUT)
         COMMAND ${CMAKE_COMMAND} -E env PYTHONDONTWRITEBYTECODE=1 ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/syncHMI/hmi2config.py"
                 -i "${NEXTION_HMI_INPUT}" -o "${CMAKE_CURRENT_BINARY_DIR}/nexHmiConfig.hpp"
         VERBATIM)
+endif()
+
+if(NEXTION_BUILD_SERVICE)
+    file(GLOB nextion_service_sources CONFIGURE_DEPENDS service/*.cpp)
+    add_library(nextion_service STATIC ${nextion_service_sources})
+    target_link_libraries(nextion_service PUBLIC Nextion::Event)
+    set_target_properties(nextion_service PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
+    add_library(Nextion::Service ALIAS nextion_service)
+    if(BUILD_TESTING)
+        add_executable(nextion_service_tests tests/service.cpp)
+        target_link_libraries(nextion_service_tests PRIVATE Nextion::Service)
+        add_test(NAME nextion.service COMMAND nextion_service_tests)
+    endif()
 endif()

@@ -12,6 +12,7 @@
 #include "nexApplicationFacades.hpp"
 #include "nexSysVars.hpp"
 #include "../core/nexRequestHooks.hpp"
+#include "../core/nexServiceHooks.hpp"
 
 namespace nex {
 
@@ -160,6 +161,9 @@ protected:
 
     [[nodiscard]] bool requestAttribute(const detail::AttributeRead& request) noexcept;
     [[nodiscard]] bool resumeReadsAfterSync() noexcept;
+    [[nodiscard]] virtual detail::ServiceHooks* serviceHooks() noexcept { return nullptr; }
+    bool cancelService() noexcept;
+    bool resumeServicesAfterSync() noexcept;
 
 private:
     friend class SysVarBase;

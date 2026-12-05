@@ -385,7 +385,7 @@ bool Component::serialize(TxFrame& tx) const noexcept {
 bool WaveForm::serialize(TxFrame& tx) const noexcept {
     _status = Status::OK;
     if (_kind == Kind::RefreshStart)
-        return NEX_CMD_PRINT_LIT(tx, "ref_start");
+        return NEX_CMD_PRINT_LIT(tx, "ref_star");
 
     if (_kind == Kind::RefreshStop)
         return NEX_CMD_PRINT_LIT(tx, "ref_stop");
