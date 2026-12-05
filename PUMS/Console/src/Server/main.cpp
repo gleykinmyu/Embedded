@@ -11,7 +11,6 @@
 #include <stm32f4xx.h>
 #include <stm32f4xx_hal.h>
 
-#include "Debug.h"
 #include "UI/application.hpp"
 #include "board.hpp"
 #include "core/crash_dump.hpp"

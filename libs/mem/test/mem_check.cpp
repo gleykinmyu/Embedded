@@ -55,9 +55,9 @@ void test_list_fifo()
     CHECK(q.front() == nullptr);
     CHECK(q.popFront() == nullptr);
 
-    CHECK(q.pushBack(a));
-    CHECK(q.pushBack(b));
-    CHECK(q.pushBack(c));
+    q.pushBack(a);
+    q.pushBack(b);
+    q.pushBack(c);
     CHECK(countOf(q) == 3);
     CHECK(q.front() == &a);
     CHECK(q.back() == &c);
@@ -71,25 +71,25 @@ void test_list_fifo()
     CHECK(q.back() == nullptr);
 }
 
-static_assert(sizeof(mem::ListNode) == 2u * sizeof(void*), "ListNode: next + prev");
+static_assert(!std::is_polymorphic<mem::ListNode>::value, "ListNode");
+static_assert(!std::is_polymorphic<List>::value, "List");
 
 void test_list_single()
 {
     List q;
     Item a{1};
-    CHECK(q.pushBack(a));     // голова = хвост
+    q.pushBack(a);
     CHECK(a.linked());
+    CHECK(q.front() == &a && q.back() == &a);
     CHECK(countOf(q) == 1);
     CHECK(q.contains(a));
-    CHECK(!q.pushBack(a));
-    CHECK(!q.pushFront(a));
-    CHECK(countOf(q) == 1);
 
     int visited = 0;
     q.forEach([&](Item&) { ++visited; });
     CHECK(visited == 1);
 
-    CHECK(q.remove(a));
+    CHECK(q.contains(a));
+    a.unlink();
     CHECK(!a.linked());
     CHECK(q.empty() && q.front() == nullptr && q.back() == nullptr);
 }
@@ -100,58 +100,143 @@ void test_list_double_push()
     List q2;
     Item a{1};
 
-    CHECK(q1.pushBack(a));
-    CHECK(!q1.pushBack(a));   // уже в списке
-    CHECK(!q2.pushBack(a));   // в другом списке
-    CHECK(countOf(q1) == 1);
-    CHECK(q2.empty());
+    q1.pushBack(a);
+    CHECK(a.linked() && countOf(q1) == 1 && q2.empty());
 
-    CHECK(q1.remove(a));
-    CHECK(q2.pushBack(a));    // после снятия — можно
+    a.unlink();
+    q2.pushBack(a);
     CHECK(q2.contains(a));
     CHECK(!q1.contains(a));
 }
 
-void test_list_remove()
+void test_list_unlink()
 {
     List q;
     Item a{1}, b{2}, c{3}, d{4};
-    CHECK(q.pushBack(a));
-    CHECK(q.pushBack(b));
-    CHECK(q.pushBack(c));
+    Item alone{5};
+    q.pushBack(a);
+    q.pushBack(b);
+    q.pushBack(c);
+    CHECK(a.linked() && q.front() == &a && q.back() == &c);
 
-    CHECK(!q.remove(d));      // не в списке
+    CHECK(!q.contains(d));
+    d.unlink();
+    CHECK(!d.linked());
 
-    CHECK(q.remove(b));       // середина
+    CHECK(q.contains(b));
+    b.unlink();
+    CHECK(!q.contains(b) && !b.linked());
     CHECK(countOf(q) == 2);
     CHECK(q.front() == &a);
     CHECK(q.back() == &c);
+    b.unlink();
 
-    CHECK(q.remove(c));       // хвост
+    CHECK(q.contains(c));
+    c.unlink();
     CHECK(!c.linked());
     CHECK(q.back() == &a);
-    CHECK(a.linked());        // новый хвост остался в списке
+    CHECK(a.linked());
     CHECK(countOf(q) == 1);
-    CHECK(q.pushBack(d));     // хвост обновился корректно
+    q.pushBack(d);
+    CHECK(d.linked());
     CHECK(q.back() == &d);
     CHECK(countOf(q) == 2);
 
-    CHECK(q.remove(a));       // голова
+    CHECK(q.contains(a));
+    a.unlink();
     CHECK(q.front() == &d);
-    CHECK(q.remove(d));
+    d.unlink();
     CHECK(q.empty());
     CHECK(q.back() == nullptr);
+
+    q.pushBack(alone);
+    CHECK(alone.linked() && q.back() == &alone);
+    alone.unlink();
+    CHECK(q.empty() && !alone.linked());
+    alone.unlink();
+}
+
+void test_list_lifetime()
+{
+    Item a{1}, b{2};
+    {
+        List q;
+        q.pushBack(a);
+        q.pushBack(b);
+        CHECK(a.linked() && b.linked());
+    }
+    CHECK(!a.linked() && !b.linked());
+
+    List q;
+    {
+        Item c{3}, d{4};
+        q.pushBack(c);
+        q.pushBack(d);
+        CHECK(q.contains(c) && q.contains(d));
+    }
+    CHECK(q.empty() && q.front() == nullptr);
+    Item e{5};
+    q.pushBack(e);
+    CHECK(e.linked() && q.front() == &e && q.back() == &e);
+    e.unlink();
+}
+
+void test_list_take_all()
+{
+    List src;
+    List dst;
+    dst.takeAll(src);
+    CHECK(src.empty() && dst.empty());
+
+    Item a{1};
+    src.pushBack(a);
+    dst.takeAll(src);
+    CHECK(src.empty() && dst.contains(a) && a.linked());
+    CHECK(dst.front() == &a && dst.back() == &a);
+    a.unlink();
+    CHECK(dst.empty() && !a.linked());
+    src.pushBack(a);
+
+    Item b{2}, c{3};
+    src.pushBack(b);
+    src.pushBack(c);
+    List again;
+    again.takeAll(src);
+    CHECK(src.empty());
+    CHECK(again.front() == &a && again.back() == &c);
+    int order = 0;
+    int seq[3]{};
+    again.forEach([&](Item& it) { seq[order++] = it.value; });
+    CHECK(order == 3 && seq[0] == 1 && seq[1] == 2 && seq[2] == 3);
+    a.unlink();
+    CHECK(again.contains(b) && again.contains(c) && !again.contains(a));
+    src.pushBack(a);
+    CHECK(a.linked() && src.front() == &a && src.back() == &a);
+
+    List moved;
+    moved.takeAll(src);
+    CHECK(moved.front() == &a && src.empty());
+    {
+        Item gone{8};
+        List fresh;
+        fresh.pushBack(gone);
+        CHECK(gone.linked() && fresh.back() == &gone);
+        List sink;
+        sink.takeAll(fresh);
+        CHECK(sink.contains(gone) && fresh.empty());
+    }
+    CHECK(moved.contains(a) && moved.front() == &a && moved.back() == &a);
 }
 
 void test_list_push_front()
 {
     List q;
     Item a{1}, b{2}, c{3};
-    CHECK(q.pushFront(a));    // пустой: голова = хвост
-    CHECK(q.front() == &a && q.back() == &a);
-    CHECK(q.pushBack(b));     // хвост после pushFront в пустой
-    CHECK(q.back() == &b);
-    CHECK(q.pushFront(c));    // c, a, b
+    q.pushFront(a);
+    CHECK(a.linked() && q.front() == &a && q.back() == &a);
+    q.pushBack(b);
+    CHECK(b.linked() && q.back() == &b);
+    q.pushFront(c);
     CHECK(q.front() == &c && q.back() == &b);
     CHECK(q.popFront() == &c);
     CHECK(q.popFront() == &a);
@@ -163,9 +248,10 @@ void test_list_foreach()
 {
     List q;
     Item a{1}, b{2}, c{3};
-    CHECK(q.pushBack(a));
-    CHECK(q.pushBack(b));
-    CHECK(q.pushBack(c));
+    q.pushBack(a);
+    q.pushBack(b);
+    q.pushBack(c);
+    CHECK(a.linked() && c.linked() && q.front() == &a && q.back() == &c);
 
     int sum = 0;
     q.forEach([&](Item& it) { sum += it.value; });
@@ -178,7 +264,7 @@ void test_list_foreach()
     /* снятие текущего внутри обхода */
     q.forEach([&](Item& it) {
         if (it.value == 2) {
-            (void)q.remove(it);
+            it.unlink();
         }
     });
     CHECK(countOf(q) == 2);
@@ -186,17 +272,79 @@ void test_list_foreach()
     CHECK(q.front() == &a && q.back() == &c);
 }
 
+void test_list_foreach_more()
+{
+    List q;
+    Item a{1}, b{2}, c{3};
+    q.pushBack(a);
+    q.pushBack(b);
+    q.pushBack(c);
+    CHECK(q.front() == &a && q.back() == &c);
+
+    const List& cq = q;
+    int cst = 0;
+    cq.forEach([&](const Item& it) { cst = cst * 10 + it.value; });
+    CHECK(cst == 123);
+
+    Item* found = nullptr;
+    q.forEach([&](Item& it) {
+        if (it.value == 2) {
+            found = &it;
+            return true;
+        }
+        return false;
+    });
+    Item d{9};
+    CHECK(found == &b);
+    q.insertBefore(*found, d);
+    CHECK(d.linked());
+    CHECK(q.front() == &a);
+    int placed = 0;
+    q.forEach([&](Item& it) { placed = placed * 10 + it.value; });
+    CHECK(placed == 1923);
+
+    List src;
+    Item p{4}, r{5};
+    src.pushBack(p);
+    src.pushBack(r);
+    CHECK(p.linked() && r.linked() && src.front() == &p && src.back() == &r);
+    List dst;
+    dst.takeAll(src);
+    CHECK(src.empty());
+    int moved = 0;
+    dst.forEach([&](Item& it) { moved = moved * 10 + it.value; });
+    CHECK(moved == 45 && dst.contains(p) && dst.contains(r));
+
+    struct Priv : private mem::ListNode {
+        friend class mem::List<Priv>;
+        int v;
+        explicit Priv(int n)
+            : v(n)
+        {}
+    };
+    mem::List<Priv> hidden;
+    Priv h{8};
+    hidden.pushBack(h);
+    CHECK(hidden.front() == &h && hidden.back() == &h);
+    int hv = 0;
+    hidden.forEach([&](Priv& it) { hv += it.v; });
+    const mem::List<Priv>& ch = hidden;
+    ch.forEach([&](const Priv& it) { hv += it.v; });
+    CHECK(hv == 16);
+}
+
 void test_list_clear()
 {
     Item a{1}, b{2};
     {
         List q;
-        CHECK(q.pushBack(a));
-        CHECK(q.pushBack(b));
+        q.pushBack(a);
+        q.pushBack(b);
         q.clear();
         CHECK(q.empty());
         CHECK(!a.linked() && !b.linked());
-        CHECK(q.pushBack(a));
+        q.pushBack(a);
+        CHECK(a.linked() && q.back() == &a);
     } /* ~List снимает элементы */
     CHECK(!a.linked());
 }
@@ -443,9 +591,12 @@ int main()
     test_list_fifo();
     test_list_double_push();
     test_list_single();
-    test_list_remove();
+    test_list_unlink();
+    test_list_lifetime();
+    test_list_take_all();
     test_list_push_front();
     test_list_foreach();
+    test_list_foreach_more();
     test_list_clear();
     test_noids_basic();
     test_noids_selfreg();

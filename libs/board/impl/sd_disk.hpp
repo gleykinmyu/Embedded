@@ -1,6 +1,7 @@
 #pragma once
 #include "idisk.hpp"
 #include "phl/sdio.hpp"
+#include "sd_debug.hpp"
 #include <stm32f4xx_hal.h>
 
 namespace PHL {

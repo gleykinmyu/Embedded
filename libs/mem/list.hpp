@@ -10,11 +10,17 @@
  *   struct Job : mem::ListNode { ... };
  *   mem::List<Job> jobs;
  *   jobs.pushBack(job);
- *   jobs.remove(job);                 // отмена из середины
+ *   job.unlink();                     // снять элемент, O(1)
+ *
+ * Вставка и takeAll — доверенные операции: узел свободен, получатель takeAll пуст.
+ * Нарушение предусловия ловит assert. Обход — forEach.
+ * true из callback останавливает обход. Текущий элемент можно снять.
+ * Sentinel наружу не отдаётся.
  */
 
 #pragma once
 
+#include <cassert>
 #include <type_traits>
 
 #include "mem/visit.hpp"
@@ -27,9 +33,10 @@ class List;
 /** База элемента списка. Копирование запрещено (адрес — идентичность). */
 class ListNode {
 public:
-    ListNode() = default;
+    ListNode() noexcept = default;
+
     /** Снять себя из списка, если ещё в нём (безопасный порядок уничтожения). */
-    ~ListNode() { unlink(); }
+    ~ListNode() noexcept { unlink(); }
 
     ListNode(const ListNode&) = delete;
     ListNode& operator=(const ListNode&) = delete;
@@ -37,19 +44,35 @@ public:
     /** Элемент сейчас в каком-то списке. */
     [[nodiscard]] bool linked() const noexcept { return _next != nullptr; }
 
-private:
-    template <typename T>
-    friend class List;
-
+    /** O(1). Повторный вызов для уже снятого узла ничего не делает. */
     void unlink() noexcept
     {
         if (_next == nullptr) {
+            assert(_prev == nullptr);
             return;
         }
+        assert(_prev != nullptr);
         _prev->_next = _next;
         _next->_prev = _prev;
         _next = nullptr;
         _prev = nullptr;
+    }
+
+private:
+    template <typename T>
+    friend class List;
+
+    /** Вставить этот свободный узел перед связанным @a pos. */
+    void linkBefore(ListNode& pos) noexcept
+    {
+        assert(!linked());
+        assert(_prev == nullptr);
+        assert(pos.linked());
+        assert(pos._prev != nullptr);
+        _next = &pos;
+        _prev = pos._prev;
+        pos._prev->_next = this;
+        pos._prev = this;
     }
 
     ListNode* _next = nullptr;
@@ -64,7 +87,7 @@ public:
     using value_type = T;
 
     List() noexcept { resetSentinel(); }
-    ~List() { clear(); }
+    ~List() noexcept { clear(); }
 
     List(const List&) = delete;
     List& operator=(const List&) = delete;
@@ -88,33 +111,27 @@ public:
         return empty() ? nullptr : cast(_sen._prev);
     }
 
-    /** Следующий за @a item. nullptr — @a item последний. @a item из этого списка. */
-    [[nodiscard]] T* next(T& item) noexcept
+    /** O(1). Предусловие: @a item свободен. */
+    void pushBack(T& item) noexcept
     {
-        ListNode* const n = static_cast<ListNode&>(item)._next;
-        if (n == nullptr || n == &_sen) {
-            return nullptr;
-        }
-        return cast(n);
+        static_cast<ListNode&>(item).linkBefore(_sen);
     }
 
-    /** O(1). @return false — элемент уже в каком-то списке. */
-    [[nodiscard]] bool pushBack(T& item) noexcept
+    /** O(1). Предусловие: @a item свободен. */
+    void pushFront(T& item) noexcept
     {
-        return insertBefore(_sen, item);
+        static_cast<ListNode&>(item).linkBefore(*_sen._next);
     }
 
-    /** O(1). @return false — элемент уже в каком-то списке. */
-    [[nodiscard]] bool pushFront(T& item) noexcept
+    /**
+     * O(1). Вставить @a item перед @a pos.
+     * Предусловие: @a item свободен, @a pos принадлежит этому списку.
+     * Принадлежность позиции проверяется только в Debug.
+     */
+    void insertBefore(T& pos, T& item) noexcept
     {
-        return insertBefore(*_sen._next, item);
-    }
-
-    /** O(1). Вставить @a item перед @a pos. @a pos из этого списка.
-     *  @return false — @a item уже в каком-то списке. */
-    [[nodiscard]] bool insertBefore(T& pos, T& item) noexcept
-    {
-        return insertBefore(static_cast<ListNode&>(pos), item);
+        assert(contains(pos));
+        static_cast<ListNode&>(item).linkBefore(static_cast<ListNode&>(pos));
     }
 
     /** O(1). @return снятый элемент или nullptr. */
@@ -128,15 +145,22 @@ public:
         return cast(n);
     }
 
-    /** O(1). @return false — элемента нет в этом списке. */
-    bool remove(T& item) noexcept
+    /**
+     * O(1). Перенести всю цепочку из @a source в этот пустой список.
+     * Предусловие: это другой список и он пуст. Пустой source допустим.
+     */
+    void takeAll(List& source) noexcept
     {
-        ListNode& n = item;
-        if (!n.linked() || !containsNode(n)) {
-            return false;
+        assert(this != &source);
+        assert(empty());
+        if (source.empty()) {
+            return;
         }
-        n.unlink();
-        return true;
+        _sen._next = source._sen._next;
+        _sen._prev = source._sen._prev;
+        _sen._next->_prev = &_sen;
+        _sen._prev->_next = &_sen;
+        source.resetSentinel();
     }
 
     /** O(n). */
@@ -154,7 +178,7 @@ public:
 
     /**
      * Обход: fn(T&). Если fn → bool, true — остановить.
-     * Текущий элемент можно снять (remove / popFront) внутри fn.
+     * Текущий элемент можно снять (unlink / popFront) внутри fn.
      * Снимать / перекладывать другие элементы нельзя: обход оборвётся или уйдёт в чужой список.
      */
     template <typename Fn>
@@ -174,19 +198,6 @@ private:
     {
         _sen._next = &_sen;
         _sen._prev = &_sen;
-    }
-
-    [[nodiscard]] bool insertBefore(ListNode& pos, T& item) noexcept
-    {
-        ListNode& n = item;
-        if (n.linked()) {
-            return false;
-        }
-        n._next = &pos;
-        n._prev = pos._prev;
-        pos._prev->_next = &n;
-        pos._prev = &n;
-        return true;
     }
 
     [[nodiscard]] bool containsNode(const ListNode& n) const noexcept
@@ -225,5 +236,13 @@ private:
 
     ListNode _sen;
 };
+
+namespace detail {
+struct ListSizeProbe : ListNode {};
+}
+
+static_assert(!std::is_polymorphic<ListNode>::value, "ListNode");
+static_assert(sizeof(ListNode) == 2u * sizeof(void*), "ListNode: next + prev");
+static_assert(sizeof(List<detail::ListSizeProbe>) == sizeof(ListNode), "List is a sentinel");
 
 } // namespace mem

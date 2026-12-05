@@ -1,7 +1,7 @@
 {
   "name": "comm",
   "version": "1.0.0",
-  "description": "Protocol exchange: Job, IProto/ProtoContainer, ILink, Node, Session",
+  "description": "Job, frame, protocol and transport",
   "dependencies": {
     "mem": "*",
     "Interfaces": "*"

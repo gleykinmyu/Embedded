@@ -1,6 +1,6 @@
 #include "fat_file.hpp"
 
-#include "Debug.h"
+#include "sd_debug.hpp"
 
 #include <cstring>
 

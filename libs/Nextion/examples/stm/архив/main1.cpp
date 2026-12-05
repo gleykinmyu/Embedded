@@ -5,10 +5,11 @@
  * Сборка: pio run -e example1_two_page
  */
 
+#include <cstdio>
+
 #include <stm32f4xx.h>
 #include <stm32f4xx_hal.h>
 
-#include "Debug.h"
 #include "server.h"
 #include "ff.h"
 

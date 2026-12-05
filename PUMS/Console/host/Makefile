@@ -16,6 +16,7 @@ CXXFLAGS  := -std=c++17 -Wall -Wextra -O0 -g \
 	-DSMCP_TRACE_LINK \
 	-I$(IFACES) \
 	-I$(EMBEDDED)/libs \
+	-I$(EMBEDDED)/libs/bitsery/include \
 	-I$(EMBEDDED)/libs/smcp \
 	-I$(EMBEDDED)/libs/showFile \
 	-I$(ROOT)/src \
@@ -45,8 +46,8 @@ MEM_TEST  := $(EMBEDDED)/libs/mem/test
 COMM_TEST := $(EMBEDDED)/libs/comm/test
 SMCP_TEST := $(EMBEDDED)/libs/smcp/test
 
-.PHONY: all clean dirs bus node check pool-check mem-check job-check proto-check \
-	comm-check reply-hb-check proto-rest-check segment-check
+.PHONY: all clean dirs bus node check pool-check mem-check job-check \
+	wire-check stack-check segment-check frame-check proto-check msb-check
 
 all: dirs bus node $(CHECK) $(SEGMENT)
 
@@ -74,25 +75,57 @@ check: $(CHECK)
 pool-check mem-check:
 	$(MAKE) -C $(MEM_TEST) $@
 
-job-check proto-check comm-check:
+job-check wire-check stack-check:
 	$(MAKE) -C $(COMM_TEST) $@
 
-REPLY_HB := $(BUILD)/reply_hb_check
-NEW_LINK_HB := $(ROOT)/src/smcp/new_smcp/proto/link_hb.cpp
+FRAME_CHECK := $(BUILD)/frame_bitsery_check
+SER_HDRS := \
+	$(EMBEDDED)/libs/bitsery/custom/msb_bitpack.hpp \
+	$(EMBEDDED)/libs/bitsery/custom/serializer.hpp \
+	$(EMBEDDED)/libs/bitsery/custom/extensions.hpp
+PROTO_HDRS := \
+	$(ROOT)/src/smcp/new_smcp/proto/can.hpp \
+	$(ROOT)/src/smcp/new_smcp/proto/name.hpp \
+	$(ROOT)/src/smcp/new_smcp/proto/base/header.hpp \
+	$(ROOT)/src/smcp/new_smcp/proto/ncp/header.hpp \
+	$(ROOT)/src/smcp/new_smcp/proto/arp/header.hpp \
+	$(ROOT)/src/smcp/new_smcp/proto/fault/header.hpp \
+	$(ROOT)/src/smcp/new_smcp/proto/hb/pdu.hpp \
+	$(ROOT)/src/smcp/new_smcp/proto/msg/header.hpp \
+	$(ROOT)/src/smcp/new_smcp/proto/msg/pdu.hpp
 
-$(REPLY_HB): reply_hb_check.cpp $(NEW_LINK_HB) | dirs
-	$(CXX) $(CXXFLAGS) -o $@ reply_hb_check.cpp $(NEW_LINK_HB)
+$(FRAME_CHECK): frame_bitsery_check.cpp $(SER_HDRS) $(PROTO_HDRS) | dirs
+	$(CXX) $(CXXFLAGS) -Werror -fno-exceptions -fno-rtti -o $@ frame_bitsery_check.cpp
 
-reply-hb-check: $(REPLY_HB)
-	$(REPLY_HB)
+frame-check: $(FRAME_CHECK)
+	$(FRAME_CHECK)
+	$(CXX) $(CXXFLAGS) -O2 -DNDEBUG -Werror -fno-exceptions -fno-rtti -o $(BUILD)/frame_bitsery_check_rel frame_bitsery_check.cpp
+	$(BUILD)/frame_bitsery_check_rel
+	$(CXX) $(CXXFLAGS) -Werror -fno-exceptions -fno-rtti -fsanitize=address,undefined -fno-omit-frame-pointer -o $(BUILD)/frame_bitsery_check_san frame_bitsery_check.cpp
+	$(BUILD)/frame_bitsery_check_san
 
-PROTO_REST := $(BUILD)/proto_rest_check
+msb-check:
+	$(MAKE) -C $(EMBEDDED)/libs/bitsery/test check
 
-$(PROTO_REST): proto_rest_check.cpp $(NEW_LINK_HB) | dirs
-	$(CXX) $(CXXFLAGS) -o $@ proto_rest_check.cpp $(NEW_LINK_HB)
+PROTO_CHECK := $(BUILD)/proto_check
+PROTO_IMPL := \
+	$(ROOT)/src/smcp/new_smcp/proto/base/protocol.hpp \
+	$(ROOT)/src/smcp/new_smcp/proto/arp/protocol.hpp \
+	$(ROOT)/src/smcp/new_smcp/proto/arp/service.hpp \
+	$(ROOT)/src/smcp/new_smcp/proto/hb/protocol.hpp \
+	$(ROOT)/src/smcp/new_smcp/proto/hb/service.hpp \
+	$(ROOT)/src/smcp/new_smcp/proto/hb/handler.hpp \
+	$(EMBEDDED)/libs/comm/protocol.hpp
 
-proto-rest-check: $(PROTO_REST)
-	$(PROTO_REST)
+$(PROTO_CHECK): proto_check.cpp $(SER_HDRS) $(PROTO_HDRS) $(PROTO_IMPL) | dirs
+	$(CXX) $(CXXFLAGS) -Werror -fno-exceptions -fno-rtti -I$(COMM_TEST) -o $@ proto_check.cpp
+
+proto-check: $(PROTO_CHECK)
+	$(PROTO_CHECK)
+	$(CXX) $(CXXFLAGS) -O2 -DNDEBUG -Werror -fno-exceptions -fno-rtti -I$(COMM_TEST) -o $(BUILD)/proto_check_rel proto_check.cpp
+	$(BUILD)/proto_check_rel
+	$(CXX) $(CXXFLAGS) -Werror -fno-exceptions -fno-rtti -fsanitize=address,undefined -fno-omit-frame-pointer -I$(COMM_TEST) -o $(BUILD)/proto_check_san proto_check.cpp
+	$(BUILD)/proto_check_san
 
 SEGMENT_OBJS := \
 	$(BUILD)/console.o \

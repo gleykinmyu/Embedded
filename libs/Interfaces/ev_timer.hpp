@@ -237,7 +237,7 @@ private:
     friend class EvMsTimer;
 
     void disarm(mem::List<EvMsTimer>& list) noexcept;
-    [[nodiscard]] bool enlist(EvMsTimer& timer) noexcept;
+    void enlist(EvMsTimer& timer) noexcept;
 
     mem::List<EvMsTimer> _waiting;
     mem::List<EvMsTimer> _due;
@@ -247,28 +247,17 @@ private:
 inline void EvMsTimer::start(time_t now_ms, time_t duration_ms) noexcept
 {
     if (linked()) {
-        if (MsTimer::isRunning()) {
-            _service._waiting.remove(*this);
-        } else {
-            _service._due.remove(*this);
-        }
+        unlink();
     }
     MsTimer::start(now_ms, duration_ms);
-    if (!_service.enlist(*this)) {
-        stopTimer();
-        return;
-    }
+    _service.enlist(*this);
     onArmed();
 }
 
 inline void EvMsTimer::stop() noexcept
 {
     if (linked()) {
-        if (MsTimer::isRunning()) {
-            _service._waiting.remove(*this);
-        } else {
-            _service._due.remove(*this);
-        }
+        unlink();
     }
     stopTimer();
 }
@@ -306,9 +295,7 @@ inline void TimerService::tick(time_t now_ms) noexcept
         }
         EvMsTimer* t = _waiting.popFront();
         t->stopTimer();
-        if (!_due.pushBack(*t)) {
-            continue;
-        }
+        _due.pushBack(*t);
     }
     while (EvMsTimer* t = _due.popFront()) {
         t->onExpired();
@@ -316,25 +303,35 @@ inline void TimerService::tick(time_t now_ms) noexcept
     _busy = false;
 }
 
-inline bool TimerService::enlist(EvMsTimer& timer) noexcept
+inline void TimerService::enlist(EvMsTimer& timer) noexcept
 {
     EvMsTimer* const head = _waiting.front();
     if (head == nullptr) {
-        return _waiting.pushBack(timer);
+        _waiting.pushBack(timer);
+        return;
     }
     if (timer.expiresBefore(*head)) {
-        return _waiting.pushFront(timer);
+        _waiting.pushFront(timer);
+        return;
     }
     EvMsTimer* const tail = _waiting.back();
     if (tail != head && !timer.expiresBefore(*tail)) {
-        return _waiting.pushBack(timer);
+        _waiting.pushBack(timer);
+        return;
     }
-    for (EvMsTimer* p = _waiting.next(*head); p != nullptr; p = _waiting.next(*p)) {
-        if (timer.expiresBefore(*p)) {
-            return _waiting.insertBefore(*p, timer);
+    EvMsTimer* pos = nullptr;
+    _waiting.forEach([&](EvMsTimer& current) {
+        if (timer.expiresBefore(current)) {
+            pos = &current;
+            return true;
         }
+        return false;
+    });
+    if (pos != nullptr) {
+        _waiting.insertBefore(*pos, timer);
+    } else {
+        _waiting.pushBack(timer);
     }
-    return _waiting.pushBack(timer);
 }
 
 inline void TimerService::disarm(mem::List<EvMsTimer>& list) noexcept

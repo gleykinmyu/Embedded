@@ -1,6 +1,7 @@
+#include <cstdio>
+
 #include <stm32f4xx.h>
 #include <stm32f4xx_hal.h>
-#include "Debug.h"
 #include "server.h"
 #include "ff.h"
 
@@ -27,7 +28,8 @@ void fatfs_demo()
         f_sync(&fil);
         f_close(&fil);
     }
-    debugNUM("f_open: ", fr);
+    std::printf("File: %s Line: %u\nf_open: %u\n", __FILE__,
+                static_cast<unsigned>(__LINE__), static_cast<unsigned>(fr));
 
     f_mount(nullptr, board.SD.volumePath(), 0);
 }

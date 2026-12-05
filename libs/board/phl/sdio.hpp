@@ -5,14 +5,8 @@
 #include "config.h"
 #include "core/gpio.h"
 #include "phl.h"
-#include "Debug.h"
+#include "sd_debug.hpp"
 #include <stm32f4xx_hal_sd.h>
-
-#if defined(SD_DEBUG)
-#  define SDIO_DETAIL_ERRORMSG(m) errorMSG(m)
-#else
-#  define SDIO_DETAIL_ERRORMSG(m) ((void)0)
-#endif
 
 namespace SDIO {
 
@@ -97,7 +91,7 @@ public:
         CHW_Status sd_state = HAL_OK;
         SD_DBG("SDIO Init...\n");
         if (!IsDetected()) {
-            SDIO_DETAIL_ERRORMSG("SD isn't present in slot.");
+            SD_DBG("SD isn't present in slot.\n");
             if (hsd.State != HAL_SD_STATE_RESET) {
                 busIdle();
             }
@@ -121,7 +115,7 @@ public:
         this->init_sdio_gpios();
         sd_state = HAL_SD_Init(&hsd);
         if (sd_state != HAL_OK) {
-            SDIO_DETAIL_ERRORMSG("Error HAL_SD_Init.");
+            SD_DBG("Error HAL_SD_Init.\n");
             SD_DBG("SDIO Init FAIL err=0x%lX\n",
                 static_cast<unsigned long>(hsd.ErrorCode));
             busIdle();
@@ -134,7 +128,7 @@ public:
             /* Карта уже в 1 бите после HAL_SD_Init — не сносить сессию. */
             SD_DBG("SDIO 4B failed, stay 1B err=0x%lX\n",
                 static_cast<unsigned long>(hsd.ErrorCode));
-            SDIO_DETAIL_ERRORMSG("Error config bus wide 4B.");
+            SD_DBG("Error config bus wide 4B.\n");
         }
         SD_DBG("SDIO Init -> OK (4B=%s)\n", wide4 ? "yes" : "no");
         return HAL_OK;
@@ -148,7 +142,7 @@ public:
         const CHW_Status st =
             HAL_SD_ReadBlocks(&hsd, reinterpret_cast<uint8_t*>(pData), read_addr, num_blocks, timeout);
         if (st != HAL_OK)
-            SDIO_DETAIL_ERRORMSG("Error Read Blocks.");
+            SD_DBG("Error Read Blocks.\n");
         return st;
     }
 
@@ -158,7 +152,7 @@ public:
         const CHW_Status st =
             HAL_SD_WriteBlocks(&hsd, reinterpret_cast<uint8_t*>(pData), write_addr, num_blocks, timeout);
         if (st != HAL_OK)
-            SDIO_DETAIL_ERRORMSG("Error Write Blocks.");
+            SD_DBG("Error Write Blocks.\n");
         return st;
     }
 
@@ -166,7 +160,7 @@ public:
     {
         const CHW_Status st = HAL_SD_Erase(&hsd, start_addr, end_addr);
         if (st != HAL_OK)
-            SDIO_DETAIL_ERRORMSG("Error Erase SD Card.");
+            SD_DBG("Error Erase SD Card.\n");
         return st;
     }
 
@@ -176,7 +170,7 @@ public:
     {
         const CHW_Status st = HAL_SD_GetCardInfo(&hsd, info);
         if (st != HAL_OK)
-            SDIO_DETAIL_ERRORMSG("Error Get Card Info.");
+            SD_DBG("Error Get Card Info.\n");
         return st;
     }
 

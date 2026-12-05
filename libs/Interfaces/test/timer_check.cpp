@@ -612,6 +612,89 @@ void test_service_dtor()
     CHECK(hits.hits == 0);
 }
 
+void test_deadline_order()
+{
+    std::puts("CASE голова, середина, хвост, равные дедлайны");
+
+    struct Order : ITimerListener {
+        int n = 0;
+        EvMsTimer* seq[4]{};
+        void onTimer(EvMsTimer& timer) noexcept override
+        {
+            if (n < 4) {
+                seq[n] = &timer;
+            }
+            ++n;
+        }
+    };
+
+    TimerService svc;
+    Order order;
+    EvMsTimer head{svc, order};
+    EvMsTimer mid{svc, order};
+    EvMsTimer tail{svc, order};
+    EvMsTimer equal{svc, order};
+    head.start(0u, 30u);
+    tail.start(0u, 90u);
+    mid.start(0u, 60u);
+    equal.start(0u, 30u);
+    svc.tick(30u);
+    CHECK(order.n == 2 && order.seq[0] == &head && order.seq[1] == &equal);
+    svc.tick(60u);
+    CHECK(order.n == 3 && order.seq[2] == &mid);
+    svc.tick(90u);
+    CHECK(order.n == 4 && order.seq[3] == &tail);
+
+    TimerService one;
+    Order single;
+    EvMsTimer only{one, single};
+    EvMsTimer same{one, single};
+    only.start(0u, 10u);
+    same.start(0u, 10u);
+    one.tick(10u);
+    CHECK(single.n == 2 && single.seq[0] == &only && single.seq[1] == &same);
+
+    TimerService wrap;
+    Order late;
+    EvMsTimer wrapped{wrap, late};
+    wrapped.start(0xFFFFFFF0u, 32u);
+    wrap.tick(0xFFFFFFF0u + 31u);
+    CHECK(late.n == 0);
+    wrap.tick(0xFFFFFFF0u + 32u);
+    CHECK(late.n == 1);
+
+    struct Kill : ITimerListener {
+        EvMsTimer* other = nullptr;
+        int hits = 0;
+        void onTimer(EvMsTimer&) noexcept override
+        {
+            ++hits;
+            if (other != nullptr) {
+                other->stop();
+            }
+        }
+    };
+    TimerService killerSvc;
+    Kill killer;
+    EvMsTimer first{killerSvc, killer};
+    EvMsTimer second{killerSvc, killer};
+    killer.other = &second;
+    first.start(0u, 5u);
+    second.start(0u, 5u);
+    killerSvc.tick(5u);
+    CHECK(killer.hits == 1 && !second.isRunning());
+
+    TimerService restartSvc;
+    Hits hits;
+    EvMsTimer again{restartSvc, hits};
+    again.start(0u, 10u);
+    again.start(0u, 40u);
+    restartSvc.tick(10u);
+    CHECK(hits.hits == 0);
+    restartSvc.tick(40u);
+    CHECK(hits.hits == 1);
+}
+
 } // namespace
 
 int main()
@@ -625,6 +708,7 @@ int main()
     test_retry();
     test_overflow();
     test_service_dtor();
+    test_deadline_order();
     std::printf("  ok=%d fail=%d\n", g_ok, g_fail);
     return g_fail == 0 ? 0 : 1;
 }
