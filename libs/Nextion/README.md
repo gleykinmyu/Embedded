@@ -5,7 +5,7 @@ C++17-библиотека для Nextion по UART: очередь команд
 ## Быстрый старт
 
 ```cpp
-#include "nex.hpp"
+#include "nexEvent.hpp"
 
 class MyApp : public nex::Application {
 public:
@@ -21,22 +21,43 @@ void loop() {
 
 Рекомендуемый **`bkcmd`**: `OnFailure` в prod (ошибки attr без шума Success); `Always` — только для отладки (example4/6).
 
-## Session / `get` (важно)
+## Профили и миграция
 
-Ответы панели на `get` (`0x70` / `0x71`) **без ID запроса**. Session считает ответ относящимся к **текущей** активной tx.
+| Заголовок | Приложение | CMake |
+|---|---|---|
+| `nexEvent.hpp` | `Application` или `AppUI<N>`, события и команды | `Nextion::Event` |
+| `nexFull.hpp`, `nex.hpp` | `FullApplication` или `FullUI<N>`, дополнительно запросы | `Nextion::Full` |
+| `nexService.hpp` | `ServiceApp<Base>`, transparent/raw и TFT Upload | `Nextion::Service` |
+| `linux/nexPosixSerial.hpp` | `linuxio::Serial`, монотонные часы и ограниченное idle-ожидание | `Nextion::Linux` |
 
-Поэтому:
+Замените прежний `attr.get()` на `app.get(attr)` и используйте Full в
+коде, которому нужны запросы. Передавайте типизированное Full-приложение
+из владельца страницы. `IPage::app` по-прежнему имеет тип `Application&`.
+`get` возвращает принятие в FIFO. Ответ поступает в `onResponse`, итог
+операции в `onCompletion`.
 
-- **Не ставьте в очередь два `get` подряд** (два numeric / string / смесь), если второй может уйти до прихода ответа на первый, либо если после **timeout** первого сразу стартует второй того же вида — запоздалый ответ может закрыть уже новый запрос и подставить чужие данные в UI.
-- Практичные варианты: один `get` → дождаться `onResponse` / `onTimeout` → только потом следующий; либо после timeout не полагаться на следующий однотипный `get` без явной паузы / повторного чтения «на всякий случай» перед изменением состояния.
-- События touch / page (`0x65` / `0x66`) к этой гонке не относятся — у них другая семантика.
+FIFO сохраняет порядок `set → get → set`. После неоднозначного завершения
+запроса остаётся блокировка чтений до `resumeReadsAfterSync()`. Перед
+вызовом синхронизируйте панель и транспорт. `clearErrors()` очищает
+диагностику и не подтверждает синхронизацию.
 
-## Include
+Числовые и строковые зеркала показывают `mirrorState()`. `Pending` означает
+принятие записи, `Sent` — передачу в UART, `Confirmed` — входящее значение
+или подтверждённую запись. `applyValue` обновляет зеркало без отправки команды.
+У `String<N>` прежняя ёмкость N вместе с NUL. При повторной записи библиотека
+ждёт освобождения предыдущего буфера. Переданный извне буфер `String<0>`,
+включая срез для append, остаётся неизменным до завершения. Не меняйте напрямую
+`String<N>::buf`, пока запись использует его. Компоненты и их атрибуты должны
+оставаться живыми до обработки завершений и ответов. Если после запроса поставлена
+более свежая запись в то же зеркало, ответ запроса пропускается, а completion
+сохраняется.
 
-| Заголовок | Назначение |
-|-----------|------------|
-| `nex.hpp` | Application, Session, `nexComponents` |
-| `comp/nexExComponents.hpp` | DataRecord, FileBrowser, Media… (отдельно) |
+`SlidingLog::tick()` отправляет накопленный текст. `tick(fullApp)` также
+запрашивает положение прокрутки после отпускания. Для раздельного
+Event-приложения состояние прокрутки можно передавать через HMI user events.
+
+Опциональные виджеты DataRecord, FileBrowser и Media подключаются через
+`comp/nexExComponents.hpp`.
 
 Examples: `examples/exampleN/` (заголовки), полный проект — `examples/stm/` (`pio run -e exampleN`).
 
@@ -54,10 +75,10 @@ Examples: `examples/exampleN/` (заголовки), полный проект �
 Исходники подключаются через `srcFilter`:
 
 ```json
-"srcFilter": "+<app/*.cpp> +<comp/*.cpp> +<core/*.cpp> +<overlay/*.cpp> +<overlay/comp/*.cpp>"
+"srcFilter": "+<app/*.cpp> +<comp/*.cpp> +<core/*.cpp> +<full/*.cpp> +<service/*.cpp> +<overlay/*.cpp> +<overlay/comp/*.cpp>"
 ```
 
-**При добавлении нового `.cpp`:** положите файл в одну из этих пап верхнего уровня (`app/`, `comp/`, `core/`, `overlay/`) — маска `*/*.cpp` его подхватит. Если нужна **новая папка** или вложенный путь (`app/foo/bar.cpp`) — обновите `library.json`, иначе линковка даст undefined symbol.
+**При добавлении нового `.cpp`:** положите файл в одну из этих пап верхнего уровня (`app/`, `comp/`, `core/`, `full/`, `service/`, `overlay/`) — маска `*/*.cpp` его подхватит. Если нужна **новая папка** или вложенный путь (`app/foo/bar.cpp`) — обновите `library.json`, иначе линковка даст undefined symbol.
 
 ## Нативная сборка
 
@@ -67,7 +88,18 @@ cmake --build /tmp/nextion-native
 ctest --test-dir /tmp/nextion-native -V
 ```
 
-Команды выполняются из корня Embedded.
+Команды выполняются из корня Embedded. Для Event-only добавьте
+`-DNEXTION_BUILD_FULL=OFF -DNEXTION_BUILD_SERVICE=OFF`. Для генерации
+метаданных укажите `-DNEXTION_HMI_INPUT=/path/to/panel.HMI` при конфигурации
+и соберите цель `nextion_hmi`. PlatformIO сохраняет свой HMI Sync.
+
+Linux-адаптер открывает tty в raw 8N1. Чтение и запись неблокирующие.
+`availableForWrite()` возвращает 1 при готовности и 0 при ожидании.
+`drain(ms)` ограниченно ждёт опустошения очереди Linux tty, `flush()`
+использует 20 мс. Проверить детализацию можно через `lastError()`. Hangup
+закрывает файловый дескриптор. Для периодического обслуживания используйте
+`steadyClockMs` и `idleOneMillisecond`, либо `waitReadable(ms)` с конечным
+таймаутом между вызовами `update()`.
 
 [Формат пользовательских кадров и пример HMI](USER_EVENTS.md).
 
@@ -102,7 +134,5 @@ build_flags =
 | [REFACTORING.md](REFACTORING.md) | Полная история рефакторинга |
 | [REFACTORING_REWORKED.md](REFACTORING_REWORKED.md) | Активный backlog (уточнённый scope) |
 | [REFACTORING_DEFERRED.md](REFACTORING_DEFERRED.md) | Отложено |
-| [TRANSPARENT_PROTOCOL.md](TRANSPARENT_PROTOCOL.md) | `*_t` / `addt` — не для prod до R301 |
+| [TRANSPARENT_PROTOCOL.md](TRANSPARENT_PROTOCOL.md) | Буферы, восстановление, TFT Upload и стендовые проверки |
 | [smartApp/IdMap.md](smartApp/IdMap.md) | Архив Discover / Flash |
-
-**Не использовать в prod:** `ep.write_t`, `fs.file_*_t`, `waveform.addt` — см. [TRANSPARENT_PROTOCOL.md](TRANSPARENT_PROTOCOL.md).
