@@ -5,12 +5,22 @@
 #define NEX_SESSION_QUEUE_CAPACITY 64u
 #endif
 
-/**
- * NIS `covx` / `substr` / `strlen` / `btlen` / `spstr` → `cmd::String`.
- * 0 (дефолт): класс выключен, слот очереди 32 B (пик = `cmd::Move`).
- * 1: включить (`-DNEX_CMD_STRING=1`), слот 40 B.
- */
-#ifndef NEX_CMD_STRING
-#define NEX_CMD_STRING 0
+/** Байты после заголовка, включая поле LEN, без терминатора. */
+#ifndef NEX_RX_MAX_PAYLOAD
+#define NEX_RX_MAX_PAYLOAD 64u
 #endif
 
+/** Максимум байтов RX за один вызов Application::update(). */
+#ifndef NEX_RX_BYTE_BUDGET
+#define NEX_RX_BYTE_BUDGET 256u
+#endif
+
+/** Отложенные уведомления. Протокол при заполнении оставляет вход в транспорте. */
+#ifndef NEX_PENDING_EVENT_CAPACITY
+#define NEX_PENDING_EVENT_CAPACITY 6u
+#endif
+
+/** Верхняя граница холостых итераций при остановившихся часах. */
+#ifndef NEX_MAX_IDLE_POLLS
+#define NEX_MAX_IDLE_POLLS 262144u
+#endif

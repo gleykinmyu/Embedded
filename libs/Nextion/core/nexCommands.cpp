@@ -257,6 +257,12 @@ void printRxLine(const RxFrame& wire, const Message& parsed) noexcept {
             NEX_DBG_TRACE_RX("RX msg evSystem code=0x%02X", static_cast<unsigned>(static_cast<uint8_t>(m.code)));
         } else if constexpr (std::is_same_v<T, msg::evTransparent>) {
             NEX_DBG_TRACE_RX("RX msg evTransparent code=0x%02X", static_cast<unsigned>(static_cast<uint8_t>(m.code)));
+        } else if constexpr (std::is_same_v<T, msg::evUser>) {
+            NEX_DBG_TRACE_RX("RX msg evUser len=%u", static_cast<unsigned>(m.length));
+        } else if constexpr (std::is_same_v<T, msg::evUserComp>) {
+            NEX_DBG_TRACE_RX("RX msg evUserComp page=%u comp=%u len=%u",
+                static_cast<unsigned>(m.route.page), static_cast<unsigned>(m.route.comp),
+                static_cast<unsigned>(m.length));
         } else if constexpr (std::is_same_v<T, msg::evMsgBox>) {
             NEX_DBG_TRACE_RX("RX msg evMsgBox page=%u comp=%u tag=%u action=%u",
                 static_cast<unsigned>(m.route.page), static_cast<unsigned>(m.route.comp),
@@ -345,55 +351,6 @@ bool Get::serialize(TxFrame& tx) const noexcept {
     return printAttrLexeme(tx, _operand);
 }
 
-#if NEX_CMD_STRING
-bool String::serialize(TxFrame& tx) const noexcept {
-    _status = Status::OK;
-    if (_kind == Kind::Covx) {
-        if (!NEX_CMD_PRINT_LIT(tx, "covx") || !printSpace(tx))
-            return false;
-        return printAttrLexeme(tx, _a1) && printComma(tx) && printAttrLexeme(tx, _a2)
-            && printComma(tx) && printInt32(tx, _i1) && printComma(tx)
-            && printInt32(tx, _u.i2);
-    }
-
-    if (_kind == Kind::Substr) {
-        if (!NEX_CMD_PRINT_LIT(tx, "substr") || !printSpace(tx))
-            return false;
-        return printAttrLexeme(tx, _a1) && printComma(tx) && printAttrLexeme(tx, _a2)
-            && printComma(tx) && printUint32(tx, static_cast<uint32_t>(_i1)) && printComma(tx)
-            && printUint32(tx, static_cast<uint32_t>(_u.i2));
-    }
-
-    if (_kind == Kind::Strlen) {
-        if (!NEX_CMD_PRINT_LIT(tx, "strlen") || !printSpace(tx))
-            return false;
-        return printAttrLexeme(tx, _a1) && printComma(tx) && printAttrLexeme(tx, _a2);
-    }
-
-    if (_kind == Kind::Btlen) {
-        if (!NEX_CMD_PRINT_LIT(tx, "btlen") || !printSpace(tx))
-            return false;
-        return printAttrLexeme(tx, _a1) && printComma(tx) && printAttrLexeme(tx, _a2);
-    }
-
-    if (_kind != Kind::Spstr)
-        return fail(Status::UnknownKind);
-
-    if (_u.delim == nullptr)
-        return fail(Status::NullPointer);
-    if (!NEX_CMD_PRINT_LIT(tx, "spstr") || !printSpace(tx))
-        return false;
-    const size_t ndq = std::strlen(_u.delim);
-    if (ndq == 0u)
-        return fail(Status::EmptyLiteral);
-    if (ndq > static_cast<size_t>(UINT16_MAX))
-        return fail(Status::TxFrameOverflow);
-    return printAttrLexeme(tx, _a1) && printComma(tx) && printAttrLexeme(tx, _a2)
-        && printComma(tx) && pushBytes(tx, _u.delim, static_cast<uint16_t>(ndq))
-        && printComma(tx) && printUint32(tx, static_cast<uint32_t>(_i1));
-}
-#endif /* NEX_CMD_STRING */
-
 bool Component::serialize(TxFrame& tx) const noexcept {
     _status = Status::OK;
     const CompRef target{_page, _comp};
@@ -428,7 +385,7 @@ bool Component::serialize(TxFrame& tx) const noexcept {
 bool WaveForm::serialize(TxFrame& tx) const noexcept {
     _status = Status::OK;
     if (_kind == Kind::RefreshStart)
-        return NEX_CMD_PRINT_LIT(tx, "ref_start");
+        return NEX_CMD_PRINT_LIT(tx, "ref_star");
 
     if (_kind == Kind::RefreshStop)
         return NEX_CMD_PRINT_LIT(tx, "ref_stop");
@@ -551,6 +508,13 @@ bool File::serialize(TxFrame& tx) const noexcept {
             && printUint32(tx, _num.size);
     }
 
+    if (_op == Op::Read || _op == Op::WriteT) {
+        const auto length = std::strlen(_pathQuoted);
+        if (length < 3 || _pathQuoted[0] != '"' || _pathQuoted[length - 1] != '"'
+            || std::strstr(_pathQuoted, "\xff\xff\xff") != nullptr
+            || std::strchr(_pathQuoted + 1, '"') != _pathQuoted + length - 1)
+            return fail(Status::InvalidFields);
+    }
     if (_op == Op::Read) {
         if (!NEX_CMD_PRINT_LIT(tx, "rdfile") || !printSpace(tx))
             return false;

@@ -24,7 +24,7 @@ void runLatencyBench(LatencyBenchApp& app, LatencyRecorder& rec, ex5::PageAWidge
     ex5::PageCWidgets& c, ex5::PageDWidgets& d) noexcept;
 }
 
-class LatencyBenchApp : public AppUI<kDefaultMaxPages> {
+class LatencyBenchApp : public FullUI<kDefaultMaxPages> {
 public:
     static constexpr uint16_t kScreenWidth = 800;
     static constexpr uint16_t kScreenHeight = 480;
@@ -36,7 +36,7 @@ public:
     static constexpr uint32_t kAckDrainMs = 50u;
 
     explicit LatencyBenchApp(BIF::IByteStream& stream, Application::ClockMsFn clockMs) noexcept
-        : AppUI(stream, {kScreenWidth, kScreenHeight}, AppTiming{clockMs})
+        : FullUI<kDefaultMaxPages>(stream, {kScreenWidth, kScreenHeight}, AppTiming{clockMs})
         , page_a(*this)
         , page_b(*this)
         , page_c(*this)

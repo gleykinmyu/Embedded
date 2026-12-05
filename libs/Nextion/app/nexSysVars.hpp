@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <type_traits>
 
 #include "../core/nexCommands.hpp"
 #include "../core/nexMessages.hpp"
@@ -12,6 +13,7 @@ namespace nex {
 /** Зеркала системных переменных NIS и `enqueue` через `Application`. */
 
 class Application;
+namespace detail { struct AttributeRead; }
 
 /** `tag` транзакции / `Application::onResponse` для полей `SysVar` в `Application`. */
 enum class SysVarTag : uint8_t {
@@ -52,7 +54,7 @@ public:
     [[nodiscard]] constexpr operator const Literal&() const noexcept { return name; }
 
     /** `get <sysname>`; ответ — `Application::onResponse(response, Route::sysVar(), tag)`, зеркало — в base. */
-    void get() noexcept;
+    [[nodiscard]] detail::AttributeRead readRequest() const noexcept;
 
 protected:
     explicit SysVarBase(Application& app, const Literal& sysName, uint8_t routeTag) noexcept;
@@ -60,6 +62,8 @@ protected:
     Application& _app;
 
     [[nodiscard]] AttrRef target() const noexcept;
+    void reportInvalidValue() const noexcept;
+    bool enqueueBkcmd(BkCmd mode) const noexcept;
 
     void enqueueTransaction(const Command& cmd, Transaction::Kind kind = Transaction::Kind::Command,
         msg::Status::Mask awaiting_status = msg::kAwaitingAllPanel) const noexcept;
@@ -93,6 +97,15 @@ public:
     [[nodiscard]] constexpr operator T() const noexcept { return _val; }
 
     SysVar& operator=(const T& v) noexcept {
+        if constexpr (std::is_same_v<T, BkCmd>) {
+            if (v > BkCmd::Always) {
+                reportInvalidValue();
+                return *this;
+            }
+            if (enqueueBkcmd(v))
+                _val = v;
+            return *this;
+        }
         _val = v;
         const cmd::assign::Numeric cmd(target(), wire::toWire(v));
         enqueueTransaction(cmd, Transaction::Kind::Command, msg::kAwaitingNone);

@@ -26,7 +26,7 @@ struct SettingsPage : nex::Page<23> {
     HMI_COMP_GLOBAL(Number<>, nDmon);
     HMI_COMP_GLOBAL(Number<>, nDyear);
 
-    explicit SettingsPage(nex::IAppUI& app) noexcept;
+    explicit SettingsPage(Application& app) noexcept;
 
     /** Вызвать до onLoad: возврат с keybdB после правки даты/времени. */
     void noteReturnFromKeybd() noexcept;
@@ -49,6 +49,7 @@ private:
         AfterClampApply,
     };
 
+    Application& _ui;
     [[nodiscard]] Application& ui() const noexcept;
 
     void loadRtcToUi() noexcept;

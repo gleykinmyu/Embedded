@@ -83,8 +83,9 @@ bool fillMechBlockMessage(uint8_t id, char* out, std::size_t outLen) noexcept
 
 } // namespace
 
-WorkPage::WorkPage(nex::IAppUI& app) noexcept
+WorkPage::WorkPage(Application& app) noexcept
     : Page<54>(app, HMI_COMP_OBJNAME(work), PG::kPageId)
+    , _ui(app)
 {
     console.show.group.setOverlapArray(overlapSlots, MConsole::kGroupCount);
 }
@@ -94,7 +95,7 @@ void WorkPage::onLoad()
     refreshMenuButtons();
 
     if (_renameGroupId != 0xFFu) {
-        gName.txt.get();
+        (void)ui().get(gName.txt);
     }
 }
 
@@ -406,7 +407,7 @@ void WorkPage::onAfterMsgBox(const nex::msg::evMsgBox& e)
 
 Application& WorkPage::ui() const noexcept
 {
-    return static_cast<Application&>(app);
+    return _ui;
 }
 
 bool WorkPage::assignOk() const noexcept

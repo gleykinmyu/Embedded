@@ -9,8 +9,19 @@ SysVarBase::SysVarBase(Application& app, const Literal& sysName, uint8_t routeTa
     , _app(app)
 {}
 
-void SysVarBase::get() noexcept {
-    enqueueTransaction(cmd::Get::numeric(target()), Transaction::Kind::GetNumeric);
+detail::AttributeRead SysVarBase::readRequest() const noexcept {
+    return {target(), Route::sysVar(), tag, detail::ReadKind::Numeric, _app};
+}
+
+void SysVarBase::reportInvalidValue() const noexcept {
+    _app.reportStatus(appErrorFrom(Command::Status::InvalidFields), Route::sysVar());
+}
+
+bool SysVarBase::enqueueBkcmd(BkCmd mode) const noexcept {
+    const cmd::assign::Numeric command(target(), wire::toWire(mode));
+    Transaction tx{command, Route::sysVar(), tag, Transaction::Kind::Command, msg::kAwaitingNone};
+    tx.revision = static_cast<uint32_t>(mode);
+    return _app.enqueue(tx);
 }
 
 AttrRef SysVarBase::target() const noexcept {

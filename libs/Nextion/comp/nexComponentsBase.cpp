@@ -8,7 +8,7 @@ namespace detail {
 
 void registerPage(IAppUI& app, IPage& page) noexcept {
     PageReg& reg = app.storage();
-    // Страницы плотно 0…N-1 в порядке объявления (SmartApp обходит по индексу).
+    // Страницы плотно 0…N-1 в порядке объявления.
     const mem::RegStatus st = (page.ID == reg.count()) ? reg.registerAt(page.ID, page)
                                                        : mem::RegStatus::OutOfRange;
     if (st != mem::RegStatus::Ok)
@@ -49,6 +49,20 @@ void IPage::onTouch(const msg::evTouch& e) {
     if (Component* const c = getComponent(e.route.comp)) {
         c->onTouch(e);
     }
+}
+
+bool IPage::dispatchUserEvent(const msg::evUserComp& e) noexcept {
+    if (e.route.page != ID)
+        return false;
+    if (e.route.comp == kPageCompId) {
+        onUserEvent(e);
+        return true;
+    }
+    if (Component* const component = getComponent(e.route.comp)) {
+        component->onUserEvent(e);
+        return true;
+    }
+    return false;
 }
 
 void IPage::onStatus(const msg::Status& status, Route route) {

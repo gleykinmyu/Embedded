@@ -1,139 +1,11 @@
 #pragma once
 
-#include <cstddef>
-#include <cstdint>
-#include "../nexConfig.hpp"
-#include "nexCommands.hpp"
 #include "nexTimeout.hpp"
-#include "nexMessages.hpp"
-#include "nexStatusMask.hpp"
-#include "nexTypes.hpp"
-
-/**
- * `Transaction` — метаданные tx и указатель на `Command` в слоте очереди.
- * `Session` — очередь, активная tx, `begin` / `transmit` / `pollTimeout` / `end`.
- */
+#include "nexTransaction.hpp"
 
 namespace nex {
 
 class Gateway;
-
-struct Transaction {
-    /** Вид активной tx: команда, `get` число/строка, transparent (R301). */
-    enum class Kind : uint8_t {
-        Command,
-        GetNumeric,
-        GetString,
-        TransparentTx,
-        RawDataRx,
-    };
-
-    Kind kind = Kind::Command;
-    /** Маршрут для `onStatus` / `onResponse` этой tx. */
-    Route route;
-    /** Атрибут виджета (`attr::Id`) или `SysVarTag` для зеркал и корреляции `get`. */
-    uint8_t tag = 0u;
-
-private:
-    /** До `awaiting_status`: на 32-bit указатель закрывает дыру перед `uint64` Mask (24→16). */
-    const Command* _command = nullptr;
-
-public:
-    /** Panel status, принимаемые как ответ этой tx; `msg::kAwaitingNone` = NoAwaiting. */
-    msg::Status::Mask awaiting_status = msg::kAwaitingAllPanel;
-
-    Transaction() noexcept = default;
-
-    Transaction(const Command& cmd, Route route, uint8_t tag = 0u, Kind kind = Kind::Command,
-        msg::Status::Mask awaiting_status = msg::kAwaitingAllPanel) noexcept;
-
-    Transaction(const Command& cmd, uint8_t page, uint8_t comp, uint8_t tag = 0u,
-        Kind kind = Kind::Command,
-        msg::Status::Mask awaiting_status = msg::kAwaitingAllPanel) noexcept;
-
-    [[nodiscard]] bool isEmpty() const noexcept;
-
-    [[nodiscard]] const Command& command() const noexcept;
-
-    [[nodiscard]] bool emplace(void* storage, std::size_t maxBytes, std::size_t maxAlign) noexcept;
-
-    /** Маска, по которой session ждёт panel-status после TX (NIS §6.13, `pollTimeout`).
-     *  Не совпадает с `routeMask`: Off/OnFailure → `msg::kAwaitingNone` (Complete на txIdle). */
-    [[nodiscard]] msg::Status::Mask sessionWaitMask(BkCmd bkcmd) const noexcept;
-
-    /** Маска plausibility для route status к активной tx: `awaiting_status` × `msg::bkcmdAllowedStatus`.
-     *  Может включать fail-биты при OnFailure, пока session ещё Active (до txIdle). */
-    [[nodiscard]] bool correlatesWith(const msg::Status& msg, BkCmd bkcmd) const noexcept;
-};
-
-#if UINTPTR_MAX <= 0xFFFFFFFFu
-static_assert(sizeof(Transaction) == 16u, "Transaction layout: kind|route|tag|cmd*|Mask");
-#endif
-
-namespace detail {
-
-class TransactionQueue {
-public:
-    enum class Status : uint8_t {
-        OK = 0,
-        Full,
-        EmptyTransaction,
-        EmplaceFailed,
-    };
-
-    static const std::size_t kCapacity = static_cast<std::size_t>(NEX_SESSION_QUEUE_CAPACITY);
-#if NEX_CMD_STRING
-    static constexpr std::size_t kMaxObjectSize = 40u; /**< `sizeof(cmd::String)` */
-#else
-    static constexpr std::size_t kMaxObjectSize = 32u; /**< пик без String: `cmd::Move` */
-#endif
-    static constexpr std::size_t kMaxAlign = alignof(std::max_align_t);
-
-    TransactionQueue() noexcept = default;
-    ~TransactionQueue() noexcept;
-
-    TransactionQueue(const TransactionQueue&) = delete;
-    TransactionQueue& operator=(const TransactionQueue&) = delete;
-
-    [[nodiscard]] Status getStatus() const noexcept { return _status; }
-    void clearError() noexcept { _status = Status::OK; }
-
-    [[nodiscard]] bool isEmpty() const noexcept;
-    [[nodiscard]] bool isFull() const noexcept;
-    [[nodiscard]] std::size_t count() const noexcept { return count_; }
-    [[nodiscard]] bool push(Transaction tr) noexcept;
-    [[nodiscard]] const Transaction* peek() const noexcept;
-    /** `index` от головы (0 = head); `nullptr` если `index >= count()`. */
-    [[nodiscard]] const Transaction* at(std::size_t index) const noexcept;
-    void pop() noexcept;
-    void clear() noexcept;
-
-private:
-    static_assert(kCapacity > 0u, "NEX_SESSION_QUEUE_CAPACITY must be > 0");
-    static_assert(kMaxObjectSize >= kMaxAlign);
-    static_assert(kMaxObjectSize % kMaxAlign == 0u);
-    static_assert(kMaxAlign >= alignof(std::max_align_t));
-#if NEX_CMD_STRING
-    static_assert(sizeof(cmd::String) <= kMaxObjectSize);
-#endif
-    static_assert(sizeof(cmd::Move) <= kMaxObjectSize);
-    static_assert(sizeof(cmd::File) <= kMaxObjectSize);
-    static_assert(sizeof(cmd::assign::Text) <= kMaxObjectSize);
-    static_assert(sizeof(cmd::gui::TextInRegion) <= kMaxObjectSize);
-
-    struct Slot {
-        alignas(kMaxAlign) unsigned char storage[kMaxObjectSize] = {};
-        Transaction data = {};
-    };
-
-    Slot slots_[kCapacity] = {};
-    std::size_t head_ = 0;
-    std::size_t tail_ = 0;
-    std::size_t count_ = 0;
-    Status _status = Status::OK;
-};
-
-} // namespace detail
 
 /**
  * Очередь `Transaction` и жизненный цикл активной tx: `begin` → `transmit` → `pollTimeout` → `end`.
@@ -179,15 +51,7 @@ public:
     /** Завершить активную транзакцию: снять таймер, pop головы очереди. @a success — сбросить статусы ошибок. */
     void end(bool success) noexcept;
 
-    /** Get / Command с ожиданием panel-status; не assign (`kAwaitingNone`), не transparent. */
-    [[nodiscard]] bool canRetryActive(BkCmd bkcmd) const noexcept;
-
-    /** Повторная отправка active tx без `pop()`; вызывать при `canRetryActive` и `gateway.isTxIdle()`. */
-    bool retryActive(Gateway& gateway, BkCmd bkcmd) noexcept;
-
-    void resetActive() noexcept;
     void clearTimeout() noexcept;
-    void noteReceiveFailed() noexcept { _status = Status::ReceiveFailed; }
 
     /**
      * Таймаут ответа: проверка дедлайна; после полного TX — постановка таймера или `ResponseComplete`.

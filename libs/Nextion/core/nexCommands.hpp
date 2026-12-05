@@ -51,6 +51,14 @@ struct AttrRef {
      */
     class Command {
     public:
+        enum class TransferMode : uint8_t { None, Tx, Rx, FileTx, Upload };
+        struct Transfer {
+            TransferMode mode = TransferMode::None;
+            uint32_t count = 0;
+            uint32_t crc = 0;
+        };
+        [[nodiscard]] virtual Transfer transfer() const noexcept { return {}; }
+
         enum class Status : uint8_t {
             OK = 0,
             TxFrameOverflow,
@@ -356,78 +364,6 @@ namespace assign {
         explicit Get(const AttrRef& operand) noexcept : _operand(operand) {}
     };
 
-#if NEX_CMD_STRING
-    /**
-     * Строковые операции NIS: `covx`, `substr`, `strlen`/`btlen`, `spstr`.
-     * Сборка: `-DNEX_CMD_STRING=1` (см. `nexConfig.hpp`).
-     */
-    class String final : public Command {
-    public:
-        enum class Kind : uint8_t {
-            Covx,
-            Substr,
-            Strlen,
-            Btlen,
-            Spstr,
-        };
-
-        static String covx(const AttrRef& src, const AttrRef& dst, int32_t length, int32_t format) noexcept {
-            return String(Kind::Covx, src, dst, length, format);
-        }
-
-        static String substr(const AttrRef& fromTxt, const AttrRef& toTxt, uint32_t start, uint32_t count) noexcept {
-            return String(Kind::Substr, fromTxt, toTxt, static_cast<int32_t>(start),
-                static_cast<int32_t>(count));
-        }
-
-        static String strlen(const AttrRef& txtAttr, const AttrRef& dstNumAttr) noexcept {
-            return String(Kind::Strlen, txtAttr, dstNumAttr, int32_t{0}, int32_t{0});
-        }
-
-        static String btlen(const AttrRef& txtAttr, const AttrRef& dstNumAttr) noexcept {
-            return String(Kind::Btlen, txtAttr, dstNumAttr, int32_t{0}, int32_t{0});
-        }
-
-        static String spstr(const AttrRef& src, const AttrRef& dst, const char* delimiterQuoted,
-            uint32_t index) noexcept
-        {
-            return String(Kind::Spstr, src, dst, static_cast<int32_t>(index), delimiterQuoted);
-        }
-
-        bool serialize(TxFrame& tx) const noexcept override;
-        NEX_COMMAND_SLOT(String)
-
-    private:
-        Kind _kind;
-        AttrRef _a1;
-        AttrRef _a2;
-        int32_t _i1; /**< length / start / spstr index */
-        union {
-            int32_t i2;           /**< format / count — covx, substr */
-            const char* delim;    /**< spstr delimiter (quoted), до serialize */
-        } _u;
-
-        String(Kind kind, const AttrRef& a1, const AttrRef& a2, int32_t i1, int32_t i2) noexcept
-            : _kind(kind)
-            , _a1(a1)
-            , _a2(a2)
-            , _i1(i1)
-        {
-            _u.i2 = i2;
-        }
-
-        String(Kind kind, const AttrRef& a1, const AttrRef& a2, int32_t index,
-            const char* delimiterQuoted) noexcept
-            : _kind(kind)
-            , _a1(a1)
-            , _a2(a2)
-            , _i1(index)
-        {
-            _u.delim = delimiterQuoted;
-        }
-    };
-#endif /* NEX_CMD_STRING */
-
 
     //========== Работа с компонентами =========================================
 
@@ -544,6 +480,9 @@ namespace assign {
         static WaveForm refreshStart() noexcept { return WaveForm(Kind::RefreshStart, 0u, 0u, 0u); }
 
         bool serialize(TxFrame& tx) const noexcept override;
+        Transfer transfer() const noexcept override {
+            return _kind == Kind::AddT ? Transfer{TransferMode::Tx, _arg2} : Transfer{};
+        }
         NEX_COMMAND_SLOT(WaveForm)
 
     private:
@@ -585,6 +524,12 @@ namespace assign {
         }
 
         bool serialize(TxFrame& tx) const noexcept override;
+        Transfer transfer() const noexcept override {
+            if (!_transparent)
+                return {};
+            const auto count = _addr < 1024u && _u.byteCount <= 1024u - _addr ? _u.byteCount : 0u;
+            return {_op == Op::Write ? TransferMode::Tx : TransferMode::Rx, count};
+        }
         NEX_COMMAND_SLOT(Eeprom)
 
     private:
@@ -667,6 +612,13 @@ namespace assign {
         }
 
         bool serialize(TxFrame& tx) const noexcept override;
+        Transfer transfer() const noexcept override {
+            if (_op == Op::Read)
+                return {TransferMode::Rx, _num.read.count == 0u ? 4u : _num.read.count, _num.read.count == 0u && _num.read.crcOption != 0u ? UINT32_MAX : _num.read.crcOption};
+            if (_op == Op::WriteT)
+                return {TransferMode::FileTx, _num.size};
+            return {};
+        }
         NEX_COMMAND_SLOT(File)
 
     private:

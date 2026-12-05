@@ -37,7 +37,7 @@ struct BrowserPage : nex::Page<37> {
     FileRows fileRows{*this};
     FileDateRows fileDates{*this};
 
-    explicit BrowserPage(nex::IAppUI& app) noexcept;
+    explicit BrowserPage(Application& app) noexcept;
 
     /** Открыть браузер в Save As (`_forceSaveAs` + `onLoad`). */
     void enterSaveAs() noexcept;
@@ -76,6 +76,7 @@ private:
     static constexpr uint8_t kTagConfirmDelete = 2u;
     static constexpr uint8_t kTagDiscardOpen = 3u;
 
+    Application& _ui;
     [[nodiscard]] Application& ui() const noexcept;
 
     [[nodiscard]] Mode currentMode() const noexcept;

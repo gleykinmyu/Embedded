@@ -22,6 +22,7 @@ const char* cstr(Transaction::Kind kind) noexcept {
     case Transaction::Kind::GetString: return "GetS";
     case Transaction::Kind::TransparentTx: return "TxRaw";
     case Transaction::Kind::RawDataRx: return "RxRaw";
+    case Transaction::Kind::TftUpload: return "TftUpload";
     default: return "?";
     }
 }
@@ -78,6 +79,7 @@ Application::Application(BIF::IByteStream& stream, Rect screen, AppTiming timing
     , _stream(stream)
     , _gateway(stream)
     , _clockMsFn(timing.clockMs)
+    , _idle(timing.idle)
     , _timeoutMs(timing.timeoutMs)
 {
     NEX_ASSERT(timing.clockMs != nullptr);
@@ -90,211 +92,346 @@ void Application::onTimeout(const Transaction& active) noexcept {
     onStatus(appErrorFrom(Session::Status::Timeout), active.route);
 }
 
-void Application::abortSessionFault() noexcept {
-    if (const Transaction* const tx = _session.current())
-        onStatus(appErrorFrom(_session.getStatus(), _gateway.getStatus()), tx->route);
+bool Application::assumeBkcmdAfterSync(BkCmd mode) noexcept {
+    if (mode > BkCmd::Always || _session.isActive() || !_gateway.isTxIdle() || !_stream.isOpen())
+        return false;
+    _gateway.resetReceive();
+    _effectiveBkcmd = mode;
+    _statusMayBePending = false;
+    bkcmd.applyResponse({static_cast<int32_t>(mode)});
+    return true;
+}
+
+bool Application::cancelService() noexcept {
+    if (!_session.isActive() || !_session.current()->isTransfer())
+        return false;
+    _gateway.cancelTransmit();
+    finish(Result::Cancelled, makeAppError(AppError::ServiceUnavailable, 0));
+    return true;
+}
+
+bool Application::resumeServicesAfterSync() noexcept {
+    auto* service = serviceHooks();
+    if (service == nullptr || _session.isActive() || !_gateway.isTxIdle() || !_stream.isOpen())
+        return false;
+    _gateway.resetReceive();
+    _gateway.clearError();
+    _statusMayBePending = false;
+    if (auto* requests = requestHooks())
+        requests->resync();
+    service->resync();
+    return true;
+}
+
+bool Application::checkOperationAllowed(const Transaction& tx) noexcept {
+    if (tx.isTransfer() || tx.command().transfer().mode != Command::TransferMode::None) {
+        auto* service = serviceHooks();
+        if (tx.isTransfer() && service && service->accepts(tx)
+            && (tx.kind != Transaction::Kind::RawDataRx || bkcmd == BkCmd::Off))
+            return true;
+        reportStatus(makeAppError(AppError::ServiceUnavailable, 0), tx.route);
+        return false;
+    }
+    if (!tx.isRead())
+        return true;
+    const auto* const requests = requestHooks();
+    if (requests != nullptr && !requests->blocked())
+        return true;
+    reportStatus(makeAppError(AppError::RequestRecovery, 0), tx.route);
+    return false;
+}
+
+void Application::finish(Result result, const std::optional<Message>& message) noexcept {
+    const Transaction* const tx = _session.current();
+    if (tx == nullptr)
+        return;
+
+    Notification notice;
+    notice.completion = Completion{tx->route, tx->tag, tx->kind, result};
+    if (result == Result::Timeout) {
+        Transaction metadata;
+        metadata.kind = tx->kind;
+        metadata.route = tx->route;
+        metadata.tag = tx->tag;
+        metadata.awaiting_status = tx->awaiting_status;
+        notice.data = metadata;
+    } else if (message) {
+        notice.data = *message;
+        notice.route = tx->route;
+        notice.tag = tx->tag;
+        notice.routed = true;
+        if (tx->isRead()) {
+            notice.readMirror = tx->mirror();
+            notice.readRevision = tx->revision;
+        }
+    } else {
+        notice.data = std::monostate{};
+    }
+
+    if (tx->isRead()) {
+        if (auto* const requests = requestHooks())
+            requests->finish(result == Result::Timeout || result == Result::RxError
+                || result == Result::TxError);
+    }
+    if (result == Result::Sent && _effectiveBkcmd != BkCmd::Off)
+        _statusMayBePending = true;
+    else if (result == Result::Success && tx->isRead())
+        _statusMayBePending = false;
+    if (tx->route.isSysVar() && tx->tag == static_cast<uint8_t>(SysVarTag::Bkcmd)) {
+        if (tx->kind == Transaction::Kind::Command && result == Result::Sent) {
+            _effectiveBkcmd = static_cast<BkCmd>(tx->revision);
+            _statusMayBePending = true;
+        } else if (tx->isRead() && result == Result::Success && message) {
+            if (const auto* reply = std::get_if<msg::getNumeric>(&*message);
+                reply && reply->value >= 0 && reply->value <= static_cast<int32_t>(BkCmd::Always))
+                _effectiveBkcmd = static_cast<BkCmd>(reply->value);
+        }
+    }
+    if (auto* mirror = tx->isTransfer() || tx->isRead() ? nullptr : tx->mirror();
+        mirror && mirror->revision == tx->revision) {
+        mirror->state = result == Result::Sent ? MirrorState::Sent
+            : result == Result::Success ? MirrorState::Confirmed : MirrorState::Invalid;
+    }
+    if (tx->isTransfer()) {
+        if (auto* service = serviceHooks())
+            service->finish(*tx, result != Result::Success && result != Result::SerializeError);
+    }
+    if (tx->kind == Transaction::Kind::TftUpload && result == Result::Success) {
+        _currentPage = 0xff;
+        _effectiveBkcmd = BkCmd::OnFailure;
+        _statusMayBePending = true;
+        if (auto* requests = requestHooks())
+            requests->resync();
+    }
+    _session.end(result == Result::Success || result == Result::Sent);
+    defer(notice);
 }
 
 bool Application::tryEnqueue(Transaction tx) noexcept {
+    if (!checkOperationAllowed(tx))
+        return false;
     if (_session.tryEnqueue(tx))
         return true;
 
     /* Полнота — по очереди: при Active + Full getStatus() остаётся Active. */
     if (!_session.isQueueFull())
-        onStatus(appErrorFrom(_session.getStatus()), tx.route);
+        reportStatus(appErrorFrom(_session.getStatus()), tx.route);
     return false;
 }
 
-void Application::enqueue(Transaction tx) noexcept {
-    /* На лимите глубины — только постановка, без вложенного update(). */
-    if (_updateDepth >= kMaxUpdateDepth) {
-        if (!_session.tryEnqueue(tx)) {
-#if defined(NEX_DEBUG)
-            detail::nexLogPrint(
-                "enqueue DROP depth=%u q=%u/%u (no stall)\n",
-                static_cast<unsigned>(_updateDepth),
-                static_cast<unsigned>(_session.queuedCount()),
-                static_cast<unsigned>(detail::TransactionQueue::kCapacity));
-#endif
-            _session.noteQueueFull();
-            onStatus(appErrorFrom(Session::Status::QueueFull), tx.route);
-        }
-        return;
-    }
+bool Application::enqueue(Transaction tx) noexcept {
+    return submit(tx);
+}
 
+bool Application::submit(Transaction tx) noexcept {
+    if (!checkOperationAllowed(tx))
+        return false;
+    if (_session.tryEnqueue(tx))
+        return true;
+    if (_session.isQueueFull()) {
+        if (waitForQueue(false)) {
+            if (!checkOperationAllowed(tx))
+                return false;
+            if (_session.tryEnqueue(tx))
+                return true;
+        }
+        if (_session.isQueueFull())
+            _session.noteQueueFull();
+    }
+    reportStatus(appErrorFrom(_session.getStatus()), tx.route);
+    return false;
+}
+
+bool Application::waitForQueue(bool drain) noexcept {
+    const auto waiting = [this, drain] {
+        return drain ? _session.hasQueued() : _session.isQueueFull();
+    };
     MsTimer stall;
     stall.start(nowMs(), _timeoutMs);
-#if defined(NEX_DEBUG)
-    unsigned spins = 0u;
-#endif
+    std::size_t idlePolls = 0;
+    static_assert(NEX_MAX_IDLE_POLLS > 0u);
 
-    for (;;) {
-        if (_session.tryEnqueue(tx)) {
-#if defined(NEX_DEBUG)
-            if (spins != 0u) {
-                detail::nexLogPrint(
-                    "enqueue stall OK spins=%u q=%u/%u depth=%u\n",
-                    spins,
-                    static_cast<unsigned>(_session.queuedCount()),
-                    static_cast<unsigned>(detail::TransactionQueue::kCapacity),
-                    static_cast<unsigned>(_updateDepth));
-            }
-#endif
-            return;
-        }
-
-        if (!_session.isQueueFull()) {
-            onStatus(appErrorFrom(_session.getStatus()), tx.route);
-            return;
-        }
-
-        const std::size_t queued_before = _session.queuedCount();
-        update();
-#if defined(NEX_DEBUG)
-        ++spins;
-#endif
-        if (_session.queuedCount() < queued_before || _session.isActive())
-            stall.start(nowMs(), _timeoutMs);
-
-        if (stall.timedOut(nowMs()))
+    while (waiting()) {
+        const auto queued = _session.queuedCount();
+        const auto written = _gateway.totalWritten();
+        if (!pumpProtocol())
+            return false;
+        if (!waiting())
             break;
+        if (_session.queuedCount() < queued || _gateway.totalWritten() != written) {
+            stall.start(nowMs(), _timeoutMs);
+            idlePolls = 0;
+        } else {
+            if (stall.timedOut(nowMs()) || ++idlePolls >= NEX_MAX_IDLE_POLLS)
+                return false;
+            if (_idle != nullptr)
+                _idle();
+        }
     }
-
-#if defined(NEX_DEBUG)
-    detail::nexLogPrint(
-        "enqueue stall FAIL spins=%u q=%u/%u depth=%u → QueueFull\n",
-        spins,
-        static_cast<unsigned>(_session.queuedCount()),
-        static_cast<unsigned>(detail::TransactionQueue::kCapacity),
-        static_cast<unsigned>(_updateDepth));
-#endif
-    _session.noteQueueFull();
-    onStatus(appErrorFrom(Session::Status::QueueFull), tx.route);
+    return true;
 }
 
 bool Application::pumpUntilIdle() noexcept {
-    MsTimer stall;
-    stall.start(nowMs(), _timeoutMs);
+    return waitForQueue(true);
+}
 
-    while (_session.isActive() || _session.hasQueued()) {
-        const std::size_t queued_before = _session.queuedCount();
-        update();
-        if (_session.queuedCount() < queued_before || _session.isActive())
-            stall.start(nowMs(), _timeoutMs);
-        if (stall.timedOut(nowMs()))
+void Application::defer(const Notification& notice) noexcept {
+    if (!_pending.push(notice))
+        _notificationBackpressure = true;
+}
+
+void Application::deferStatus(msg::Status status, Route route) noexcept {
+    defer({Message{status}, route, 0, true});
+}
+
+void Application::reportStatus(msg::Status status, Route route) noexcept {
+    deferStatus(status, route);
+    dispatchPending();
+}
+
+void Application::dispatchPending() noexcept {
+    if (_dispatching)
+        return;
+    _dispatching = true;
+    // Do not make a single update unbounded if a callback generates more work.
+    const std::size_t count = _pending.size();
+    for (std::size_t i = 0; i < count; ++i) {
+        Notification notice;
+        if (!_pending.pop(notice))
             break;
+        if (const auto* timeout = std::get_if<Transaction>(&notice.data)) {
+            onTimeout(*timeout);
+        } else if (const auto* message = std::get_if<Message>(&notice.data)) {
+            if (!notice.routed)
+                dispatchEvent(*message);
+            else if (const auto* status = std::get_if<msg::Status>(message))
+                onStatus(*status, notice.route);
+            else if (!notice.readMirror || notice.readMirror->revision == notice.readRevision) {
+                if (const auto* numeric = std::get_if<msg::getNumeric>(message))
+                    onResponse(*numeric, notice.route, notice.tag);
+                else if (const auto* string = std::get_if<msg::getString>(message))
+                    onResponse(*string, notice.route, notice.tag);
+            }
+        }
+        if (notice.completion)
+            onCompletion(*notice.completion);
     }
-
-    return !_session.isActive() && !_session.hasQueued();
+    if (_notificationBackpressure && _pending.empty()) {
+        _notificationBackpressure = false;
+        onStatus(makeAppError(AppError::NotificationBackpressure, 0));
+    }
+    _dispatching = false;
 }
 
 void Application::update() noexcept {
-    if (_updateDepth >= kMaxUpdateDepth)
-        return;
-    ++_updateDepth;
-
-    const MISC::time_t now_ms = nowMs();
-
-    if (!_session.begin(_gateway) && _session.getStatus() == Session::Status::PushFailed) {
-        abortSessionFault();
-        _session.end(false);
-    }
-
-    if (!_session.transmit(_gateway, now_ms, _timeoutMs)) {
-        abortSessionFault();
-        _session.end(false);
-    }
-
-    if (_session.pollTimeout(_gateway, now_ms, _timeoutMs, bkcmd)) {
-        const Session::Status st = _session.getStatus();
-        if (st == Session::Status::Timeout) {
-            if (const Transaction* tx = _session.current())
-                onTimeout(*tx);
-            _session.end(false);
-        } else if (st == Session::Status::Complete)
-            _session.end(true);
-    }
-
-    Message m{};
-    // Сначала привязка к активной tx (`dispatchResponse`), иначе — события панели.
-    while (_gateway.receive(m)) {
-        if (dispatchResponse(m, _gateway.isTxIdle()))
-            continue;
-        dispatchEvent(m);
-    }
-
-    processTransportFault(now_ms);
-
-    --_updateDepth;
+    (void)pumpProtocol();
+    dispatchPending();
 }
 
-void Application::processTransportFault(MISC::time_t now_ms) noexcept {
-    // Re-TX head при `StreamRxError` + `bkcmd`/`canRetryActive`; иначе `onStatus` и сброс session.
-    const Gateway::Status gwSt = _gateway.getStatus();
-    const BIF::IByteStream::Status streamSt = _stream.getStatus();
+bool Application::pumpProtocol() noexcept {
+    // Reserve slots for operation completion and transport diagnostics.
+    if (_pending.space() < 3u)
+        return false;
+    const auto now_ms = nowMs();
+    auto* service = serviceHooks();
+    if (service && service->blocked())
+        return false;
 
-    if (gwSt == Gateway::Status::OK && streamSt == BIF::IByteStream::Status::OK) {
-        _rxFaultRetries = 0u;
-        if (_lastError.status != msg::Status::Code::Success)
-            _lastError = msg::Status{};
-        return;
+    if (_session.hasQueued() && !_session.isActive() && _gateway.isTxIdle()) {
+        auto* const requests = _session.current()->isRead() ? requestHooks() : nullptr;
+        if (_session.current()->isRead() && (requests == nullptr || requests->blocked())) {
+            finish(Result::Cancelled, makeAppError(AppError::RequestRecovery, 0));
+        } else if (_session.current()->kind == Transaction::Kind::RawDataRx
+                   && (_effectiveBkcmd != BkCmd::Off || _statusMayBePending)) {
+            finish(Result::SerializeError, makeAppError(AppError::ServiceUnavailable, 0));
+        } else if (!_session.begin(_gateway)) {
+            finish(Result::SerializeError, appErrorFrom(_session.getStatus(), _gateway.getStatus()));
+            _gateway.clearError();
+        }
+    }
+    if (!_session.transmit(_gateway, now_ms, _timeoutMs)) {
+        finish(Result::TxError, appErrorFrom(_session.getStatus(), _gateway.getStatus()));
+        _gateway.clearError();
+        if (service && service->blocked())
+            return true;
     }
 
-    switch (gwSt) {
-    case Gateway::Status::StreamRxError:
-        if (_session.canRetryActive(bkcmd) && _rxFaultRetries < kMaxRxFaultRetries) {
-            if (!_gateway.isTxIdle())
-                return;
+    if (_session.isActive() && _session.current()->isTransfer()) {
+        using Outcome = detail::ServiceHooks::Outcome;
+        std::optional<Message> event;
+        const auto outcome = service->step(*_session.current(), _gateway, _stream,
+            now_ms, _timeoutMs, event);
+        if (event)
+            defer({*event});
+        switch (outcome) {
+        case Outcome::Pending: break;
+        case Outcome::Success: finish(Result::Success); break;
+        case Outcome::Timeout: finish(Result::Timeout); break;
+        case Outcome::Transport:
+        case Outcome::Protocol:
+            _gateway.cancelTransmit();
+            finish(outcome == Outcome::Transport ? Result::RxError : Result::PanelError,
+                makeAppError(AppError::ServiceUnavailable, static_cast<uint16_t>(outcome)));
+            break;
+        }
+        return true;
+    }
 
-            if (streamSt == BIF::IByteStream::Status::DataError)
-                _stream.clearErrors();
-            _gateway.clearError();
+    if (_session.isActive() && !_stream.isOpen()) {
+        _gateway.cancelTransmit();
+        finish(Result::RxError, appErrorFrom(Session::Status::ReceiveFailed));
+        return true;
+    }
 
-            if (_session.retryActive(_gateway, bkcmd)) {
-                _rxFaultRetries++;
-                (void)_session.transmit(_gateway, now_ms, _timeoutMs);
-                return;
+    Message message{};
+    static_assert(NEX_RX_BYTE_BUDGET > 0u);
+    std::size_t byteBudget = NEX_RX_BYTE_BUDGET;
+    while (_pending.space() > 2u && _gateway.receive(message, now_ms, _timeoutMs, byteBudget)) {
+        if (const auto* system = std::get_if<msg::evSystem>(&message)) {
+            if (system->code == msg::evSystem::Code::StartupPreamble
+                || system->code == msg::evSystem::Code::NextionReady) {
+                if (_session.isActive() && _session.current()->isRead()) {
+                    if (!_gateway.isTxIdle())
+                        _gateway.cancelTransmit();
+                    finish(Result::RxError, appErrorFrom(Session::Status::ReceiveFailed));
+                }
             }
         }
-
-        if (_session.isActive()) {
-            abortSessionFault();
-            _session.end(false);
-            _rxFaultRetries = 0u;
-            return;
-        }
-
-        if (streamSt == BIF::IByteStream::Status::DataError)
-            _stream.clearErrors();
-        _gateway.clearError();
-        _rxFaultRetries = 0u;
-        break;
-
-    case Gateway::Status::StreamTxError:
-        if (_session.isActive()) {
-            abortSessionFault();
-            _session.end(false);
-            _rxFaultRetries = 0u;
-            return;
-        }
-        _rxFaultRetries = 0u;
-        break;
-
-    case Gateway::Status::RxOverflow:
-        _gateway.clearError();
-        break;
-
-    case Gateway::Status::OK:
-        _rxFaultRetries = 0u;
-        if (streamSt == BIF::IByteStream::Status::DataError && !_session.isActive())
-            _stream.clearErrors();
-        return;
-    default:
-        _rxFaultRetries = 0u;
-        break;
+        if (!dispatchResponse(message, _gateway.isTxIdle()))
+            defer({message});
     }
+    processTransportFault();
+    // Give a buffered reply one bounded RX pass before checking the deadline.
+    const BkCmd waitMode = _statusMayBePending ? BkCmd::Off : _effectiveBkcmd;
+    if (_session.isActive() && _session.current()->isRead() && _gateway.isTxIdle()) {
+        if (auto* const requests = requestHooks()) {
+            if (requests->pollDeadline(now_ms, _timeoutMs))
+                finish(Result::Timeout);
+        }
+    } else if (_session.pollTimeout(_gateway, now_ms, _timeoutMs, waitMode)) {
+        if (_session.getStatus() == Session::Status::Timeout)
+            finish(Result::Timeout);
+        else if (_session.getStatus() == Session::Status::Complete)
+            finish(Result::Sent);
+    }
+    return true;
+}
 
-    onStatus(appErrorFrom(gwSt, streamSt));
+void Application::processTransportFault() noexcept {
+    const auto gatewayStatus = _gateway.getStatus();
+    if (gatewayStatus == Gateway::Status::OK)
+        return;
+
+    if (gatewayStatus == Gateway::Status::StreamRxError && _session.isActive()) {
+        if (!_gateway.isTxIdle())
+            _gateway.cancelTransmit();
+        finish(Result::RxError, appErrorFrom(Session::Status::ReceiveFailed, gatewayStatus));
+    } else {
+        deferStatus(appErrorFrom(gatewayStatus));
+    }
+    if (_stream.getStatus() != BIF::IByteStream::Status::OK)
+        _stream.clearErrors();
+    _gateway.clearError();
 }
 
 bool Application::dispatchResponse(const Message& m, bool txIdle) noexcept {
@@ -305,56 +442,37 @@ bool Application::dispatchResponse(const Message& m, bool txIdle) noexcept {
     if (active == nullptr)
         return false;
 
-    if (const auto* st = std::get_if<msg::Status>(&m)) {
-        // Status вне активной транзакции: не коррелирует с active tx → `onStatus` без route.
-        if (!active->correlatesWith(*st, bkcmd)) {
-            onStatus(*st);
-            return true;
-        }
-        onStatus(*st, active->route);
-        const bool ok = (active->kind == Transaction::Kind::Command) && st->isOK();
-        _session.end(ok);
+    if (active->isRead()) {
+        auto* const requests = requestHooks();
+        if (requests == nullptr)
+            return false;
+        const auto statusMask = _statusMayBePending ? msg::kAwaitingNone
+            : active->awaiting_status & msg::bkcmdAllowedStatus(_effectiveBkcmd);
+        const auto reply = requests->classify(m, active->kind == Transaction::Kind::GetString, statusMask);
+        if (reply == detail::RequestHooks::Reply::Unmatched)
+            return false;
+        finish(reply == detail::RequestHooks::Reply::Value ? Result::Success : Result::PanelError, m);
         return true;
     }
 
-    switch (active->kind) {
-    case Transaction::Kind::GetNumeric:
-        if (const auto* nr = std::get_if<msg::getNumeric>(&m)) {
-            onResponse(*nr, active->route, active->tag);
-            _session.end(true);
-            return true;
-        }
+    const auto* status = std::get_if<msg::Status>(&m);
+    if (status == nullptr || _statusMayBePending || active->kind != Transaction::Kind::Command
+        || active->sessionWaitMask(_effectiveBkcmd) == msg::kAwaitingNone
+        || !active->correlatesWith(*status, _effectiveBkcmd))
         return false;
-
-    case Transaction::Kind::GetString:
-        if (const auto* sr = std::get_if<msg::getString>(&m)) {
-            onResponse(*sr, active->route, active->tag);
-            _session.end(true);
-            return true;
-        }
-        return false;
-
-    case Transaction::Kind::Command:
-        return false;
-
-    case Transaction::Kind::TransparentTx:
-        // NEX-R301: `evTransparent` + follow-up bytes; `pollTimeout` для transparent mode.
-        if (const auto* tr = std::get_if<msg::evTransparent>(&m)) {
-            (void)tr;
-            // onTransparentEvent(*tr); _session.end(...);
-            return false;
-        }
-        return false;
-
-    case Transaction::Kind::RawDataRx:
-        // NEX-R301: raw RX chunks после преамбулы read/raw.
-        return false;
-    }
-
-    return false;
+    finish(status->isOK() ? Result::Success : Result::PanelError, m);
+    return true;
 }
 
 void Application::dispatchEvent(const Message& m) noexcept {
+    if (const auto* e = std::get_if<msg::evUser>(&m)) {
+        onUserEvent(*e);
+        return;
+    }
+    if (const auto* e = std::get_if<msg::evUserComp>(&m)) {
+        onUserCompEvent(*e);
+        return;
+    }
     if (const auto* e = std::get_if<msg::evPage>(&m)) {
         onPageChange(*e);
         return;
@@ -406,7 +524,7 @@ void Application::onPageChange(const msg::evPage& e) noexcept {
 }
 
 void Application::onStatus(const msg::Status& status, Route route) noexcept {
-    if (_lastError.status != msg::Status::Code::Success && status == _lastError && route == _lastErrorRoute)
+    if (status.isOK() || (status == _lastError && route == _lastErrorRoute))
         return;
 
     _lastError = status;
@@ -426,7 +544,10 @@ void Application::onResponse(const msg::getNumeric& response, Route route, uint8
     if (route.isSysVar()) {
         switch (static_cast<SysVarTag>(tag)) {
         case SysVarTag::Bkcmd:
-            bkcmd.applyResponse(response);
+            if (response.value >= 0 && response.value <= static_cast<int32_t>(BkCmd::Always))
+                bkcmd.applyResponse(response);
+            else
+                reportStatus(appErrorFrom(Command::Status::InvalidFields), route);
             break;
         case SysVarTag::Sys0:
         case SysVarTag::Sys1:

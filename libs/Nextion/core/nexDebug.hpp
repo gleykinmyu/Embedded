@@ -1,14 +1,14 @@
 /**
- * Отладочный вывод библиотеки (`NEX_DEBUG`, `NEX_IDMAP_DEBUG`, `NEX_TRACE_TX`/`RX`/`RX_WIRE`,
+ * Отладочный вывод библиотеки (`NEX_DEBUG`, `NEX_TRACE_TX`/`RX`/`RX_WIRE`,
  * `NEX_OVL_DEBUG` — см. `build_flags`).
  */
 
 #include <cstdio>
+#if defined(__linux__)
+#include <cstdlib>
+#endif
 
 #if defined(NEX_DEBUG)
-#  if !defined(NEX_IDMAP_DEBUG)
-#    define NEX_IDMAP_DEBUG 1
-#  endif
 #  if !defined(NEX_TRACE_TX)
 #    //define NEX_TRACE_TX 1
 #  endif
@@ -23,20 +23,10 @@
 #  endif
 #endif
 
-#if defined(NEX_CID_DEBUG) && !defined(NEX_IDMAP_DEBUG)
-#  define NEX_IDMAP_DEBUG 1
-#endif
-
 #if defined(NEX_DEBUG)
 #  define NEX_DBG(...) printf(__VA_ARGS__)
 #else
 #  define NEX_DBG(...) ((void)0)
-#endif
-
-#if defined(NEX_IDMAP_DEBUG)
-#  define NEX_DBG_IDMAP(...) printf(__VA_ARGS__)
-#else
-#  define NEX_DBG_IDMAP(...) ((void)0)
 #endif
 
 #if defined(NEX_TRACE_TX)
@@ -65,13 +55,17 @@
 #endif
 
 /** Проверка инварианта; активна при `NEX_DEBUG`, иначе no-op (как `assert` в release). */
+#if defined(__linux__)
+#  define NEX_ASSERT_FAIL() std::abort()
+#else
+#  define NEX_ASSERT_FAIL() do {} while (true)
+#endif
 #if defined(NEX_DEBUG)
 #  define NEX_ASSERT(expr) \
     do { \
         if (!(expr)) { \
             NEX_DBG("NEX_ASSERT: %s (%s:%u)\n", #expr, __FILE__, static_cast<unsigned>(__LINE__)); \
-            for (;;) { \
-            } \
+            NEX_ASSERT_FAIL(); \
         } \
     } while (0)
 #else

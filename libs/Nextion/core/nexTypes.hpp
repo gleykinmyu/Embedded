@@ -466,7 +466,7 @@ inline constexpr Literal kEmptyLiteral{""};
 
 /**
  * Маршрут транзакции / ошибки / ответа: пара `(page, comp)`.
- * Специальные значения — вне таблицы страниц/компонентов (sysvar, CompIdMap poll, …).
+ * Специальные значения — вне таблицы страниц/компонентов (например, sysvar).
  */
 struct Route {
     /** Panel page id; с `comp == 0` — глобальный маршрут `(0,0)` для status вне активной транзакции. */
@@ -476,8 +476,6 @@ struct Route {
 
     static constexpr uint8_t kSysVarPageId = 0xFFu;
     static constexpr uint8_t kSysVarCompId = 0xFFu;
-    static constexpr uint8_t kCompIdMapPollPageId = 0xFEu;
-    static constexpr uint8_t kCompIdMapPollCompId = 0xFEu;
 
     constexpr Route() noexcept = default;
     constexpr Route(uint8_t page, uint8_t comp) noexcept
@@ -488,16 +486,8 @@ struct Route {
     /** Служебный маршрут зеркал `SysVar` (`0xFF`, `0xFF`). */
     [[nodiscard]] static constexpr Route sysVar() noexcept { return {kSysVarPageId, kSysVarCompId}; }
 
-    [[nodiscard]] static constexpr Route compIdMapPoll() noexcept {
-        return {kCompIdMapPollPageId, kCompIdMapPollCompId};
-    }
-
     [[nodiscard]] constexpr bool isSysVar() const noexcept {
         return page == kSysVarPageId && comp == kSysVarCompId;
-    }
-
-    [[nodiscard]] constexpr bool isCompIdMapPoll() const noexcept {
-        return page == kCompIdMapPollPageId && comp == kCompIdMapPollCompId;
     }
 
     [[nodiscard]] constexpr bool isGlobal() const noexcept { return page == 0u && comp == 0u; }

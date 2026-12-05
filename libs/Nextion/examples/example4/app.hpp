@@ -23,7 +23,7 @@ namespace nex::examples {
 
 using namespace nex::comp;
 
-class ErrorTestApp : public AppUI<kDefaultMaxPages> {
+class ErrorTestApp : public FullUI<kDefaultMaxPages> {
 public:
     static constexpr uint16_t kScreenWidth = 600;
     static constexpr uint16_t kScreenHeight = 1024;
@@ -47,7 +47,7 @@ public:
     uint32_t tests_pass_mask = 0u;
 
     explicit ErrorTestApp(BIF::IByteStream& stream, Application::ClockMsFn clockMs) noexcept
-        : AppUI(stream, {kScreenWidth, kScreenHeight}, AppTiming{clockMs})
+        : FullUI<kDefaultMaxPages>(stream, {kScreenWidth, kScreenHeight}, AppTiming{clockMs})
         , test_page(*this)
         , _link(stream)
     {}

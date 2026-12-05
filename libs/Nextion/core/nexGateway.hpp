@@ -15,22 +15,28 @@ namespace nex {
  */
 class RxFramer {
 public:
-    enum class State : uint8_t { WaitHeader, Collect, Resync };
+    enum class Error : uint8_t { None, Overflow, Malformed };
 
     RxFrame frame{};
 
-    void reset();
-    bool appendByte(uint8_t byte);
-    /** Overflow завершён (resync до `0xFF×3`), кадр сброшен — один раз за событие. */
-    bool getOverflowReport() noexcept;
+    void reset() noexcept;
+    [[nodiscard]] bool pending() const noexcept { return _state != State::WaitHeader; }
+    bool appendByte(uint8_t byte) noexcept;
+    Error takeError() noexcept;
 
 private:
-    void enterResync(uint8_t byte) noexcept;
-    bool tryComplete() noexcept;
+    enum class State : uint8_t {
+        WaitHeader, ZeroPrefix, ReadLength, CollectPayload, WaitTerminator,
+        CollectTerminated, SkipPayload, Resync
+    };
+
+    void beginFrame(uint8_t header) noexcept;
+    bool complete() noexcept;
 
     State _state = State::WaitHeader;
+    uint16_t _remaining = 0;
     uint8_t _terms = 0;
-    bool _overflowReportPending = false;
+    Error _error = Error::None;
 };
 
 /** Неблокирующая отправка `TxFrame` в `IByteStream`. */
@@ -48,6 +54,7 @@ public:
 
     void reset() noexcept;
     bool isIdle() const noexcept;
+    [[nodiscard]] std::size_t totalWritten() const noexcept { return _totalWritten; }
     bool beginRaw(const uint8_t* data, size_t len) noexcept;
     Status tick(BIF::IByteStream& stream) noexcept;
 
@@ -55,6 +62,7 @@ private:
     enum class State : uint8_t { Idle, FramePayload, RawPayload };
 
     size_t _pos = 0u;
+    std::size_t _totalWritten = 0u;
     const uint8_t* _rawData = nullptr;
     size_t _rawLen = 0u;
     State _state = State::Idle;
@@ -79,14 +87,16 @@ public:
         TxBusy,
         /** `writeTransparentRaw()`: `TxFramer::beginRaw()` не стартовал — TX занят (raw или frame). */
         TxBusyRaw,
-        /** `receive()`: `RxFramer` переполнил payload (`MAX_PAYLOAD`), resync до `0xFF×3`; кадр отброшен. */
+        /** Кадр превышает ёмкость RX. */
         RxOverflow,
         /** `pushCommand()`: `Command::serialize()` вернул false; деталь — `cmd.getStatus()`. */
         SerializeFailed,
         /** `pushCommand()` — длина кадра 0 после serialize; `writeTransparentRaw()` — `len == 0`. */
         EmptyPayload,
         /** `writeTransparentRaw()` — `data == nullptr`. */
-        NullPointer
+        NullPointer,
+        RxMalformed,
+        RxTimeout,
     };
 
     explicit Gateway(BIF::IByteStream& s);
@@ -95,11 +105,15 @@ public:
     void clearError() noexcept { _status = Status::OK; }
 
     bool isTxIdle() const noexcept { return _txFramer.isIdle(); }
+    [[nodiscard]] std::size_t totalWritten() const noexcept { return _txFramer.totalWritten(); }
 
     bool pushCommand(const Command& cmd);
     /** Продолжить TX; при полном TX-кольце (`write()==0`) — yield до следующего вызова. */
     bool transmit(MISC::time_t now_ms, MISC::time_t timeout_ms) noexcept;
-    bool receive(Message& out);
+    bool receive(Message& out, MISC::time_t now_ms, MISC::time_t timeout_ms,
+        std::size_t& byteBudget);
+    void cancelTransmit() noexcept;
+    void resetReceive() noexcept;
     bool writeTransparentRaw(const uint8_t* data, size_t len) noexcept;
 
 private:
@@ -110,6 +124,7 @@ private:
     RxFramer _rxFramer;
     TxFramer _txFramer;
     MsTimer _txStallTimer{};
+    MISC::time_t _lastRxByteAt = 0;
     Status _status = Status::OK;
 };
 
@@ -130,6 +145,8 @@ inline const char* cstr(Gateway::Status s) noexcept {
     case Gateway::Status::EmptyPayload: return "EmptyPayload";
     case Gateway::Status::NullPointer: return "NullPointer";
     case Gateway::Status::RxOverflow: return "RxPayloadOverflow";
+    case Gateway::Status::RxMalformed: return "RxMalformed";
+    case Gateway::Status::RxTimeout: return "RxTimeout";
     case Gateway::Status::TxBusyRaw: return "TxBusyRaw";
     case Gateway::Status::StreamTxError: return "StreamTxError";
     case Gateway::Status::StreamRxError: return "StreamRxError";

@@ -43,8 +43,9 @@ void formatFatStamp(char* out, std::size_t outLen, uint16_t date, uint16_t time)
 
 } // namespace
 
-BrowserPage::BrowserPage(nex::IAppUI& app) noexcept
+BrowserPage::BrowserPage(Application& app) noexcept
     : Page<37>(app, HMI_COMP_OBJNAME(browser), PG::kPageId)
+    , _ui(app)
 {}
 
 void BrowserPage::enterSaveAs() noexcept
@@ -56,7 +57,7 @@ void BrowserPage::enterSaveAs() noexcept
 
 Application& BrowserPage::ui() const noexcept
 {
-    return static_cast<Application&>(app);
+    return _ui;
 }
 
 BrowserPage::Mode BrowserPage::currentMode() const noexcept
@@ -94,7 +95,7 @@ void BrowserPage::onLoad()
     }
 
     _pending = Pending::ReadMode;
-    mode.val.get();
+    (void)ui().get(mode.val);
 }
 
 void BrowserPage::onTouch(const nex::msg::evTouch& e)
@@ -326,7 +327,7 @@ void BrowserPage::beginSaveAs() noexcept
 {
     /* Имя с панели: get → onResponse(getString) → finishSaveAs. */
     _pending = Pending::SaveAsName;
-    fNameStr.txt.get();
+    (void)ui().get(fNameStr.txt);
 }
 
 void BrowserPage::finishSaveAs() noexcept

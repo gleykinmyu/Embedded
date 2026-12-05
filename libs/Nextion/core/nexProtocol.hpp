@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include "../nexConfig.hpp"
 
 /** Кадры UART до семантики NIS: `RxFrame` / `TxFrame`, терминатор `0xFF×3` (NIS §16). */
 
@@ -20,7 +21,9 @@ namespace nex {
      * `length` — заголовок + payload, без `0xFF×3`.
      */
     struct RxFrame {
-        static constexpr uint16_t MAX_PAYLOAD = 64;
+        static_assert(NEX_RX_MAX_PAYLOAD >= 5u && NEX_RX_MAX_PAYLOAD <= 65533u,
+            "NEX_RX_MAX_PAYLOAD must fit RxFrame and the largest fixed reply");
+        static constexpr uint16_t MAX_PAYLOAD = NEX_RX_MAX_PAYLOAD;
         uint8_t header = 0;
         uint8_t payload[MAX_PAYLOAD] = {};
         uint16_t length = 0;

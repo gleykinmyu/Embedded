@@ -10,7 +10,6 @@ namespace nex {
 
     class Application;
     class IAppUI;
-    class SmartApp;
     class IPage;
     class Component;
 
@@ -49,6 +48,9 @@ namespace nex {
         /** Касание по этой странице: фильтр `route.page`, затем `onTouchPage` при `route.comp == 0`, иначе виджет. */
         virtual void onTouch(const msg::evTouch& e);
 
+        [[nodiscard]] bool dispatchUserEvent(const msg::evUserComp& e) noexcept;
+        virtual void onUserEvent(const msg::evUserComp&) noexcept {}
+
         /** Touch с `route.comp == kPageCompId` — касание по странице (NIS). */
         virtual void onTouchPage(const msg::evTouch& e) { (void)e; }
 
@@ -79,7 +81,6 @@ namespace nex {
 
     private:
         MEM_OBJ_REGISTRY_FRIEND;
-        friend class SmartApp;
         friend void detail::registerComponent(IPage& page, Component& c) noexcept;
 
         /** `ID` фиксирован при создании; реестр страниц его не меняет. */
@@ -165,7 +166,9 @@ namespace nex {
         /** `status != Success` с маршрутом на этот компонент. */
         virtual void onStatus(const msg::Status& response);
 
-        virtual void onUser(uint8_t user1, uint8_t user2) {  }
+        // Локальный прикладной сигнал. Пользовательские UART-кадры используют onUserEvent().
+        virtual void onUser(uint8_t, uint8_t) {}
+        virtual void onUserEvent(const msg::evUserComp&) noexcept {}
 
         /** Ответ MCU `MsgBox`, маршрутизированный на этот компонент. */
         virtual void onMsgBox(const msg::evMsgBox& e) { (void)e; }

@@ -18,14 +18,14 @@ namespace nex::examples {
 
 using namespace nex::comp;
 
-class AllComponentsDemoApp : public AppUI<kDefaultMaxPages> {
+class AllComponentsDemoApp : public FullUI<kDefaultMaxPages> {
 public:
     static constexpr uint16_t kScreenWidth = 800;
     static constexpr uint16_t kScreenHeight = 480;
     static constexpr unsigned kPageCount = 4u;
 
     explicit AllComponentsDemoApp(BIF::IByteStream& stream, Application::ClockMsFn clockMs) noexcept
-        : AppUI(stream, {kScreenWidth, kScreenHeight}, AppTiming{clockMs})
+        : FullUI<kDefaultMaxPages>(stream, {kScreenWidth, kScreenHeight}, AppTiming{clockMs})
         , page_a(*this)
         , page_b(*this)
         , page_c(*this)

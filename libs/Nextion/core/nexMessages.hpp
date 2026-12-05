@@ -45,7 +45,7 @@ namespace nex {
                 AppError = 0xFB,
                 Unrecognized_Header = 0xFF //Не существует в NIS
             };
-            Code status = Code::Invalid_Instruction;
+            Code status = Code::Success;
 
             /** С шины — обычно не заполняются; зарезервированы для расширений MCU. */
             uint8_t tag_1 = 0u;
@@ -56,7 +56,8 @@ namespace nex {
             [[nodiscard]] constexpr bool isAppError() const noexcept { return status == Code::AppError; }
 
             [[nodiscard]] static constexpr Mask maskBit(Code code) noexcept {
-                return 1ull << static_cast<uint8_t>(code);
+                const auto bit = static_cast<uint8_t>(code);
+                return bit < 64u ? Mask{1} << bit : Mask{0};
             }
 
             /** Есть ли код `status` в битовой маске. */
@@ -88,7 +89,7 @@ namespace nex {
         /** Ответ со строкой (заголовок **0x70** — текстовое значение атрибута, длина не фиксирована). */
         struct getString {
             constexpr static uint8_t Header = 0x70;
-            char chars[RxFrame::MAX_PAYLOAD]{};
+            char chars[RxFrame::MAX_PAYLOAD + 1u]{};
             uint16_t length = 0;
         };
 
@@ -162,6 +163,23 @@ namespace nex {
             Code code;
         };
 
+        struct UserPayload {
+            static constexpr std::size_t Capacity =
+                RxFrame::MAX_PAYLOAD <= 256u ? RxFrame::MAX_PAYLOAD - 1u : 255u;
+            uint8_t length = 0;
+            uint8_t data[Capacity]{};
+        };
+
+        struct evUser : UserPayload {
+            static constexpr uint8_t Header = 0xa0u;
+        };
+
+        struct evUserComp : UserPayload {
+            static constexpr uint8_t Header = 0xa1u;
+            static constexpr uint8_t RouteLength = 2u;
+            Route route{};
+        };
+
         /** Нет фиксированной длины кадра (`0x70` и неизвестный заголовок). */
         constexpr uint16_t kVariableLength = 0xFFFFu;
 
@@ -197,14 +215,6 @@ namespace nex {
             }
         }
 
-        /** `true`, если `n` — допустимая длина кадра (заголовок + payload) после снятия `0xFF×3`. */
-        [[nodiscard]] constexpr bool frameLengthOk(uint8_t header, uint16_t n) noexcept {
-            if (header == 0u)
-                return n == Status::Length || n == evSystem::StartupLength;
-            const uint16_t expect = frameLength(header);
-            return expect == kVariableLength || n == expect;
-        }
-
         /** Закрытие MCU `MsgBox` по кнопке (внутреннее, не с UART). */
         struct evMsgBox {
             enum class Action : uint8_t {
@@ -234,7 +244,9 @@ namespace nex {
         msg::evPage,
         msg::evSystem,
         msg::evTransparent,
-        msg::evMsgBox>;
+        msg::evMsgBox,
+        msg::evUser,
+        msg::evUserComp>;
 
 inline const char* cstr(msg::Status::Code c) noexcept {
     switch (c) {

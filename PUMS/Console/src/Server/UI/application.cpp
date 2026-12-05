@@ -48,7 +48,7 @@ void Application::boot() noexcept
     setSerial1LogSink(&Application::onSerial1Log);
 }
 
-void Application::onPageChange(const nex::session::evPage& e) noexcept
+void Application::onPageChange(const nex::msg::evPage& e) noexcept
 {
     AppUI::onPageChange(e);
     overlay.redrawShownWidgets();
@@ -59,7 +59,7 @@ void Application::update() noexcept
 {
     AppUI::update();
     memstat::trackFreeMin();
-    _page.cnsl.tick();
+    _page.cnsl.tick(*this);
 
     const uint32_t now = nowMs();
     if ((now - _statusBarTickMs) < 1000u) {

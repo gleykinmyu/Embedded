@@ -9,8 +9,9 @@
 
 namespace ui {
 
-class Application : public nex::AppUI<nex::hmi::kPageCount> {
+class Application : public nex::FullUI<nex::hmi::kPageCount> {
 public:
+    using AppUI = nex::FullUI<nex::hmi::kPageCount>;
     static constexpr nex::Baudrate kLinkBaudBoot = nex::Baudrate::b250000;
     static constexpr nex::Baudrate kLinkBaudFast = nex::Baudrate::b250000;
 

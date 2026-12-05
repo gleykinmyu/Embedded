@@ -33,6 +33,9 @@ enum class AppError : uint8_t {
     Gateway,
     Stream,
     Component,
+    NotificationBackpressure,
+    RequestRecovery,
+    ServiceUnavailable,
 };
 
 /** Отказ MCU до UART: local-виджет на чужой странице (`tag_2` при `AppError::Component`). */
@@ -91,6 +94,9 @@ inline const char* cstr(AppError r) noexcept {
     case AppError::Gateway: return "Gateway";
     case AppError::Stream: return "Stream";
     case AppError::Component: return "Component";
+    case AppError::NotificationBackpressure: return "NotificationBackpressure";
+    case AppError::RequestRecovery: return "RequestRecovery";
+    case AppError::ServiceUnavailable: return "ServiceUnavailable";
     default: return "?";
     }
 }

@@ -43,13 +43,14 @@ void showClampMsg(Application& ui, uint8_t tag) noexcept
 
 } // namespace
 
-SettingsPage::SettingsPage(nex::IAppUI& app) noexcept
+SettingsPage::SettingsPage(Application& app) noexcept
     : Page<23>(app, HMI_COMP_OBJNAME(settings), PG::kPageId)
+    , _ui(app)
 {}
 
 Application& SettingsPage::ui() const noexcept
 {
-    return static_cast<Application&>(app);
+    return _ui;
 }
 
 void SettingsPage::noteReturnFromKeybd() noexcept
@@ -89,12 +90,12 @@ void SettingsPage::loadRtcToUi() noexcept
 void SettingsPage::requestAllFields() noexcept
 {
     _pendingGets = 6u;
-    nThour.val.get();
-    nTmin.val.get();
-    nTsec.val.get();
-    nDday.val.get();
-    nDmon.val.get();
-    nDyear.val.get();
+    (void)ui().get(nThour.val);
+    (void)ui().get(nTmin.val);
+    (void)ui().get(nTsec.val);
+    (void)ui().get(nDday.val);
+    (void)ui().get(nDmon.val);
+    (void)ui().get(nDyear.val);
 }
 
 bool SettingsPage::clampAllFields() noexcept
@@ -136,13 +137,13 @@ void SettingsPage::beginApply() noexcept
 {
     _pending = Pending::ApplyAll;
     _pendingGets = 7u;
-    nThour.val.get();
-    nTmin.val.get();
-    nTsec.val.get();
-    nDday.val.get();
-    nDmon.val.get();
-    nDyear.val.get();
-    swGr0.val.get();
+    (void)ui().get(nThour.val);
+    (void)ui().get(nTmin.val);
+    (void)ui().get(nTsec.val);
+    (void)ui().get(nDday.val);
+    (void)ui().get(nDmon.val);
+    (void)ui().get(nDyear.val);
+    (void)ui().get(swGr0.val);
 }
 
 void SettingsPage::commitApply() noexcept

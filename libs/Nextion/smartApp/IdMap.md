@@ -1,5 +1,7 @@
 # Nextion — IdMap / Discover backlog
 
+История удалённого механизма Discover. Для новых HMI используйте синхронизацию ID из `syncHMI`.
+
 Открытые пункты по **`idmap::Table`**, **`SmartApp::Discover`** и Flash-workflow. Полная история и архитектура: [REFACTORING.md](../REFACTORING.md). **SmartApp в release:** [REFACTORING_DEFERRED.md](../REFACTORING_DEFERRED.md) (NEX-R201).
 
 **Модули:** `smartApp/nexIdMap.*`, `smartApp/nexSmartApp.*`, `Route::kCompIdMapPoll*` в `core/nexTypes.hpp`.

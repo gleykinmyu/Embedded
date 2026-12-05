@@ -43,7 +43,8 @@ public:
             const char c = data[i];
             if (c == '\0')
                 continue;
-            (void)_ring.push(c);
+            if (!_ring.push(c == '\n' ? '\r' : c))
+                ++droppedBytes_;
         }
     }
 
@@ -55,8 +56,15 @@ public:
             flush();
             _pumping = false;
         }
-        pumpScrollSample();
     }
+
+    template<class Requests>
+    void tick(Requests& requests) noexcept {
+        tick();
+        pumpScrollSample(requests);
+    }
+
+    [[nodiscard]] std::size_t droppedBytes() const noexcept { return droppedBytes_; }
 
     void onTouch(const msg::evTouch& e) override
     {
@@ -86,7 +94,8 @@ public:
     }
 
 private:
-    void pumpScrollSample() noexcept
+    template<class Requests>
+    void pumpScrollSample(Requests& requests) noexcept
     {
         if (!_scrollSamplePending)
             return;
@@ -94,13 +103,19 @@ private:
         if (dt < 0)
             return;
         _scrollSamplePending = false;
-        this->val_y.get();
-        this->maxval_y.get();
+        (void)requests.get(this->val_y);
+        (void)requests.get(this->maxval_y);
     }
 
     /** Указатели в кольцо живы до `pumpUntilIdle`; `write` в это время отсекается `_pumping`. */
     void flush() noexcept
     {
+        if (pendingDrop_ != 0u) {
+            if (!this->page.app.pumpUntilIdle())
+                return;
+            _ring.drop(pendingDrop_);
+            pendingDrop_ = 0u;
+        }
         typename MISC::RingBuffer<char, RingSize>::Linear parts[2]{};
         const uint8_t nparts = _ring.peekLinear(parts);
         std::size_t toDrop = 0u;
@@ -108,18 +123,20 @@ private:
         for (uint8_t i = 0u; i < nparts; ++i) {
             char* p = parts[i].data;
             std::size_t left = parts[i].n;
-            for (std::size_t k = 0u; k < left; ++k) {
-                if (p[k] == '\n')
-                    p[k] = '\r';
-            }
             while (left > 0u) {
                 const std::size_t n = (left < kChunkCap) ? left : kChunkCap;
                 if ((_len + n) > kPanelTxtMaxL) {
-                    this->setText("");
+                    if (!attr_detail::assignText(*this, attr::Id::Txt, "")) {
+                        pendingDrop_ = toDrop;
+                        return;
+                    }
                     _len = 0u;
                     _followTail = true;
                 }
-                this->appendText(p, n);
+                if (!attr_detail::appendText(*this, attr::Id::Txt, p, n)) {
+                    pendingDrop_ = toDrop;
+                    return;
+                }
                 p += n;
                 left -= n;
                 toDrop += n;
@@ -131,12 +148,17 @@ private:
             return;
         if (_followTail)
             this->val_y = kFollowPinY;
-        (void)this->page.app.pumpUntilIdle();
-        _ring.drop(toDrop);
+        pendingDrop_ = toDrop;
+        if (this->page.app.pumpUntilIdle()) {
+            _ring.drop(pendingDrop_);
+            pendingDrop_ = 0;
+        }
     }
 
     MISC::RingBuffer<char, RingSize> _ring;
     std::size_t _len = 0u;
+    std::size_t pendingDrop_ = 0u;
+    std::size_t droppedBytes_ = 0u;
     bool _pumping = false;
     bool _followTail = true;
     bool _scrollSamplePending = false;

@@ -7,81 +7,152 @@ namespace nex
 // RxFramer
 //===============================================
 
-void RxFramer::reset() {
+void RxFramer::reset() noexcept {
     _state = State::WaitHeader;
+    _remaining = 0;
     _terms = 0;
-    _overflowReportPending = false;
+    _error = Error::None;
     frame.length = 0;
 }
 
-void RxFramer::enterResync(uint8_t byte) noexcept {
-    _overflowReportPending = true;
-    frame.length = 0;
-    _state = State::Resync;
-    _terms = (byte == Physical::TERM_BYTE) ? 1u : 0u;
+RxFramer::Error RxFramer::takeError() noexcept {
+    const Error result = _error;
+    _error = Error::None;
+    return result;
 }
 
-bool RxFramer::getOverflowReport() noexcept {
-    if (!_overflowReportPending)
-        return false;
-    _overflowReportPending = false;
-    return true;
-}
-
-bool RxFramer::tryComplete() noexcept {
-    if (_terms < Physical::TERM_COUNT || frame.length < Physical::TERM_COUNT)
-        return false;
-    const uint16_t n = static_cast<uint16_t>(frame.length - Physical::TERM_COUNT);
-    if (!msg::frameLengthOk(frame.header, n))
-        return false;
-    frame.length = n;
-    _terms = 0;
+void RxFramer::beginFrame(uint8_t header) noexcept {
     _state = State::WaitHeader;
+    _terms = 0;
+    frame.length = 0;
+    if (header == Physical::TERM_BYTE)
+        return;
+    frame.header = header;
+    frame.length = 1;
+    const uint16_t length = msg::frameLength(header);
+    if (header == msg::evUser::Header || header == msg::evUserComp::Header) {
+        _state = State::ReadLength;
+    } else if (header == 0u) {
+        _state = State::ZeroPrefix;
+    } else if (length == msg::kVariableLength) {
+        _state = State::CollectTerminated;
+    } else {
+        _remaining = msg::payloadSize(length);
+        _state = _remaining != 0u ? State::CollectPayload : State::WaitTerminator;
+    }
+}
+
+bool RxFramer::complete() noexcept {
+    _state = State::WaitHeader;
+    _terms = 0;
+    const bool invalidTouch =
+        (frame.header == msg::evTouch::Header && frame.payload[2] > 1u)
+        || ((frame.header == static_cast<uint8_t>(msg::evTouchXY::Mode::Awake)
+             || frame.header == static_cast<uint8_t>(msg::evTouchXY::Mode::Sleep))
+            && frame.payload[4] > 1u);
+    if (invalidTouch) {
+        _error = Error::Malformed;
+        frame.length = 0;
+        return false;
+    }
     return true;
 }
 
-bool RxFramer::appendByte(uint8_t byte) {
-    switch (_state)
-    {
-    // NIS §18 — заголовок: первый байт после `0xFF×3`; лишние `0xFF` между кадрами пропускаем.
+bool RxFramer::appendByte(uint8_t byte) noexcept {
+    const bool terminator = byte == Physical::TERM_BYTE;
+    switch (_state) {
     case State::WaitHeader:
-        if (byte == Physical::TERM_BYTE)
-            return false;
-        frame.header = byte;
-        frame.length = 1;
-        _terms = 0;
-        _state = State::Collect;
-        break;
+        beginFrame(byte);
+        return false;
 
-    // NIS §17 — payload + скользящие `0xFF×3`; кадр только если длина совпала (кроме `0x70`).
-    case State::Collect:
-        if (msg::payloadSize(frame.length) >= RxFrame::MAX_PAYLOAD) {
-            enterResync(byte);
-            break;
+    case State::ZeroPrefix:
+        // 00 FF FF FF is a status. 00 00 00 FF FF FF reports startup.
+        if (byte == 0u) {
+            frame.payload[0] = byte;
+            ++frame.length;
+            _remaining = 1;
+            _state = State::CollectPayload;
+            return false;
+        }
+        if (terminator) {
+            _state = State::WaitTerminator;
+            _terms = 1;
+        } else {
+            _error = Error::Malformed;
+            _state = State::Resync;
+        }
+        return false;
+
+    case State::ReadLength:
+        _remaining = byte;
+        if (_remaining >= RxFrame::MAX_PAYLOAD) {
+            _error = Error::Overflow;
+            _state = State::SkipPayload;
+        } else if (frame.header == msg::evUserComp::Header && byte < msg::evUserComp::RouteLength) {
+            _error = Error::Malformed;
+            _state = _remaining != 0u ? State::SkipPayload : State::Resync;
+        } else {
+            frame.payload[0] = byte;
+            ++frame.length;
+            _state = _remaining != 0u ? State::CollectPayload : State::WaitTerminator;
+        }
+        return false;
+
+    case State::CollectPayload:
+        if (frame.header == 0u && byte != 0u) {
+            _error = Error::Malformed;
+            _state = State::Resync;
+            _terms = terminator ? 1u : 0u;
+            return false;
         }
         frame.payload[msg::payloadSize(frame.length)] = byte;
         ++frame.length;
-        if (byte == Physical::TERM_BYTE)
-            ++_terms;
-        else
-            _terms = 0;
-        return tryComplete();
+        if (--_remaining == 0u)
+            _state = State::WaitTerminator;
+        return false;
 
-    // После overflow: только поиск `0xFF×3`, кадр не собираем.
-    case State::Resync:
-        if (byte == Physical::TERM_BYTE) {
-            if (++_terms >= Physical::TERM_COUNT) {
-                _state = State::WaitHeader;
-                _terms = 0;
-            }
-        } else {
+    case State::WaitTerminator:
+        if (terminator)
+            return ++_terms == Physical::TERM_COUNT && complete();
+        break;
+
+    case State::CollectTerminated:
+        if (terminator)
+            return ++_terms == Physical::TERM_COUNT && complete();
+        if (msg::payloadSize(frame.length) + _terms >= RxFrame::MAX_PAYLOAD) {
+            _error = Error::Overflow;
+            _state = State::Resync;
+            _terms = 0;
+            return false;
+        }
+        while (_terms != 0u) {
+            frame.payload[msg::payloadSize(frame.length)] = Physical::TERM_BYTE;
+            ++frame.length;
+            --_terms;
+        }
+        frame.payload[msg::payloadSize(frame.length)] = byte;
+        ++frame.length;
+        return false;
+
+    case State::SkipPayload:
+        if (--_remaining == 0u) {
+            // Consume the expected terminator before accepting another header.
+            _state = State::Resync;
             _terms = 0;
         }
-        break;
+        return false;
 
-    default:
-        break;
+    case State::Resync:
+        if (!terminator)
+            _terms = 0;
+        else if (++_terms == Physical::TERM_COUNT)
+            _state = State::WaitHeader;
+        return false;
     }
+
+    // A non-terminator may be the first byte of the next frame.
+    _error = Error::Malformed;
+    beginFrame(byte);
     return false;
 }
 
@@ -100,41 +171,55 @@ void TranslateMessage(const RxFrame& f, Message& out)
     }
 
     switch (h) {
+    case msg::evUser::Header: {
+        auto& e = out.emplace<msg::evUser>();
+        e.length = f.payload[0];
+        std::memcpy(e.data, f.payload + 1u, e.length);
+        return;
+    }
+    case msg::evUserComp::Header: {
+        auto& e = out.emplace<msg::evUserComp>();
+        e.route = Route{f.payload[1], f.payload[2]};
+        e.length = f.payload[0] - msg::evUserComp::RouteLength;
+        std::memcpy(e.data, f.payload + 1u + msg::evUserComp::RouteLength, e.length);
+        return;
+    }
     case msg::getString::Header: {
         msg::getString s{};
         s.length = msg::payloadSize(f.length);
         if (s.length > 0u)
             std::memcpy(s.chars, f.payload, s.length);
-        if (s.length < RxFrame::MAX_PAYLOAD)
-            s.chars[s.length] = '\0';
         out = s;
         return;
     }
     case msg::getNumeric::Header: {
-        msg::getNumeric n{};
-        std::memcpy(&n.value, f.payload, msg::payloadSize(msg::getNumeric::Length));
-        out = n;
+        const uint32_t bits = uint32_t(f.payload[0])
+            | (uint32_t(f.payload[1]) << 8) | (uint32_t(f.payload[2]) << 16)
+            | (uint32_t(f.payload[3]) << 24);
+        const auto value = bits <= 0x7fffffffu ? static_cast<int32_t>(bits)
+            : -1 - static_cast<int32_t>(~bits);
+        out = msg::getNumeric{value};
         return;
     }
     case msg::evTouch::Header:
         out = msg::evTouch{
-            .route = Route{f.payload[0], f.payload[1]},
-            .state = static_cast<TouchState>(f.payload[2]),
+            Route{f.payload[0], f.payload[1]},
+            static_cast<TouchState>(f.payload[2]),
         };
         return;
     case static_cast<uint8_t>(msg::evTouchXY::Mode::Awake):
     case static_cast<uint8_t>(msg::evTouchXY::Mode::Sleep):
         out = msg::evTouchXY{
-            .mode = static_cast<msg::evTouchXY::Mode>(h),
-            .pos = Point{
+            static_cast<msg::evTouchXY::Mode>(h),
+            Point{
                 static_cast<Coord>((uint16_t(f.payload[0]) << 8) | f.payload[1]),
                 static_cast<Coord>((uint16_t(f.payload[2]) << 8) | f.payload[3]),
             },
-            .state = static_cast<TouchState>(f.payload[4]),
+            static_cast<TouchState>(f.payload[4]),
         };
         return;
     case msg::evPage::Header:
-        out = msg::evPage{.page = f.payload[0]};
+        out = msg::evPage{f.payload[0]};
         return;
     case static_cast<uint8_t>(msg::evTransparent::Code::BlockComplete):
     case static_cast<uint8_t>(msg::evTransparent::Code::ReadyToReceive):
@@ -196,6 +281,7 @@ TxFramer::Status TxFramer::tick(BIF::IByteStream& stream) noexcept {
         if (w == 0u)
             return Status::WaitTxSpace;
         _pos += w;
+        _totalWritten += w;
         if (_pos >= frame.length) {
             reset();
             return Status::OK;
@@ -207,6 +293,7 @@ TxFramer::Status TxFramer::tick(BIF::IByteStream& stream) noexcept {
         if (w == 0u)
             return Status::WaitTxSpace;
         _pos += w;
+        _totalWritten += w;
         if (_pos >= _rawLen) {
             reset();
             return Status::OK;
@@ -270,6 +357,7 @@ bool Gateway::transmit(MISC::time_t now_ms, MISC::time_t timeout_ms) noexcept {
         return true;
     }
 
+    const auto writtenBefore = totalWritten();
     const TxFramer::Status txSt = _txFramer.tick(_stream);
     switch (txSt) {
     case TxFramer::Status::Closed:
@@ -280,6 +368,8 @@ bool Gateway::transmit(MISC::time_t now_ms, MISC::time_t timeout_ms) noexcept {
         return false;
 
     case TxFramer::Status::WaitTxSpace:
+        if (totalWritten() != writtenBefore)
+            _txStallTimer.stop();
         _txStallTimer.startOnce(now_ms, timeout_ms);
         if (_txStallTimer.timedOut(now_ms)) {
             _txFramer.reset();
@@ -296,6 +386,18 @@ bool Gateway::transmit(MISC::time_t now_ms, MISC::time_t timeout_ms) noexcept {
     }
 
     return true;
+}
+
+void Gateway::cancelTransmit() noexcept {
+    _txFramer.reset();
+    _txStallTimer.stop();
+    _stream.purgeOutput();
+}
+
+void Gateway::resetReceive() noexcept {
+    _rxFramer.reset();
+    _stream.purge();
+    _stream.clearErrors();
 }
 
 bool Gateway::writeTransparentRaw(const uint8_t* data, size_t len) noexcept {
@@ -315,34 +417,43 @@ bool Gateway::writeTransparentRaw(const uint8_t* data, size_t len) noexcept {
     return true;
 }
 
-bool Gateway::receive(Message& out) {
-    if (_stream.getStatus() == BIF::IByteStream::Status::OverFlowRX) {
-        recoverStreamRxOverFlow();
+bool Gateway::receive(Message& out, MISC::time_t now_ms, MISC::time_t timeout_ms,
+    std::size_t& byteBudget) {
+    const auto streamStatus = _stream.getStatus();
+    if (streamStatus != BIF::IByteStream::Status::OK) {
+        onStreamReadFault(streamStatus);
         return false;
     }
 
-    while (_stream.available() > 0u) {
-        uint8_t b = 0;
-        const size_t n = _stream.read(&b, 1u);
-        if (n != 1u) {
-            if (_stream.getStatus() != BIF::IByteStream::Status::OK)
-                onStreamReadFault(_stream.getStatus());
-            break;
+    if (_rxFramer.pending() && now_ms - _lastRxByteAt >= timeout_ms) {
+        _rxFramer.reset();
+        _status = Status::RxTimeout;
+        return false;
+    }
+
+    while (byteBudget != 0u && _stream.available() > 0u) {
+        uint8_t byte = 0;
+        const std::size_t count = _stream.read(&byte, 1u);
+        if (_stream.getStatus() != BIF::IByteStream::Status::OK) {
+            onStreamReadFault(_stream.getStatus());
+            return false;
         }
-        if (_rxFramer.appendByte(b)) {
+        if (count == 0u)
+            break;
+        --byteBudget;
+        _lastRxByteAt = now_ms;
+        if (_rxFramer.appendByte(byte)) {
             clearError();
-            if (_stream.getStatus() == BIF::IByteStream::Status::DataError)
-                _stream.clearErrors();
             TranslateMessage(_rxFramer.frame, out);
             misc::printRxLine(_rxFramer.frame, out);
             return true;
         }
-        if (_rxFramer.getOverflowReport())
-            _status = Status::RxOverflow;
+        const auto error = _rxFramer.takeError();
+        if (error != RxFramer::Error::None) {
+            _status = error == RxFramer::Error::Overflow ? Status::RxOverflow : Status::RxMalformed;
+            return false;
+        }
     }
-
-    if (_stream.getStatus() == BIF::IByteStream::Status::OverFlowRX)
-        recoverStreamRxOverFlow();
     return false;
 }
 

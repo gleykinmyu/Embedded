@@ -2,6 +2,15 @@
 
 namespace nex {
 
+bool attr::Base::releaseMirrorBuffer(MirrorWrite& mirror) const noexcept {
+    if (mirror.state != MirrorState::Pending)
+        return true;
+    if (_parent.page.app.pumpUntilIdle())
+        return true;
+    _parent.page.app.onStatus(appErrorFrom(Session::Status::Timeout), {_parent.page.ID, _parent.id()});
+    return false;
+}
+
 void attr::Base::pushCmdAssignText(const char* text, cmd::assign::Text::Op op) const noexcept
 {
     if (!_parent.canAccess()) {
