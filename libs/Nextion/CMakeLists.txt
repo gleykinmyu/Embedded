@@ -36,3 +36,25 @@ if(BUILD_TESTING AND NEXTION_BUILD_FULL)
     set_target_properties(nextion_native_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
     add_test(NAME nextion.native COMMAND nextion_native_tests)
 endif()
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_library(nextion_linux STATIC linux/nexPosixSerial.cpp)
+    target_link_libraries(nextion_linux PUBLIC Nextion::Event)
+    set_target_properties(nextion_linux PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
+    add_library(Nextion::Linux ALIAS nextion_linux)
+    if(BUILD_TESTING)
+        add_executable(nextion_serial_tests tests/serial.cpp)
+        target_link_libraries(nextion_serial_tests PRIVATE Nextion::Linux)
+        add_test(NAME nextion.serial COMMAND nextion_serial_tests)
+        set_tests_properties(nextion.serial PROPERTIES TIMEOUT 5)
+    endif()
+endif()
+
+set(NEXTION_HMI_INPUT "" CACHE FILEPATH "Optional HMI to generate into the build directory")
+if(NEXTION_HMI_INPUT)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_custom_target(nextion_hmi
+        COMMAND ${CMAKE_COMMAND} -E env PYTHONDONTWRITEBYTECODE=1 ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/syncHMI/hmi2config.py"
+                -i "${NEXTION_HMI_INPUT}" -o "${CMAKE_CURRENT_BINARY_DIR}/nexHmiConfig.hpp"
+        VERBATIM)
+endif()
