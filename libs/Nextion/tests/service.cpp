@@ -96,6 +96,41 @@ void checkRecovery() {
     CHECK(app.results.back() == App::Result::Cancelled);
 }
 
+void checkTransferDeadlinePhases() {
+    using Result = App::Result;
+    const uint8_t sample = 42;
+    for (bool stallWrite : {false, true}) {
+        MockStream stream;
+        stream.writeBudget = 200;
+        App app(stream);
+        nex::AppEeprom(app).write_t(0, &sample, 1);
+        app.update();
+        stream.rx = {0xfe, 0xff, 0xff, 0xff};
+        app.update();
+        if (stallWrite)
+            stream.writeBudget = 0;
+        app.update();
+        ticks += 21;
+        app.update();
+        CHECK(app.results.size() == 1);
+        CHECK(app.results[0] == (stallWrite ? Result::TxError : Result::Timeout));
+    }
+
+    MockStream stream;
+    stream.writeBudget = 200;
+    App app(stream);
+    CHECK(app.assumeBkcmdAfterSync(nex::BkCmd::Off));
+    uint8_t data[2]{};
+    nex::AppEeprom(app).read_t(0, data, sizeof(data));
+    app.update();
+    stream.rx = {sample};
+    app.update();
+    CHECK(data[0] == sample && app.results.empty());
+    ticks += 21;
+    app.update();
+    CHECK(app.results == std::vector<Result>{Result::Timeout});
+}
+
 void checkFilePackets() {
     MockStream stream;
     stream.writeBudget = 9000;
@@ -213,6 +248,7 @@ int main() {
     checkTransparent();
     checkRaw();
     checkRecovery();
+    checkTransferDeadlinePhases();
     checkFilePackets();
     checkUpload();
     checkUploadRejection();
