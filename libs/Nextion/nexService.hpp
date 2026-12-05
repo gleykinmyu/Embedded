@@ -2,6 +2,7 @@
 
 #include "nexEvent.hpp"
 #include "service/nexServiceSession.hpp"
+#include "service/nexTftUpload.hpp"
 
 namespace nex {
 

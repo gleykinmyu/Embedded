@@ -91,10 +91,124 @@ void checkRecovery() {
     CHECK(app.results.back() == App::Result::Cancelled);
 }
 
+void checkFilePackets() {
+    MockStream stream;
+    stream.writeBudget = 9000;
+    App app(stream);
+    nex::AppFileSystem files(app);
+    std::vector<uint8_t> data(4097, 0x42);
+    files.file_write_t("\"ram/file.bin\"", data.data(), static_cast<uint32_t>(data.size()));
+    app.update();
+    const auto preamble = stream.tx.size();
+    stream.rx = {0xfe, 0xff, 0xff, 0xff};
+    app.update();
+    app.update();
+    CHECK(stream.tx.size() == preamble + 12);
+    CHECK(stream.tx[preamble] == 0x3a && stream.tx[preamble + 11] == 0x10);
+    app.update();
+    CHECK(stream.tx.size() == preamble + 12 + 4096);
+    stream.rx = {0x05};
+    app.update();
+    app.update();
+    const auto second = preamble + 12 + 4096;
+    CHECK(stream.tx[second + 8] == 1 && stream.tx[second + 10] == 1);
+    stream.rx = {0x05, 0xfd, 0xff, 0xff, 0xff};
+    app.update();
+    CHECK(app.results.back() == App::Result::Success);
+}
+
+class Image final : public nex::TftSource {
+public:
+    std::size_t read(uint8_t* out, std::size_t capacity) noexcept override {
+        const auto length = std::min<std::size_t>(capacity, 37);
+        for (std::size_t i = 0; i < length; ++i)
+            out[i] = static_cast<uint8_t>(consumed++);
+        return length;
+    }
+    std::size_t consumed = 0;
+};
+
+void connectReply(MockStream& stream, const std::string& model) {
+    const std::string reply = "comok 1,38024-0," + model + ",99,61488,SERIAL,16777216";
+    stream.rx.insert(stream.rx.end(), reply.begin(), reply.end());
+    stream.rx.insert(stream.rx.end(), {0xff, 0xff, 0xff});
+}
+
+nex::TftUpload::BaudResult setBaud(void* context, uint32_t baud) noexcept {
+    static_cast<std::vector<uint32_t>*>(context)->push_back(baud);
+    return nex::TftUpload::BaudResult::Ready;
+}
+
+void checkUpload() {
+    MockStream stream;
+    stream.writeBudget = 10000;
+    App app(stream);
+    Image image;
+    nex::TftUpload upload(image);
+    std::vector<uint32_t> speeds;
+    CHECK(upload.enqueue(app, 4099, {"NX4024T032_011R", 9600, 115200, 200, setBaud, &speeds}));
+    CHECK(!upload.enqueue(app, 1, {}));
+    app.requestCurrentPage();
+    app.update();
+    connectReply(stream, "NX4024T032_011R");
+    app.update();
+    app.update();
+    CHECK(speeds == std::vector<uint32_t>{115200});
+    const std::string wire(stream.tx.begin(), stream.tx.end());
+    CHECK(wire.find("connect") != std::string::npos);
+    CHECK(wire.find("whmi-wri 4099,115200,0") != std::string::npos);
+    const auto headerSize = stream.tx.size();
+    stream.rx = {0x05};
+    for (unsigned i = 0; i < 160; ++i)
+        app.update();
+    CHECK(image.consumed == 4096 && upload.acknowledged() == 0 && upload.busy());
+    CHECK(stream.tx.size() == headerSize + 4096);
+    stream.rx = {0x05};
+    for (unsigned i = 0; i < 5; ++i)
+        app.update();
+    CHECK(image.consumed == 4099 && upload.acknowledged() == 4096);
+    CHECK(stream.tx.size() == headerSize + 4099);
+    stream.rx = {0x05};
+    app.update();
+    app.update();
+    CHECK((speeds == std::vector<uint32_t>{115200, 9600}));
+    stream.rx = {0x88, 0xff, 0xff, 0xff};
+    app.update();
+    CHECK(upload.acknowledged() == 4099 && !upload.busy());
+    CHECK(app.results == std::vector<App::Result>{App::Result::Success});
+    app.update();
+    CHECK(app.results.back() == App::Result::Sent);
+}
+
+void checkUploadRejection() {
+    MockStream stream;
+    stream.writeBudget = 300;
+    App app(stream);
+    Image image;
+    nex::TftUpload upload(image);
+    const nex::TftUpload::Options options{"NX4024T032_011R", 9600, 9600};
+    CHECK(upload.enqueue(app, 16, options));
+    app.update();
+    connectReply(stream, "NX3224T024");
+    app.update();
+    CHECK(app.results.back() == App::Result::PanelError && !upload.busy());
+    const std::string wire(stream.tx.begin(), stream.tx.end());
+    CHECK(wire.find("whmi-wri") == std::string::npos && image.consumed == 0);
+    CHECK(app.resumeServicesAfterSync());
+    CHECK(upload.enqueue(app, 16, options));
+    app.update();
+    ticks += 20;
+    app.update();
+    CHECK(app.results.back() == App::Result::Timeout && !upload.busy());
+}
+
 } // namespace
 
 int main() {
     checkTransparent();
     checkRaw();
     checkRecovery();
+    checkFilePackets();
+    checkUpload();
+    checkUploadRejection();
 }

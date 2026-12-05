@@ -1,4 +1,5 @@
 #include "nexServiceSession.hpp"
+#include "nexTftUpload.hpp"
 
 #include <algorithm>
 #include "../core/nexGateway.hpp"
@@ -18,6 +19,9 @@ uint32_t crcByte(uint32_t value, uint8_t byte, uint32_t polynomial) noexcept {
 
 bool ServiceSession::accepts(const Transaction& tx) const noexcept {
     const auto spec = tx.command().transfer();
+    if (tx.kind == Transaction::Kind::TftUpload)
+        return !blocked_ && spec.mode == Command::TransferMode::Upload
+            && tx.upload() != nullptr && tx.upload()->busy();
     if (blocked_ || spec.count == 0)
         return false;
     if (tx.kind == Transaction::Kind::RawDataRx)
@@ -49,6 +53,8 @@ bool ServiceSession::startFilePacket(Gateway& gateway, uint32_t count) noexcept 
 ServiceHooks::Outcome ServiceSession::step(const Transaction& tx, Gateway& gateway,
     BIF::IByteStream& stream, MISC::time_t now, MISC::time_t timeout,
     std::optional<Message>& event) noexcept {
+    if (tx.kind == Transaction::Kind::TftUpload)
+        return tx.upload()->step(gateway, stream, now, timeout, event);
     if (!stream.isOpen() || stream.getStatus() != BIF::IByteStream::Status::OK)
         return Outcome::Transport;
     if (!gateway.isTxIdle())
@@ -149,7 +155,14 @@ ServiceHooks::Outcome ServiceSession::step(const Transaction& tx, Gateway& gatew
     return timer_.timedOut(now) ? Outcome::Timeout : Outcome::Pending;
 }
 
-void ServiceSession::finish(bool uncertain) noexcept {
+void ServiceSession::finish(const Transaction& tx, bool uncertain) noexcept {
+    if (tx.kind == Transaction::Kind::TftUpload && tx.upload())
+        tx.upload()->busy_ = false;
+    reset();
+    blocked_ = blocked_ || uncertain;
+}
+
+void ServiceSession::reset() noexcept {
     phase_ = Phase::Preamble;
     timer_.stop();
     received_ = 0;
@@ -158,7 +171,6 @@ void ServiceSession::finish(bool uncertain) noexcept {
     trailerBytes_ = 0;
     packet_ = 0;
     packetBytes_ = 0;
-    blocked_ = blocked_ || uncertain;
 }
 
 } // namespace nex::detail

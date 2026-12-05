@@ -10,10 +10,11 @@ public:
     bool accepts(const Transaction& tx) const noexcept override;
     Outcome step(const Transaction& tx, Gateway& gateway, BIF::IByteStream& stream,
         MISC::time_t now, MISC::time_t timeout, std::optional<Message>& event) noexcept override;
-    void finish(bool uncertain) noexcept override;
-    void resync() noexcept override { finish(false); blocked_ = false; }
+    void finish(const Transaction& tx, bool uncertain) noexcept override;
+    void resync() noexcept override { reset(); blocked_ = false; }
 
 private:
+    void reset() noexcept;
     bool startFilePacket(Gateway& gateway, uint32_t count) noexcept;
     enum class Phase : uint8_t { Preamble, Ready, Sending, Done, Reading, FileHeader, FileData, FileAck };
     Phase phase_ = Phase::Preamble;

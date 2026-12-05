@@ -84,6 +84,7 @@ bool Session::pollTimeout(Gateway& gateway, MISC::time_t now_ms, MISC::time_t ti
     switch (tx->kind) {
     case Transaction::Kind::TransparentTx:
     case Transaction::Kind::RawDataRx:
+    case Transaction::Kind::TftUpload:
         return false;
 
     case Transaction::Kind::Command:

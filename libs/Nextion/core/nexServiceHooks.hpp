@@ -20,7 +20,7 @@ public:
     virtual bool accepts(const Transaction& tx) const noexcept = 0;
     virtual Outcome step(const Transaction& tx, Gateway& gateway, BIF::IByteStream& stream,
         MISC::time_t now, MISC::time_t timeout, std::optional<Message>& event) noexcept = 0;
-    virtual void finish(bool uncertain) noexcept = 0;
+    virtual void finish(const Transaction& tx, bool uncertain) noexcept = 0;
     virtual void resync() noexcept = 0;
 };
 

@@ -23,6 +23,7 @@ const char* cstr(Transaction::Kind kind) noexcept {
     case Transaction::Kind::GetString: return "GetS";
     case Transaction::Kind::TransparentTx: return "TxRaw";
     case Transaction::Kind::RawDataRx: return "RxRaw";
+    case Transaction::Kind::TftUpload: return "TftUpload";
     default: return "?";
     }
 }
@@ -182,7 +183,13 @@ void Application::finish(Result result, const std::optional<Message>& message) n
     }
     if (tx->isTransfer()) {
         if (auto* service = serviceHooks())
-            service->finish(result != Result::Success && result != Result::SerializeError);
+            service->finish(*tx, result != Result::Success && result != Result::SerializeError);
+    }
+    if (tx->kind == Transaction::Kind::TftUpload && result == Result::Success) {
+        _currentPage = 0xff;
+        _statusMayBePending = false;
+        if (auto* requests = requestHooks())
+            requests->resync();
     }
     _session.end(result == Result::Success || result == Result::Sent);
     defer(notice);

@@ -51,7 +51,7 @@ struct AttrRef {
      */
     class Command {
     public:
-        enum class TransferMode : uint8_t { None, Tx, Rx, FileTx };
+        enum class TransferMode : uint8_t { None, Tx, Rx, FileTx, Upload };
         struct Transfer {
             TransferMode mode = TransferMode::None;
             uint32_t count = 0;

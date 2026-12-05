@@ -11,6 +11,8 @@
 
 namespace nex {
 
+class TftUpload;
+
 enum class MirrorState : uint8_t { Unknown, Pending, Sent, Confirmed, Invalid };
 
 struct MirrorWrite {
@@ -26,6 +28,7 @@ struct Transaction {
         GetString,
         TransparentTx,
         RawDataRx,
+        TftUpload,
     };
 
     Kind kind = Kind::Command;
@@ -60,8 +63,13 @@ public:
         return const_cast<uint8_t*>(txBuffer());
     }
 
+    void bindUpload(TftUpload& upload) noexcept { binding_ = &upload; }
+    [[nodiscard]] TftUpload* upload() const noexcept {
+        return const_cast<TftUpload*>(static_cast<const TftUpload*>(binding_));
+    }
+
     [[nodiscard]] bool isTransfer() const noexcept {
-        return kind == Kind::TransparentTx || kind == Kind::RawDataRx;
+        return kind == Kind::TransparentTx || kind == Kind::RawDataRx || kind == Kind::TftUpload;
     }
 
     Transaction() noexcept = default;
