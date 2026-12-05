@@ -73,7 +73,7 @@ bool TftUpload::enqueue(Application& app, uint32_t bytes, Options options) noexc
 
 bool TftUpload::validConnection() const noexcept {
     std::string_view reply(reinterpret_cast<const char*>(buffer_), replySize_);
-    constexpr std::string_view prefix("comok ");
+    constexpr std::string_view prefix("comok ", 6);
     if (reply.substr(0, prefix.size()) != prefix)
         return false;
     reply.remove_prefix(prefix.size());

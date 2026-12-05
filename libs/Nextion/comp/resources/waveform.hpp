@@ -58,7 +58,8 @@ struct WaveformChannels {
         {
             if (!_owner.canAccess())
                 return false;
-            Transaction tx{cmd::WaveForm::addT(_owner.id(), _index, byteCount),
+            const auto command = cmd::WaveForm::addT(_owner.id(), _index, byteCount);
+            Transaction tx{command,
                 {_owner.page.ID, _owner.id()}, 0u, Transaction::Kind::TransparentTx};
             tx.bindTx(samples);
             return _owner.page.app.enqueue(tx);

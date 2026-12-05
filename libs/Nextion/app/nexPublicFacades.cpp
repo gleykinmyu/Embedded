@@ -46,13 +46,15 @@ void AppEeprom::read(const AttrRef& destVariable, uint32_t eepromStart) const no
 }
 
 void AppEeprom::write_t(uint32_t eepromStart, const uint8_t* buffer, uint32_t byteCount) const noexcept {
-    Transaction tx{cmd::Eeprom::writeT(eepromStart, byteCount), 0u, 0u, 0u, Transaction::Kind::TransparentTx};
+    const auto command = cmd::Eeprom::writeT(eepromStart, byteCount);
+    Transaction tx{command, 0u, 0u, 0u, Transaction::Kind::TransparentTx};
     tx.bindTx(buffer);
     _app.enqueue(tx);
 }
 
 void AppEeprom::read_t(uint32_t eepromStart, uint8_t* buffer, uint32_t byteCount) const noexcept {
-    Transaction tx{cmd::Eeprom::readT(eepromStart, byteCount), 0u, 0u, 0u, Transaction::Kind::RawDataRx};
+    const auto command = cmd::Eeprom::readT(eepromStart, byteCount);
+    Transaction tx{command, 0u, 0u, 0u, Transaction::Kind::RawDataRx};
     tx.bindRx(buffer);
     _app.enqueue(tx);
 }
@@ -77,13 +79,15 @@ void AppFileSystem::file_create(const char* pathQuoted, uint32_t reservedSize) c
 
 void AppFileSystem::file_read_t(const char* pathQuoted, uint32_t offset, uint8_t* buffer, uint32_t byteCount,
     uint32_t crcOption) const noexcept {
-    Transaction tx{cmd::File::read(pathQuoted, offset, byteCount, crcOption), 0u, 0u, 0u, Transaction::Kind::RawDataRx};
+    const auto command = cmd::File::read(pathQuoted, offset, byteCount, crcOption);
+    Transaction tx{command, 0u, 0u, 0u, Transaction::Kind::RawDataRx};
     tx.bindRx(buffer);
     _app.enqueue(tx);
 }
 
 void AppFileSystem::file_write_t(const char* pathQuoted, const uint8_t* buffer, uint32_t byteCount) const noexcept {
-    Transaction tx{cmd::File::writeT(pathQuoted, byteCount), 0u, 0u, 0u, Transaction::Kind::TransparentTx};
+    const auto command = cmd::File::writeT(pathQuoted, byteCount);
+    Transaction tx{command, 0u, 0u, 0u, Transaction::Kind::TransparentTx};
     tx.bindTx(buffer);
     _app.enqueue(tx);
 }

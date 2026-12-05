@@ -1,10 +1,16 @@
 #include "nexService.hpp"
 #include "mockStream.hpp"
 
+#include <cstdio>
 #include <cstdlib>
 #include <string>
 
-#define CHECK(condition) do { if (!(condition)) std::abort(); } while (false)
+#define CHECK(condition) do { \
+    if (!(condition)) { \
+        std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #condition); \
+        std::abort(); \
+    } \
+} while (false)
 
 namespace {
 
