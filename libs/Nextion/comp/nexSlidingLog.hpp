@@ -55,7 +55,12 @@ public:
             flush();
             _pumping = false;
         }
-        pumpScrollSample();
+    }
+
+    template<class Requests>
+    void tick(Requests& requests) noexcept {
+        tick();
+        pumpScrollSample(requests);
     }
 
     void onTouch(const msg::evTouch& e) override
@@ -86,7 +91,8 @@ public:
     }
 
 private:
-    void pumpScrollSample() noexcept
+    template<class Requests>
+    void pumpScrollSample(Requests& requests) noexcept
     {
         if (!_scrollSamplePending)
             return;
@@ -94,8 +100,8 @@ private:
         if (dt < 0)
             return;
         _scrollSamplePending = false;
-        (void)this->page.app.get(this->val_y);
-        (void)this->page.app.get(this->maxval_y);
+        (void)requests.get(this->val_y);
+        (void)requests.get(this->maxval_y);
     }
 
     /** Указатели в кольцо живы до `pumpUntilIdle`; `write` в это время отсекается `_pumping`. */

@@ -28,9 +28,9 @@ protected:
 };
 
 /** HMI UI: страницы приложения + служебные клавиатуры keybdA/keybdB. */
-class Application : public nex::AppUI<nex::hmi::kPageCount> {
+class Application : public nex::FullUI<nex::hmi::kPageCount> {
 public:
-    using AppUI = nex::AppUI<nex::hmi::kPageCount>;
+    using AppUI = nex::FullUI<nex::hmi::kPageCount>;
 
     explicit Application(BIF::IByteStream& stream, nex::Rect screen, nex::AppTiming timing) noexcept;
 

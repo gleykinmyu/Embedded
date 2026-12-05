@@ -59,7 +59,7 @@ void Application::update() noexcept
 {
     AppUI::update();
     memstat::trackFreeMin();
-    _page.cnsl.tick();
+    _page.cnsl.tick(*this);
 
     const uint32_t now = nowMs();
     if ((now - _statusBarTickMs) < 1000u) {

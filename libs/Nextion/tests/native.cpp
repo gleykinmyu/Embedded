@@ -1,3 +1,4 @@
+#include "nexFull.hpp"
 #include "app/nexApplication.hpp"
 #include "core/nexUserEventReader.hpp"
 #include "examples/example2/app.hpp"
@@ -295,9 +296,9 @@ void checkRxBudget() {
     CHECK(stream.rx.size() == 5);
 }
 
-class EventTestApp : public nex::AppUI<1> {
+class EventTestApp : public nex::FullUI<1> {
 public:
-    explicit EventTestApp(MockStream& stream) : AppUI(stream, {320, 240}, {clockMs, 20}) {}
+    explicit EventTestApp(MockStream& stream) : nex::FullUI<1>(stream, {320, 240}, {clockMs, 20}) {}
 
     struct TestPage : nex::Page<1> {
         struct TestComponent : nex::Component {
@@ -405,9 +406,9 @@ void checkUserEvents() {
 
 void checkTypedGetOrder() {
     MockStream stream;
-    nex::Application app(stream, {320, 240}, {clockMs, 20});
+    nex::FullApplication app(stream, {320, 240}, {clockMs, 20});
     MockStream anotherStream;
-    nex::Application another(anotherStream, {320, 240}, {clockMs, 20});
+    nex::FullApplication another(anotherStream, {320, 240}, {clockMs, 20});
     CHECK(!another.get(app.sys[0]));
 
     app.sys[0] = 100;
@@ -430,10 +431,10 @@ void checkTypedGetOrder() {
     CHECK(std::equal(lastSet.begin(), lastSet.end(), stream.tx.begin() + beforeResponse.size()));
 }
 
-class CallbackTestApp : public nex::Application {
+class CallbackTestApp : public nex::FullApplication {
 public:
     explicit CallbackTestApp(MockStream& stream)
-        : Application(stream, {320, 240}, {clockMs, 20}), stream_(stream) {}
+        : nex::FullApplication(stream, {320, 240}, {clockMs, 20}), stream_(stream) {}
 
     std::vector<uint8_t> eventValues;
     std::vector<uint8_t> pages;
@@ -499,9 +500,9 @@ void checkTxStallProgress() {
     CHECK(gateway.getStatus() == nex::Gateway::Status::StreamTxError);
 }
 
-class CompletionTestApp : public nex::Application {
+class CompletionTestApp : public nex::FullApplication {
 public:
-    explicit CompletionTestApp(MockStream& stream) : Application(stream, {320, 240}, {clockMs, 20}) {}
+    explicit CompletionTestApp(MockStream& stream) : nex::FullApplication(stream, {320, 240}, {clockMs, 20}) {}
     std::vector<Result> results;
     std::vector<int32_t> responses;
     void onCompletion(const Completion& c) noexcept override { results.push_back(c.result); }
@@ -662,6 +663,7 @@ int main() {
     std::printf("Slot %zu/%zu\n", nex::detail::TransactionQueue::kSlotSize,
         nex::detail::TransactionQueue::kSlotAlignment);
     printLayout<nex::Message>("Message");
-    printLayout<nex::Application>("Application");
+    printLayout<nex::Application>("Event Application");
+    printLayout<nex::FullApplication>("Full Application");
     printLayout<nex::detail::RequestSession>("RequestSession");
 }

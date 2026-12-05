@@ -174,8 +174,6 @@ public:
         return describeRead(detail::ReadKind::Numeric);
     }
 
-    void get() noexcept { (void)_parent.page.app.get(*this); }
-
     Num(const Num&) = delete;
     Num& operator=(const Num&) = delete;
     Num(Num&&) = delete;
@@ -207,8 +205,6 @@ public:
     [[nodiscard]] detail::AttributeRead readRequest() const noexcept {
         return describeRead(detail::ReadKind::Numeric);
     }
-
-    void get() noexcept { (void)_parent.page.app.get(*this); }
 
     NumRO(const NumRO&) = delete;
     NumRO& operator=(const NumRO&) = delete;
@@ -274,8 +270,6 @@ public:
         return describeRead(detail::ReadKind::Text);
     }
 
-    void get() noexcept { (void)_parent.page.app.get(*this); }
-
     String(const String&) = delete;
     String& operator=(const String&) = delete;
     String(String&&) = delete;
@@ -307,8 +301,6 @@ public:
     [[nodiscard]] detail::AttributeRead readRequest() const noexcept {
         return describeRead(detail::ReadKind::Text);
     }
-
-    void get() noexcept { (void)_parent.page.app.get(*this); }
 
     StringRO(const StringRO&) = delete;
     StringRO& operator=(const StringRO&) = delete;

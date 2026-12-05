@@ -54,7 +54,6 @@ public:
     [[nodiscard]] constexpr operator const Literal&() const noexcept { return name; }
 
     /** `get <sysname>`; ответ — `Application::onResponse(response, Route::sysVar(), tag)`, зеркало — в base. */
-    void get() noexcept;
     [[nodiscard]] detail::AttributeRead readRequest() const noexcept;
 
 protected:

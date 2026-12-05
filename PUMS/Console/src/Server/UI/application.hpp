@@ -12,9 +12,9 @@ namespace segment {
 using namespace nex::comp;
 
 /** Nextion 4.3": page0.cnsl — CLI (UART), StatusBar снизу. */
-class Application : public nex::AppUI<nex::hmi::kPageCount> {
+class Application : public nex::FullUI<nex::hmi::kPageCount> {
 public:
-    using AppUI = nex::AppUI<nex::hmi::kPageCount>;
+    using AppUI = nex::FullUI<nex::hmi::kPageCount>;
 
     explicit Application(BIF::IByteStream& stream, nex::Rect screen, nex::AppTiming timing) noexcept;
 

@@ -9,10 +9,6 @@ SysVarBase::SysVarBase(Application& app, const Literal& sysName, uint8_t routeTa
     , _app(app)
 {}
 
-void SysVarBase::get() noexcept {
-    (void)_app.get(*this);
-}
-
 detail::AttributeRead SysVarBase::readRequest() const noexcept {
     return {target(), Route::sysVar(), tag, detail::ReadKind::Numeric, _app};
 }

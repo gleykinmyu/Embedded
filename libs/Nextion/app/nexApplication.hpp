@@ -11,7 +11,7 @@
 #include "nexErrors.hpp"
 #include "nexApplicationFacades.hpp"
 #include "nexSysVars.hpp"
-#include "../full/nexRequestSession.hpp"
+#include "../core/nexRequestHooks.hpp"
 
 namespace nex {
 
@@ -58,11 +58,6 @@ public:
     /** Поставить `Transaction` в очередь `Session`; при `QueueFull` — обслуживает протокол до stall-timeout (`getTimeout()`). */
     void enqueue(Transaction tx) noexcept;
 
-    /** Запросить значение. true означает только принятие в очередь. */
-    template<class Attr>
-    [[nodiscard]] auto get(const Attr& attr) noexcept -> decltype((void)attr.readRequest(), bool{}) {
-        return requestAttribute(attr.readRequest());
-    }
     /** Неблокирующая постановка: одна попытка без `update()`. `false` при `QueueFull` — без `onStatus`; иная ошибка Session → `onStatus`. */
     bool tryEnqueue(Transaction tx) noexcept;
 
@@ -88,9 +83,6 @@ public:
 
     /** Вызывается один раз после освобождения слота операции. */
     virtual void onCompletion(const Completion&) noexcept {}
-
-    /** После внешней синхронизации линии и панели. Требует пустой FIFO. */
-    [[nodiscard]] bool resumeReadsAfterSync() noexcept;
 
     /** Последняя ошибка, до явного clearErrors(). */
     [[nodiscard]] const msg::Status& lastError() const noexcept { return _lastError; }
@@ -164,7 +156,10 @@ protected:
     [[nodiscard]] virtual bool dispatchResponse(const Message& m, bool txIdle) noexcept;
     /** События вне активной транзакции: `0x65`, `0x66`, status вне активной транзакции, `evMsgBox`, … */
     virtual void dispatchEvent(const Message& m) noexcept;
-    [[nodiscard]] virtual detail::RequestHooks* requestHooks() noexcept { return &_requests; }
+    [[nodiscard]] virtual detail::RequestHooks* requestHooks() noexcept { return nullptr; }
+
+    [[nodiscard]] bool requestAttribute(const detail::AttributeRead& request) noexcept;
+    [[nodiscard]] bool resumeReadsAfterSync() noexcept;
 
 private:
     friend class SysVarBase;
@@ -185,7 +180,6 @@ private:
     void defer(const Notification& notice) noexcept;
     void deferStatus(msg::Status status, Route route = {}) noexcept;
     void reportStatus(msg::Status status, Route route) noexcept;
-    [[nodiscard]] bool requestAttribute(const detail::AttributeRead& request) noexcept;
     bool checkOperationAllowed(const Transaction& tx) noexcept;
     void finish(Result result, const std::optional<Message>& message = std::nullopt) noexcept;
     void processTransportFault() noexcept;
@@ -198,7 +192,6 @@ private:
 
     msg::Status _lastError{};
     Route _lastErrorRoute{};
-    detail::RequestSession _requests;
     bool _statusMayBePending = false;
     uint8_t _currentPage = 0xFFu;
     static_assert(NEX_PENDING_EVENT_CAPACITY >= 3u);
