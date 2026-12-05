@@ -32,10 +32,10 @@ namespace attr_detail {
     return AttrRef{makeCompRef(parent), attr::literal(id)};
 }
 
-inline void enqueueCmd(const Component& parent, attr::Id id, const Command& cmd,
+inline bool enqueueCmd(const Component& parent, attr::Id id, const Command& cmd,
                        Transaction::Kind kind, msg::Status::Mask awaiting) noexcept
 {
-    parent.page.app.enqueue(Transaction{cmd, parent.page.ID, parent.id(),
+    return parent.page.app.enqueue(Transaction{cmd, parent.page.ID, parent.id(),
         static_cast<uint8_t>(id), kind, awaiting});
 }
 
@@ -51,13 +51,13 @@ inline void assignNumeric(const Component& parent, attr::Id id, T value) noexcep
 }
 
 /** MCU: `assign` строкового атрибута без зеркала (только исходящая команда). */
-inline void assignText(const Component& parent, attr::Id id, const char* text) noexcept
+inline bool assignText(const Component& parent, attr::Id id, const char* text) noexcept
 {
     if (!parent.canAccess()) {
-        return;
+        return false;
     }
     const char* const p = text != nullptr ? text : "";
-    enqueueCmd(parent, id, cmd::assign::Text(makeTarget(parent, id), p, cmd::assign::Text::Op::Assign),
+    return enqueueCmd(parent, id, cmd::assign::Text(makeTarget(parent, id), p, cmd::assign::Text::Op::Assign),
         Transaction::Kind::Command, msg::kAwaitingNone);
 }
 
@@ -71,26 +71,22 @@ inline void appendText(const Component& parent, attr::Id id, const char* text) n
         Transaction::Kind::Command, msg::kAwaitingNone);
 }
 
-inline void appendText(const Component& parent, attr::Id id, const char* text, std::size_t len) noexcept
+inline bool appendText(const Component& parent, attr::Id id, const char* text, std::size_t len) noexcept
 {
     if (text == nullptr || len == 0u || !parent.canAccess()) {
-        return;
+        return false;
     }
-    enqueueCmd(parent, id,
+    return enqueueCmd(parent, id,
         cmd::assign::Text(makeTarget(parent, id), text, len, cmd::assign::Text::Op::Append),
         Transaction::Kind::Command, msg::kAwaitingNone);
 }
 
-/** Копия ответа `get` (0x70) в зеркало `buf[buf_cap]` (NUL на `buf_cap - 1`). */
-inline void copy_string_mirror(char* buf, uint16_t buf_cap, const msg::getString& response) noexcept {
-    if (buf_cap == 0u)
-        return;
-    const std::size_t cap = static_cast<std::size_t>(buf_cap) - 1u;
-    const std::size_t n = static_cast<std::size_t>(response.length);
-    const std::size_t copy = (n < cap) ? n : cap;
-    if (copy > 0u)
-        std::memcpy(buf, response.chars, copy);
-    buf[copy] = '\0';
+template<class Message, class Attr>
+bool applyTaggedValue(const Message& response, uint8_t tag, Attr& attribute) noexcept {
+    if (tag != attribute.tag())
+        return false;
+    attribute.applyResponse(response);
+    return true;
 }
 
 } // namespace attr_detail
@@ -135,6 +131,18 @@ protected:
             tag(), kind, _parent.page.app, &_parent};
     }
 
+    bool enqueueMirrored(const Command& command, MirrorWrite& mirror) const noexcept {
+        Transaction tx{command, {_parent.page.ID, _parent.id()}, tag(),
+            Transaction::Kind::Command, msg::kAwaitingNone};
+        tx.mirror = &mirror;
+        tx.revision = ++mirror.revision;
+        const bool accepted = _parent.canAccess() && _parent.page.app.enqueue(tx);
+        mirror.state = accepted ? MirrorState::Pending : MirrorState::Invalid;
+        return accepted;
+    }
+
+    [[nodiscard]] bool releaseMirrorBuffer(MirrorWrite& mirror) const noexcept;
+
     void pushCmdAssignText(const char* text, cmd::assign::Text::Op op) const noexcept;
     void pushCmdAssignTextSubtract(uint32_t n) const noexcept;
 
@@ -160,13 +168,22 @@ public:
 
     [[nodiscard]] constexpr operator T() const noexcept { return _val; }
 
+    [[nodiscard]] MirrorState mirrorState() const noexcept { return mirror_.state; }
+
+    void applyValue(T value) noexcept {
+        if (mirror_.state == MirrorState::Pending)
+            return;
+        _val = value;
+        mirror_.state = MirrorState::Confirmed;
+    }
     void applyResponse(const msg::getNumeric& response) noexcept {
-        _val = wire::fromWire<T>(response.value);
+        applyValue(wire::fromWire<T>(response.value));
     }
 
     Num& operator=(const T& v) noexcept {
-        _val = v;
-        attr_detail::assignNumeric(_parent, id, v);
+        if (enqueueMirrored(cmd::assign::Numeric(attr_detail::makeTarget(_parent, id),
+                            wire::toWire(v)), mirror_))
+            _val = v;
         return *this;
     }
 
@@ -181,6 +198,7 @@ public:
 
 private:
     T _val{};
+    MirrorWrite mirror_;
 };
 
 /** Числовой атрибут RO в NIS: зеркало и `get()`, без `operator=`. */
@@ -198,8 +216,16 @@ public:
 
     [[nodiscard]] constexpr operator T() const noexcept { return _val; }
 
+    [[nodiscard]] MirrorState mirrorState() const noexcept { return mirror_.state; }
+
+    void applyValue(T value) noexcept {
+        if (mirror_.state == MirrorState::Pending)
+            return;
+        _val = value;
+        mirror_.state = MirrorState::Confirmed;
+    }
     void applyResponse(const msg::getNumeric& response) noexcept {
-        _val = wire::fromWire<T>(response.value);
+        applyValue(wire::fromWire<T>(response.value));
     }
 
     [[nodiscard]] detail::AttributeRead readRequest() const noexcept {
@@ -213,6 +239,7 @@ public:
 
 private:
     T _val{};
+    MirrorWrite mirror_;
 };
 
 /**
@@ -238,32 +265,44 @@ public:
     [[nodiscard]] operator const char*() const noexcept { return buf; }
 
 
+    [[nodiscard]] MirrorState mirrorState() const noexcept { return mirror_.state; }
+
     void set(const char* text) noexcept {
-        if (text == nullptr) {
-            buf[0] = '\0';
-            pushCmdAssignText("", cmd::assign::Text::Op::Assign);
+        if (!releaseMirrorBuffer(mirror_) || !_parent.canAccess())
             return;
+        if (text == nullptr)
+            text = "";
+        std::size_t len = 0;
+        while (len < MaxL - 1u && text[len] != '\0')
+            ++len;
+        if (enqueueMirrored(cmd::assign::Text(attr_detail::makeTarget(_parent, id), buf,
+                            len, cmd::assign::Text::Op::Assign), mirror_)) {
+            std::memmove(buf, text, len);
+            buf[len] = '\0';
         }
-        std::strncpy(buf, text, static_cast<std::size_t>(MaxL));
-        buf[MaxL - 1u] = '\0';
-        pushCmdAssignText(buf, cmd::assign::Text::Op::Assign);
     }
 
     void clear() noexcept { set(""); }
 
     void subtract(uint32_t n) noexcept {
-        if (n == 0u)
+        if (n == 0u || !releaseMirrorBuffer(mirror_))
             return;
-        const std::size_t len = std::strlen(buf);
-        if (len <= static_cast<std::size_t>(n))
-            buf[0] = '\0';
-        else
-            buf[len - static_cast<std::size_t>(n)] = '\0';
-        pushCmdAssignTextSubtract(n);
+        if (enqueueMirrored(cmd::assign::TextSubtract(attr_detail::makeTarget(_parent, id), n), mirror_)) {
+            const auto len = std::strlen(buf);
+            buf[len > n ? len - n : 0u] = '\0';
+        }
     }
 
+    void applyValue(const char* value, std::size_t length) noexcept {
+        if (mirror_.state == MirrorState::Pending || value == nullptr)
+            return;
+        const auto copied = std::min(length, static_cast<std::size_t>(MaxL - 1u));
+        std::memmove(buf, value, copied);
+        buf[copied] = '\0';
+        mirror_.state = copied == length ? MirrorState::Confirmed : MirrorState::Invalid;
+    }
     void applyResponse(const msg::getString& response) noexcept {
-        attr_detail::copy_string_mirror(buf, MaxL, response);
+        applyValue(response.chars, response.length);
     }
 
     [[nodiscard]] detail::AttributeRead readRequest() const noexcept {
@@ -274,6 +313,9 @@ public:
     String& operator=(const String&) = delete;
     String(String&&) = delete;
     String& operator=(String&&) = delete;
+
+private:
+    MirrorWrite mirror_;
 };
 
 /** Строковый атрибут RO в NIS: зеркало `buf[MaxL]`, только `get()`. */
@@ -294,8 +336,18 @@ public:
 
     [[nodiscard]] operator const char*() const noexcept { return buf; }
 
+    [[nodiscard]] MirrorState mirrorState() const noexcept { return state_; }
+
+    void applyValue(const char* value, std::size_t length) noexcept {
+        if (value == nullptr)
+            return;
+        const auto copied = std::min(length, static_cast<std::size_t>(MaxL - 1u));
+        std::memmove(buf, value, copied);
+        buf[copied] = '\0';
+        state_ = copied == length ? MirrorState::Confirmed : MirrorState::Invalid;
+    }
     void applyResponse(const msg::getString& response) noexcept {
-        attr_detail::copy_string_mirror(buf, MaxL, response);
+        applyValue(response.chars, response.length);
     }
 
     [[nodiscard]] detail::AttributeRead readRequest() const noexcept {
@@ -306,6 +358,9 @@ public:
     StringRO& operator=(const StringRO&) = delete;
     StringRO(StringRO&&) = delete;
     StringRO& operator=(StringRO&&) = delete;
+
+private:
+    MirrorState state_ = MirrorState::Unknown;
 };
 
 /** Строковый атрибут без зеркала (`MaxL == 0`): только `set` / `append` / `subtract` на шину. */

@@ -163,19 +163,15 @@ public:
 
     void onResponse(const msg::getNumeric& response, uint8_t tag) override
     {
-        if (tag == static_cast<uint8_t>(attr::Id::Val)) {
-            val.applyResponse(response);
+        if (attr_detail::applyTaggedValue(response, tag, val))
             return;
-        }
         TouchArea::onResponse(response, tag);
     }
 
     void onResponse(const msg::getString& response, uint8_t tag) override
     {
-        if (tag == static_cast<uint8_t>(attr::Id::Path)) {
-            path.applyResponse(response);
+        if (attr_detail::applyTaggedValue(response, tag, path))
             return;
-        }
         TouchArea::onResponse(response, tag);
     }
 
@@ -269,10 +265,8 @@ public:
 
     void onResponse(const msg::getNumeric& response, uint8_t tag) override
     {
-        if (tag == static_cast<uint8_t>(attr::Id::Val)) {
-            val.applyResponse(response);
+        if (attr_detail::applyTaggedValue(response, tag, val))
             return;
-        }
         TouchArea::onResponse(response, tag);
     }
 
@@ -300,10 +294,8 @@ public:
  
     void onResponse(const msg::getNumeric& response, uint8_t tag) override
     {
-        if (tag == static_cast<uint8_t>(attr::Id::Val)) {
-            val.applyResponse(response);
+        if (attr_detail::applyTaggedValue(response, tag, val))
             return;
-        }
         TouchArea::onResponse(response, tag);
     }
 

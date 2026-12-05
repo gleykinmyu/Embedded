@@ -150,6 +150,10 @@ void Application::finish(Result result, const std::optional<Message>& message) n
         _statusMayBePending = true;
     else if (result == Result::Success && tx->isRead())
         _statusMayBePending = false;
+    if (tx->mirror && tx->mirror->revision == tx->revision) {
+        tx->mirror->state = result == Result::Sent ? MirrorState::Sent
+            : result == Result::Success ? MirrorState::Confirmed : MirrorState::Invalid;
+    }
     _session.end(result == Result::Success || result == Result::Sent);
     defer(notice);
 }
@@ -166,8 +170,8 @@ bool Application::tryEnqueue(Transaction tx) noexcept {
     return false;
 }
 
-void Application::enqueue(Transaction tx) noexcept {
-    (void)submit(tx);
+bool Application::enqueue(Transaction tx) noexcept {
+    return submit(tx);
 }
 
 bool Application::requestAttribute(const detail::AttributeRead& request) noexcept {

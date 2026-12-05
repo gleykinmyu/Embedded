@@ -56,7 +56,7 @@ public:
     virtual ~Application() = default;
 
     /** Поставить `Transaction` в очередь `Session`; при `QueueFull` — обслуживает протокол до stall-timeout (`getTimeout()`). */
-    void enqueue(Transaction tx) noexcept;
+    bool enqueue(Transaction tx) noexcept;
 
     /** Неблокирующая постановка: одна попытка без `update()`. `false` при `QueueFull` — без `onStatus`; иная ошибка Session → `onStatus`. */
     bool tryEnqueue(Transaction tx) noexcept;

@@ -599,6 +599,34 @@ void checkUncorrelatedAcknowledgement() {
     CHECK(app.results.back() == Result::Success);
 }
 
+void checkMirrors() {
+    MockStream stream;
+    stream.writeBudget = 256;
+    EventTestApp app(stream);
+    stream.rx = {0x66, 0, 0xff, 0xff, 0xff};
+    app.update();
+    nex::attr::Num<int32_t> number(app.page.component, nex::attr::Id::Val);
+    CHECK(number.mirrorState() == nex::MirrorState::Unknown);
+    number = 1;
+    number = 2;
+    CHECK(number.mirrorState() == nex::MirrorState::Pending);
+    app.update();
+    CHECK(static_cast<int32_t>(number) == 2 && number.mirrorState() == nex::MirrorState::Pending);
+    app.update();
+    CHECK(number.mirrorState() == nex::MirrorState::Sent);
+    const auto written = stream.tx.size();
+    number.applyValue(3);
+    CHECK(number.mirrorState() == nex::MirrorState::Confirmed && stream.tx.size() == written);
+
+    nex::attr::String<16> label(app.page.component, nex::attr::Id::Txt);
+    label.set("first");
+    label.set("second");
+    app.update();
+    const std::string wire(stream.tx.begin(), stream.tx.end());
+    CHECK(wire.find("n0.txt=\"first\"") < wire.find("n0.txt=\"second\""));
+    CHECK(label.mirrorState() == nex::MirrorState::Sent);
+}
+
 void checkRequestSession() {
     MockStream stream;
     stream.writeBudget = 128;
@@ -656,6 +684,7 @@ int main() {
     checkRecovery();
     checkNoReplayOnRxFault();
     checkUncorrelatedAcknowledgement();
+    checkMirrors();
     checkRequestSession();
     checkServiceUnavailable();
     printLayout<nex::Command>("Command");

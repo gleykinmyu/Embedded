@@ -11,6 +11,13 @@
 
 namespace nex {
 
+enum class MirrorState : uint8_t { Unknown, Pending, Sent, Confirmed, Invalid };
+
+struct MirrorWrite {
+    uint32_t revision = 0;
+    MirrorState state = MirrorState::Unknown;
+};
+
 struct Transaction {
     /** Вид активной tx: команда, `get` число/строка, transparent (R301). */
     enum class Kind : uint8_t {
@@ -34,6 +41,9 @@ private:
 public:
     /** Panel status, принимаемые как ответ этой tx; `msg::kAwaitingNone` = NoAwaiting. */
     msg::Status::Mask awaiting_status = msg::kAwaitingAllPanel;
+
+    MirrorWrite* mirror = nullptr;
+    uint32_t revision = 0;
 
     Transaction() noexcept = default;
 
@@ -62,9 +72,6 @@ public:
     [[nodiscard]] bool correlatesWith(const msg::Status& msg, BkCmd bkcmd) const noexcept;
 };
 
-#if UINTPTR_MAX <= 0xFFFFFFFFu
-static_assert(sizeof(Transaction) == 16u, "Transaction layout: kind|route|tag|cmd*|Mask");
-#endif
 
 namespace detail {
 
