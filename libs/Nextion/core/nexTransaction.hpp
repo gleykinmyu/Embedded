@@ -36,21 +36,18 @@ struct Transaction {
     Route route;
     /** Атрибут виджета (`attr::Id`) или `SysVarTag` для зеркал и корреляции `get`. */
     uint8_t tag = 0u;
+    uint32_t revision = 0;
 
 private:
     /** До `awaiting_status`: на 32-bit указатель закрывает дыру перед `uint64` Mask (24→16). */
     const Command* _command = nullptr;
+    const void* binding_ = nullptr;
 
 public:
     /** Panel status, принимаемые как ответ этой tx; `msg::kAwaitingNone` = NoAwaiting. */
     msg::Status::Mask awaiting_status = msg::kAwaitingAllPanel;
 
-private:
-    const void* binding_ = nullptr;
-public:
-    uint32_t revision = 0;
-
-    void bindMirror(MirrorWrite& mirror) noexcept { binding_ = &mirror; }
+    void bindMirror(const MirrorWrite& mirror) noexcept { binding_ = &mirror; }
     void bindTx(const uint8_t* data) noexcept { binding_ = data; }
     void bindRx(uint8_t* data) noexcept { binding_ = data; }
     [[nodiscard]] MirrorWrite* mirror() const noexcept {

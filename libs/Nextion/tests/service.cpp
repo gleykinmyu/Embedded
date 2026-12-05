@@ -50,15 +50,14 @@ void checkRaw() {
     MockStream stream;
     stream.writeBudget = 200;
     App app(stream);
-    app.bkcmd = nex::BkCmd::Off;
-    app.update();
+    CHECK(app.assumeBkcmdAfterSync(nex::BkCmd::Off));
     uint8_t data[9]{};
     nex::AppFileSystem files(app);
     files.file_read_t("\"sd0/log.txt\"", 0, data, sizeof(data), 1);
     app.update();
     stream.rx = {'1', '2', '3', '4'};
     app.update();
-    CHECK(app.results.size() == 1 && data[3] == '4');
+    CHECK(app.results.empty() && data[3] == '4');
     stream.rx = {'5', '6', '7', '8', '9', 0x37, 0x4b};
     app.update();
     CHECK(app.results.back() == App::Result::Success);

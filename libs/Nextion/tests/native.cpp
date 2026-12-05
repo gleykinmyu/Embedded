@@ -525,7 +525,7 @@ void checkNoReplayOnRxFault() {
     MockStream stream;
     stream.writeBudget = 256;
     CompletionTestApp app(stream);
-    app.bkcmd.applyResponse({static_cast<int32_t>(nex::BkCmd::Always)});
+    CHECK(app.assumeBkcmdAfterSync(nex::BkCmd::Always));
     static constexpr nex::Literal sys0{"sys0"};
     const auto command = nex::cmd::assign::Numeric({nex::kEmptyLiteral, sys0}, 1,
         nex::Command::Op::Add);
@@ -544,7 +544,7 @@ void checkUncorrelatedAcknowledgement() {
     MockStream stream;
     stream.writeBudget = 256;
     CompletionTestApp app(stream);
-    app.bkcmd.applyResponse({static_cast<int32_t>(nex::BkCmd::Always)});
+    CHECK(app.assumeBkcmdAfterSync(nex::BkCmd::Always));
     app.sys[0] = 9;
     app.update();
 

@@ -126,9 +126,9 @@ public:
 protected:
     const Component& _parent;
 
-    [[nodiscard]] detail::AttributeRead describeRead(detail::ReadKind kind) const noexcept {
+    [[nodiscard]] detail::AttributeRead describeRead(detail::ReadKind kind, const MirrorWrite* mirror = nullptr) const noexcept {
         return {attr_detail::makeTarget(_parent, id), {_parent.page.ID, _parent.id()},
-            tag(), kind, _parent.page.app, &_parent};
+            tag(), kind, _parent.page.app, &_parent, mirror};
     }
 
     bool enqueueMirrored(const Command& command, MirrorWrite& mirror) const noexcept {
@@ -188,7 +188,7 @@ public:
     }
 
     [[nodiscard]] detail::AttributeRead readRequest() const noexcept {
-        return describeRead(detail::ReadKind::Numeric);
+        return describeRead(detail::ReadKind::Numeric, &mirror_);
     }
 
     Num(const Num&) = delete;
@@ -229,7 +229,7 @@ public:
     }
 
     [[nodiscard]] detail::AttributeRead readRequest() const noexcept {
-        return describeRead(detail::ReadKind::Numeric);
+        return describeRead(detail::ReadKind::Numeric, &mirror_);
     }
 
     NumRO(const NumRO&) = delete;
@@ -306,7 +306,7 @@ public:
     }
 
     [[nodiscard]] detail::AttributeRead readRequest() const noexcept {
-        return describeRead(detail::ReadKind::Text);
+        return describeRead(detail::ReadKind::Text, &mirror_);
     }
 
     String(const String&) = delete;

@@ -614,7 +614,7 @@ namespace assign {
         bool serialize(TxFrame& tx) const noexcept override;
         Transfer transfer() const noexcept override {
             if (_op == Op::Read)
-                return {TransferMode::Rx, _num.read.count == 0u ? 4u : _num.read.count, _num.read.crcOption};
+                return {TransferMode::Rx, _num.read.count == 0u ? 4u : _num.read.count, _num.read.count == 0u && _num.read.crcOption != 0u ? UINT32_MAX : _num.read.crcOption};
             if (_op == Op::WriteT)
                 return {TransferMode::FileTx, _num.size};
             return {};

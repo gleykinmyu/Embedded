@@ -508,6 +508,13 @@ bool File::serialize(TxFrame& tx) const noexcept {
             && printUint32(tx, _num.size);
     }
 
+    if (_op == Op::Read || _op == Op::WriteT) {
+        const auto length = std::strlen(_pathQuoted);
+        if (length < 3 || _pathQuoted[0] != '"' || _pathQuoted[length - 1] != '"'
+            || std::strstr(_pathQuoted, "\xff\xff\xff") != nullptr
+            || std::strchr(_pathQuoted + 1, '"') != _pathQuoted + length - 1)
+            return fail(Status::InvalidFields);
+    }
     if (_op == Op::Read) {
         if (!NEX_CMD_PRINT_LIT(tx, "rdfile") || !printSpace(tx))
             return false;

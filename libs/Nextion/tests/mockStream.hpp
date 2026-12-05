@@ -38,4 +38,3 @@ public:
     Status getStatus() override { return status; }
     void clearErrors() override { status = Status::OK; }
 };
-

@@ -63,6 +63,7 @@ protected:
 
     [[nodiscard]] AttrRef target() const noexcept;
     void reportInvalidValue() const noexcept;
+    bool enqueueBkcmd(BkCmd mode) const noexcept;
 
     void enqueueTransaction(const Command& cmd, Transaction::Kind kind = Transaction::Kind::Command,
         msg::Status::Mask awaiting_status = msg::kAwaitingAllPanel) const noexcept;
@@ -101,6 +102,9 @@ public:
                 reportInvalidValue();
                 return *this;
             }
+            if (enqueueBkcmd(v))
+                _val = v;
+            return *this;
         }
         _val = v;
         const cmd::assign::Numeric cmd(target(), wire::toWire(v));

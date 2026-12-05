@@ -31,6 +31,7 @@ struct AttributeRead {
     ReadKind kind;
     const Application& owner;
     const Component* component = nullptr;
+    const MirrorWrite* mirror = nullptr;
 };
 
 } // namespace detail
@@ -110,6 +111,10 @@ public:
     /** Последний `page` из `msg::evPage` (`0xFF` до первого события). */
     [[nodiscard]] uint8_t currentPage() const noexcept { return _currentPage; }
 
+    [[nodiscard]] BkCmd effectiveBkcmd() const noexcept { return _effectiveBkcmd; }
+    /** Declare the known panel mode after externally synchronizing and draining the line. */
+    bool assumeBkcmdAfterSync(BkCmd mode) noexcept;
+
     /** Системные переменные NIS §6: `baud`/`bauds`, `addr`, `dim`/`dims`. */
     void setBaudrate(Baudrate rate) noexcept;
     void setBaudrateDefault(Baudrate rate) noexcept;
@@ -175,6 +180,8 @@ private:
         uint8_t tag = 0;
         bool routed = false;
         std::optional<Completion> completion;
+        const MirrorWrite* readMirror = nullptr;
+        uint32_t readRevision = 0;
     };
 
     [[nodiscard]] bool submit(Transaction tx) noexcept;
@@ -196,6 +203,7 @@ private:
 
     msg::Status _lastError{};
     Route _lastErrorRoute{};
+    BkCmd _effectiveBkcmd = BkCmd::OnFailure;
     bool _statusMayBePending = false;
     uint8_t _currentPage = 0xFFu;
     static_assert(NEX_PENDING_EVENT_CAPACITY >= 3u);

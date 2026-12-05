@@ -17,6 +17,13 @@ void SysVarBase::reportInvalidValue() const noexcept {
     _app.reportStatus(appErrorFrom(Command::Status::InvalidFields), Route::sysVar());
 }
 
+bool SysVarBase::enqueueBkcmd(BkCmd mode) const noexcept {
+    const cmd::assign::Numeric command(target(), wire::toWire(mode));
+    Transaction tx{command, Route::sysVar(), tag, Transaction::Kind::Command, msg::kAwaitingNone};
+    tx.revision = static_cast<uint32_t>(mode);
+    return _app.enqueue(tx);
+}
+
 AttrRef SysVarBase::target() const noexcept {
     return AttrRef{kEmptyLiteral, name};
 }

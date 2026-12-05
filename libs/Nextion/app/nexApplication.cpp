@@ -93,6 +93,16 @@ void Application::onTimeout(const Transaction& active) noexcept {
     onStatus(appErrorFrom(Session::Status::Timeout), active.route);
 }
 
+bool Application::assumeBkcmdAfterSync(BkCmd mode) noexcept {
+    if (mode > BkCmd::Always || _session.isActive() || !_gateway.isTxIdle() || !_stream.isOpen())
+        return false;
+    _gateway.resetReceive();
+    _effectiveBkcmd = mode;
+    _statusMayBePending = false;
+    bkcmd.applyResponse({static_cast<int32_t>(mode)});
+    return true;
+}
+
 bool Application::resumeReadsAfterSync() noexcept {
     if (_session.hasQueued() || !_gateway.isTxIdle() || !_stream.isOpen())
         return false;
@@ -163,6 +173,10 @@ void Application::finish(Result result, const std::optional<Message>& message) n
         notice.route = tx->route;
         notice.tag = tx->tag;
         notice.routed = true;
+        if (tx->isRead()) {
+            notice.readMirror = tx->mirror();
+            notice.readRevision = tx->revision;
+        }
     } else {
         notice.data = std::monostate{};
     }
@@ -172,11 +186,21 @@ void Application::finish(Result result, const std::optional<Message>& message) n
             requests->finish(result == Result::Timeout || result == Result::RxError
                 || result == Result::TxError);
     }
-    if (result == Result::Sent && bkcmd != BkCmd::Off)
+    if (result == Result::Sent && _effectiveBkcmd != BkCmd::Off)
         _statusMayBePending = true;
     else if (result == Result::Success && tx->isRead())
         _statusMayBePending = false;
-    if (auto* mirror = tx->isTransfer() ? nullptr : tx->mirror();
+    if (tx->route.isSysVar() && tx->tag == static_cast<uint8_t>(SysVarTag::Bkcmd)) {
+        if (tx->kind == Transaction::Kind::Command && result == Result::Sent) {
+            _effectiveBkcmd = static_cast<BkCmd>(tx->revision);
+            _statusMayBePending = true;
+        } else if (tx->isRead() && result == Result::Success && message) {
+            if (const auto* reply = std::get_if<msg::getNumeric>(&*message);
+                reply && reply->value >= 0 && reply->value <= static_cast<int32_t>(BkCmd::Always))
+                _effectiveBkcmd = static_cast<BkCmd>(reply->value);
+        }
+    }
+    if (auto* mirror = tx->isTransfer() || tx->isRead() ? nullptr : tx->mirror();
         mirror && mirror->revision == tx->revision) {
         mirror->state = result == Result::Sent ? MirrorState::Sent
             : result == Result::Success ? MirrorState::Confirmed : MirrorState::Invalid;
@@ -187,7 +211,8 @@ void Application::finish(Result result, const std::optional<Message>& message) n
     }
     if (tx->kind == Transaction::Kind::TftUpload && result == Result::Success) {
         _currentPage = 0xff;
-        _statusMayBePending = false;
+        _effectiveBkcmd = BkCmd::OnFailure;
+        _statusMayBePending = true;
         if (auto* requests = requestHooks())
             requests->resync();
     }
@@ -217,7 +242,12 @@ bool Application::requestAttribute(const detail::AttributeRead& request) noexcep
     const bool numeric = request.kind == detail::ReadKind::Numeric;
     const cmd::Get command = numeric ? cmd::Get::numeric(request.target) : cmd::Get::string(request.target);
     const auto kind = numeric ? Transaction::Kind::GetNumeric : Transaction::Kind::GetString;
-    return submit({command, request.route, request.tag, kind});
+    Transaction tx{command, request.route, request.tag, kind};
+    if (request.mirror) {
+        tx.bindMirror(*request.mirror);
+        tx.revision = request.mirror->revision;
+    }
+    return submit(tx);
 }
 
 bool Application::submit(Transaction tx) noexcept {
@@ -303,10 +333,12 @@ void Application::dispatchPending() noexcept {
                 dispatchEvent(*message);
             else if (const auto* status = std::get_if<msg::Status>(message))
                 onStatus(*status, notice.route);
-            else if (const auto* numeric = std::get_if<msg::getNumeric>(message))
-                onResponse(*numeric, notice.route, notice.tag);
-            else if (const auto* string = std::get_if<msg::getString>(message))
-                onResponse(*string, notice.route, notice.tag);
+            else if (!notice.readMirror || notice.readMirror->revision == notice.readRevision) {
+                if (const auto* numeric = std::get_if<msg::getNumeric>(message))
+                    onResponse(*numeric, notice.route, notice.tag);
+                else if (const auto* string = std::get_if<msg::getString>(message))
+                    onResponse(*string, notice.route, notice.tag);
+            }
         }
         if (notice.completion)
             onCompletion(*notice.completion);
@@ -336,6 +368,9 @@ bool Application::pumpProtocol() noexcept {
         auto* const requests = _session.current()->isRead() ? requestHooks() : nullptr;
         if (_session.current()->isRead() && (requests == nullptr || requests->blocked())) {
             finish(Result::Cancelled, makeAppError(AppError::RequestRecovery, 0));
+        } else if (_session.current()->kind == Transaction::Kind::RawDataRx
+                   && (_effectiveBkcmd != BkCmd::Off || _statusMayBePending)) {
+            finish(Result::SerializeError, makeAppError(AppError::ServiceUnavailable, 0));
         } else if (!_session.begin(_gateway)) {
             finish(Result::SerializeError, appErrorFrom(_session.getStatus(), _gateway.getStatus()));
             _gateway.clearError();
@@ -369,6 +404,12 @@ bool Application::pumpProtocol() noexcept {
         return true;
     }
 
+    if (_session.isActive() && !_stream.isOpen()) {
+        _gateway.cancelTransmit();
+        finish(Result::RxError, appErrorFrom(Session::Status::ReceiveFailed));
+        return true;
+    }
+
     Message message{};
     static_assert(NEX_RX_BYTE_BUDGET > 0u);
     std::size_t byteBudget = NEX_RX_BYTE_BUDGET;
@@ -388,7 +429,7 @@ bool Application::pumpProtocol() noexcept {
     }
     processTransportFault();
     // Give a buffered reply one bounded RX pass before checking the deadline.
-    const BkCmd waitMode = _statusMayBePending ? BkCmd::Off : static_cast<BkCmd>(bkcmd);
+    const BkCmd waitMode = _statusMayBePending ? BkCmd::Off : _effectiveBkcmd;
     if (_session.isActive() && _session.current()->isRead() && _gateway.isTxIdle()) {
         if (auto* const requests = requestHooks()) {
             if (requests->pollDeadline(now_ms, _timeoutMs))
@@ -433,7 +474,7 @@ bool Application::dispatchResponse(const Message& m, bool txIdle) noexcept {
         if (requests == nullptr)
             return false;
         const auto statusMask = _statusMayBePending ? msg::kAwaitingNone
-            : active->awaiting_status & msg::bkcmdAllowedStatus(bkcmd);
+            : active->awaiting_status & msg::bkcmdAllowedStatus(_effectiveBkcmd);
         const auto reply = requests->classify(m, active->kind == Transaction::Kind::GetString, statusMask);
         if (reply == detail::RequestHooks::Reply::Unmatched)
             return false;
@@ -443,8 +484,8 @@ bool Application::dispatchResponse(const Message& m, bool txIdle) noexcept {
 
     const auto* status = std::get_if<msg::Status>(&m);
     if (status == nullptr || _statusMayBePending || active->kind != Transaction::Kind::Command
-        || active->sessionWaitMask(bkcmd) == msg::kAwaitingNone
-        || !active->correlatesWith(*status, bkcmd))
+        || active->sessionWaitMask(_effectiveBkcmd) == msg::kAwaitingNone
+        || !active->correlatesWith(*status, _effectiveBkcmd))
         return false;
     finish(status->isOK() ? Result::Success : Result::PanelError, m);
     return true;
