@@ -9,7 +9,16 @@ REPO = Path(__file__).resolve().parents[1]
 SOURCE = REPO / "Новая папка"
 OUT = REPO / "preview"
 
-PAGES = ("work", "channels", "group", "grpEdit", "chSel", "catalogs")
+PAGES = (
+    "main",
+    "groups",
+    "channels",
+    "catalogs",
+    "settings",
+    "msgbox",
+    "keybdA",
+    "password",
+)
 
 
 def main() -> None:
@@ -31,3 +40,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+    print("For edit/multi modes run: python scripts/preview_modes.py")

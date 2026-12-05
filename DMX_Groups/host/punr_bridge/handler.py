@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 from typing import Callable
 
-from .punr_app import PAGE_MATRIX, PunrApplication
+from .punr_app import PAGE_CHANNELS, PAGE_GROUPS, PunrApplication
 from .protocol import (
     HmiMessage,
     KeyboardMsg,
@@ -40,7 +40,7 @@ class PunrHandler:
         self._pending_commands.clear()
         if isinstance(msg, TouchMsg):
             self._emit(self.model.on_touch(msg.page_id, msg.comp_id, msg.event))
-            if msg.page_id == PAGE_MATRIX and msg.event in (0, 2):
+            if msg.page_id in (PAGE_GROUPS, PAGE_CHANNELS) and msg.event in (0, 2):
                 self._queue_matrix_refresh()
             return
         if isinstance(msg, SelectionMsg):

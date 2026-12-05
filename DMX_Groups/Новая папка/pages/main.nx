@@ -5,12 +5,10 @@ on main.load:
   tCatalog.txt = "Каталог"
 
 on bGroups.up:
-  matrixKind=0
   page groups
 
 on bChannels.up:
-  matrixKind=1
-  page groups
+  page channels
 
 on bCatalogs.up:
   page catalogs

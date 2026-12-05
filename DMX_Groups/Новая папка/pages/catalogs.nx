@@ -1,72 +1,140 @@
-include "../includes/selection.nx" partial
-
-include "../includes/colors.nx" partial
+include "../includes/single_selection.nx" partial
 
 const PIC_PAG_NORM = 37
 const PIC_PAG_PRESS = 38
 const PIC_PAG_ACTIVE = 39
 const PIC_PAG_ACTIVE_PRESS = 40
+const CAT_ROWS = 7
 
-function catStyleEditBtn(on: number):
-  if (on != 0) {
-    bEdit.bco = CLR_SELECTED
-    bEdit.bco2 = CLR_SELECTED_PRESSED
+function catSetCmdEn(compId: number, en: number, danger: number):
+  if (en == 0) {
+    b[compId].bco = CLR_DISABLED
+    b[compId].bco2 = CLR_DISABLED
+    b[compId].pco = CLR_BORDER
+    tsw compId, 0
   } else {
-    bEdit.bco = CLR_ACTION
-    bEdit.bco2 = CLR_PRESSED
-  }
-
-function catShowEdit(en: number):
-  catStyleEditBtn(en)
-  if (en != 0) {
-    vis bCreate, 1
-    vis bCopy, 1
-    vis bRename, 1
-    vis bDelete, 1
-  } else {
-    vis bCreate, 0
-    vis bCopy, 0
-    vis bRename, 0
-    vis bDelete, 0
-  }
-
-function catPagRefresh(idx: number):
-  j = 0
-  while (j < 3) {
-    tmp = pagAnchor.val + j
-    if (j == idx) {
-      b[tmp].pic = PIC_PAG_ACTIVE
-      b[tmp].pic2 = PIC_PAG_ACTIVE_PRESS
+    if (danger != 0) {
+      b[compId].bco = CLR_DANGER
+      b[compId].bco2 = CLR_DANGER_PRESSED
     } else {
-      b[tmp].pic = PIC_PAG_NORM
-      b[tmp].pic2 = PIC_PAG_PRESS
+      b[compId].bco = CLR_ACTION
+      b[compId].bco2 = CLR_PRESSED
+    }
+    b[compId].pco = CLR_TEXT
+    tsw compId, 1
+  }
+
+function catRefreshCtx():
+  tmp = selAnchor.val + activeCatIdx.val
+  if (b[tmp].txt == "") {
+    tCatCtx.txt = "Активный каталог не выбран"
+  } else {
+    tCatCtx.txt = "Активный: " + b[tmp].txt
+  }
+
+function catRefreshRowDecor():
+  j = 0
+  while (j < CAT_ROWS) {
+    tmp = selAnchor.val + j
+    if (b[tmp].txt == "") {
+      vis pCatFolder0.id + j, 0
+      vis pCatState0.id + j, 0
+      b[tCatDate0.id + j].txt = ""
+      selSetEnabled(j, 0)
+    } else {
+      vis pCatFolder0.id + j, 1
+      selSetEnabled(j, 1)
+      if (j == activeCatIdx.val) {
+        vis pCatState0.id + j, 1
+      } else {
+        vis pCatState0.id + j, 0
+      }
     }
     j++
   }
-  pagIndex.val = idx
+
+function catRefreshCmdAvailability():
+  var authOk = 0
+  var selOk = 0
+  var loadOk = 0
+  var editOk = 0
+  var createOk = 0
+  if (authorized.val != 0) {
+    authOk = 1
+  }
+  if (selIndex.val >= 0) {
+    selOk = 1
+  }
+  if (selOk != 0 && selIndex.val != activeCatIdx.val) {
+    loadOk = 1
+  }
+  if (selOk != 0 && selIndex.val != activeCatIdx.val && authOk != 0) {
+    editOk = 1
+  }
+  if (authOk != 0) {
+    createOk = 1
+    if (hasSd.val == 0) {
+      createOk = 0
+    }
+  }
+  catSetCmdEn(bLoad.id, loadOk, 0)
+  catSetCmdEn(bCreate.id, createOk, 0)
+  if (authOk != 0 && selOk != 0) {
+    catSetCmdEn(bCopy.id, 1, 0)
+  } else {
+    catSetCmdEn(bCopy.id, 0, 0)
+  }
+  catSetCmdEn(bRename.id, editOk, 0)
+  catSetCmdEn(bDelete.id, editOk, 1)
+
+function catOnRowClick(index: number):
+  selOnClick(index)
+  catRefreshCmdAvailability()
+
+function catSelClear():
+  selClear()
+  catRefreshCmdAvailability()
+
+function catPagApply(count: number):
+  j = 0
+  while (j < catPagSlots.val) {
+    if (j < count) {
+      vis bPag0.id + j, 1
+      covx j + 1, b[bPag0.id + j].txt, 0, 0
+    } else {
+      vis bPag0.id + j, 0
+    }
+    j++
+  }
+  sel2Count.val = count
+  if (sel2Index.val >= count) {
+    sel2SetIndex(0)
+  }
 
 on catalogs.load:
   sendme
-  bRow0.txt="show_alpha.nxs"
-  b[bF0d.id].txt="show_alpha.nxs"
-  bRow1.txt="dmx_groups_demo.nxs"
-  b[bF1d.id].txt="dmx_groups_demo.nxs"
-  bRow2.txt="winter_2025.nxs"
-  b[bF2d.id].txt="winter_2025.nxs"
-  bRow3.txt="backup_12-04.nxs"
-  b[bF3d.id].txt="backup_12-04.nxs"
-  bRow4.txt="empty.nxs"
-  b[bF4d.id].txt="empty.nxs"
-  bRow5.txt=""
-  b[bF5d.id].txt=""
-  bRow6.txt=""
-  b[bF6d.id].txt=""
-  selAnchor.val=bRow0.id
-  selInit(SEL_BORDER, 7, 0, 0, 0, 0)
-  catEditMode.val=0
-  catShowEdit(0)
-  pagAnchor.val=bPag0.id
-  catPagRefresh(0)
+  j = 0
+  while (j < CAT_ROWS) {
+    b[bRow0.id + j].txt = ""
+    j++
+  }
+  j = 0
+  while (j < CAT_ROWS) {
+    b[tCatDate0.id + j].txt = ""
+    j++
+  }
+  activeCatIdx.val = 0
+  authorized.val = 1
+  hasSd.val = 1
+  selAnchor.val = bRow0.id
+  selInit(SEL_BORDER, CAT_ROWS, 0, 0, 0, 0)
+  sel2Anchor.val = bPag0.id
+  sel2Init(SEL_PIC, 3, PIC_PAG_NORM, PIC_PAG_PRESS, PIC_PAG_ACTIVE, PIC_PAG_ACTIVE_PRESS)
+  catPagApply(3)
+  sel2SetIndex(0)
+  catRefreshRowDecor()
+  catRefreshCtx()
+  catSelClear()
 
 on bMain.up:
   page main
@@ -77,19 +145,11 @@ on bSettings.up:
 on bLoad.up:
   page main
 
-on bEdit.up:
-  if (catEditMode.val != 0) {
-    catEditMode.val = 0
-  } else {
-    catEditMode.val = 1
-  }
-  catShowEdit(catEditMode.val)
-
 on bCreate.up:
-  selSetIndex(0)
+  catSelClear()
 
 on bCopy.up:
-  selSetIndex(1)
+  catSelClear()
 
 on bRename.up:
   page main
@@ -98,31 +158,52 @@ on bDelete.up:
   page main
 
 on bPag0.up:
-  catPagRefresh(0)
+  sel2OnClick(0)
 
 on bPag1.up:
-  catPagRefresh(1)
+  sel2OnClick(1)
 
 on bPag2.up:
-  catPagRefresh(2)
+  sel2OnClick(2)
+
+on bPag3.up:
+  sel2OnClick(3)
+
+on bPag4.up:
+  sel2OnClick(4)
+
+on bPag5.up:
+  sel2OnClick(5)
+
+on bPag6.up:
+  sel2OnClick(6)
+
+on bPag7.up:
+  sel2OnClick(7)
+
+on bPag8.up:
+  sel2OnClick(8)
+
+on bPag9.up:
+  sel2OnClick(9)
 
 on bRow0.up:
-  selOnClick(0)
+  catOnRowClick(0)
 
 on bRow1.up:
-  selOnClick(1)
+  catOnRowClick(1)
 
 on bRow2.up:
-  selOnClick(2)
+  catOnRowClick(2)
 
 on bRow3.up:
-  selOnClick(3)
+  catOnRowClick(3)
 
 on bRow4.up:
-  selOnClick(4)
+  catOnRowClick(4)
 
 on bRow5.up:
-  selOnClick(5)
+  catOnRowClick(5)
 
 on bRow6.up:
-  selOnClick(6)
+  catOnRowClick(6)

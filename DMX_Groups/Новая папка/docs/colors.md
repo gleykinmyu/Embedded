@@ -16,10 +16,10 @@
 
 | Имя | Hex | Тип | Назначение |
 |-----|-----|-----|------------|
-| `CLR_PAGE` | #111511 | 24-bit | фон страницы |
+| `CLR_PAGE` | #121212 | 24-bit | фон страницы |
 | `CLR_OBJECT` | #292929 | 24-bit | карточка / строка |
 | `CLR_BORDER` | #666666 | 24-bit | обводка (если атрибут 24-bit) |
-| `CLR_NAV` | #1C211E | 24-bit | навигация |
+| `CLR_NAV` | #1C1C1C | 24-bit | навигация |
 | `CLR_ACTION` | #38434A | 24-bit | командная кнопка |
 | `CLR_PRESSED` | #53636D | 24-bit | нажатие |
 | `CLR_SELECTED` | #A96B23 | 24-bit | выделение заливка |
@@ -51,7 +51,7 @@ int("#38434A"[1:], 16)  # CLR_* 24-bit
 | Где | Имя | Смысл |
 |-----|-----|--------|
 | `includes/touch.nx` | `TOUCH_*` (page-local) | 4-й байт NIS 0x65; `touchHold`… — строка в шапке для `program.nx` |
-| `includes/selection.nx` | `SEL_BORDER`, `SEL_PIC`, `SEL_UNDERLINE` | режим выделения |
+| `includes/selection_common.nx` | `SEL_BORDER`, `SEL_PIC`, `SEL_UNDERLINE` | режим выделения |
 | `pages/msgbox.nx` | `MSGBOX_PIC_*` | индекс картинки в `app.toml` → пересчитывать при смене порядка `pictures` |
 | Страницы | `MECH_PAGE_ID`, `PIC_OBJ_*` | id страницы / pic по текущему `app.toml` |
 

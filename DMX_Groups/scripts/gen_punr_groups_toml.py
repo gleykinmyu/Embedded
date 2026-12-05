@@ -1,4 +1,4 @@
-"""Emit pages/group.page.toml for PUNR groups UI (matrix 5x6, pagination, top bar)."""
+"""Emit pages/groups.page.toml and pages/channels.page.toml (PUNR matrix §9)."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -12,18 +12,30 @@ STEP_Y = 70
 CARD_W = 196
 CARD_H = 66
 
-PAGE_HEADER = """[page]
-name = "group"
+PAGE_BCO = "#121212"
+NAV_BCO = "#1C1C1C"
+
+
+def page_header(name: str) -> str:
+    return f"""[page]
+name = "{name}"
 type = "page"
 x = 0
 y = 0
 w = 1024
 h = 600
-bco = "#111511"
+bco = "{PAGE_BCO}"
+
 
 """
 
-TOP_BAR = """
+
+def top_bar(active: str) -> str:
+    grp_tab = "active" if active == "groups" else "normal"
+    grp_tab2 = "active_pressed" if active == "groups" else "pressed"
+    ch_tab = "active" if active == "channels" else "normal"
+    ch_tab2 = "active_pressed" if active == "channels" else "pressed"
+    return f"""
 [[component]]
 name = "tTopBar"
 type = "text"
@@ -32,7 +44,7 @@ y = 0
 w = 1024
 h = 64
 lockobj = 1
-bco = "#1C211E"
+bco = "{NAV_BCO}"
 txt = ""
 txt_maxl = 0
 
@@ -46,10 +58,10 @@ h = 52
 lockobj = 1
 sta = 2
 style = 1
-borderc = "#1C211E"
+borderc = "{NAV_BCO}"
 pic = "ui/icons/home"
 pic2 = "ui/icons/home"
-bco = "#1C211E"
+bco = "{NAV_BCO}"
 bco2 = "#38434A"
 txt = ""
 txt_maxl = 0
@@ -64,11 +76,11 @@ h = 52
 lockobj = 1
 sta = 2
 style = 1
-borderc = "#1C211E"
+borderc = "{NAV_BCO}"
 font = "PUMS_24"
-pic = "ui/tab/active"
-pic2 = "ui/tab/active_pressed"
-bco = "#1C211E"
+pic = "ui/tab/{grp_tab}"
+pic2 = "ui/tab/{grp_tab2}"
+bco = "{NAV_BCO}"
 bco2 = "#38434A"
 pco = "#EEEEEE"
 txt = "ГРУППЫ"
@@ -85,11 +97,11 @@ h = 52
 lockobj = 1
 sta = 2
 style = 1
-borderc = "#1C211E"
+borderc = "{NAV_BCO}"
 font = "PUMS_24"
-pic = "ui/tab/normal"
-pic2 = "ui/tab/pressed"
-bco = "#1C211E"
+pic = "ui/tab/{ch_tab}"
+pic2 = "ui/tab/{ch_tab2}"
+bco = "{NAV_BCO}"
 bco2 = "#38434A"
 pco = "#EEEEEE"
 txt = "КАНАЛЫ"
@@ -106,9 +118,9 @@ h = 52
 lockobj = 1
 font = "PUMS_24"
 style = 1
-borderc = "#1C211E"
-bco = "#1C211E"
-bco2 = "#1C211E"
+borderc = "{NAV_BCO}"
+bco = "{NAV_BCO}"
+bco2 = "{NAV_BCO}"
 pco = "#EEEEEE"
 xcen = 0
 ycen = 1
@@ -124,10 +136,10 @@ w = 52
 h = 52
 sta = 2
 style = 1
-borderc = "#1C211E"
+borderc = "{NAV_BCO}"
 pic = "ui/icons/lock"
 pic2 = "ui/icons/unlock"
-bco = "#1C211E"
+bco = "{NAV_BCO}"
 bco2 = "#38434A"
 txt = ""
 txt_maxl = 0
@@ -141,17 +153,19 @@ w = 52
 h = 52
 sta = 2
 style = 1
-borderc = "#1C211E"
+borderc = "{NAV_BCO}"
 pic = "ui/icons/settings"
 pic2 = "ui/icons/settings"
-bco = "#1C211E"
+bco = "{NAV_BCO}"
 bco2 = "#38434A"
 txt = ""
 txt_maxl = 0
 
 """
 
-CONTEXT = """
+
+def groups_context() -> str:
+    return """
 [[component]]
 name = "tCtxBar"
 type = "text"
@@ -160,7 +174,7 @@ y = 70
 w = 1024
 h = 52
 lockobj = 1
-bco = "#1C211E"
+bco = "#1C1C1C"
 txt = ""
 txt_maxl = 0
 
@@ -172,7 +186,7 @@ y = 76
 w = 200
 h = 40
 font = "PUMS_18"
-bco = "#1C211E"
+bco = "#1C1C1C"
 pco = "#EEEEEE"
 ycen = 1
 txt = "ON: 0"
@@ -186,7 +200,7 @@ y = 76
 w = 200
 h = 40
 font = "PUMS_18"
-bco = "#1C211E"
+bco = "#1C1C1C"
 pco = "#EEEEEE"
 ycen = 1
 txt = "MIX: 0"
@@ -200,7 +214,7 @@ y = 76
 w = 200
 h = 40
 font = "PUMS_18"
-bco = "#1C211E"
+bco = "#1C1C1C"
 pco = "#EEEEEE"
 ycen = 1
 txt = "SEL: 0"
@@ -220,6 +234,69 @@ bco = "#38434A"
 bco2 = "#53636D"
 pco = "#EEEEEE"
 txt = "РЕДАКТ."
+txt_maxl = 16
+isbr = 1
+
+"""
+
+
+def channels_context() -> str:
+    return """
+[[component]]
+name = "tCtxBar"
+type = "text"
+x = 0
+y = 70
+w = 1024
+h = 52
+lockobj = 1
+bco = "#1C1C1C"
+txt = ""
+txt_maxl = 0
+
+[[component]]
+name = "tCtxTitle"
+type = "text"
+x = 16
+y = 76
+w = 320
+h = 40
+font = "PUMS_18"
+bco = "#1C1C1C"
+pco = "#EEEEEE"
+ycen = 1
+txt = "Все каналы"
+txt_maxl = 32
+
+[[component]]
+name = "tCtxCount"
+type = "text"
+x = 344
+y = 76
+w = 280
+h = 40
+font = "PUMS_18"
+bco = "#1C1C1C"
+pco = "#EEEEEE"
+ycen = 1
+txt = "CH: 30"
+txt_maxl = 32
+
+[[component]]
+name = "bCtxBack"
+type = "button"
+x = 840
+y = 74
+w = 168
+h = 44
+sta = 0
+style = 1
+borderc = "#53636D"
+font = "PUMS_18"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "НАЗАД"
 txt_maxl = 16
 isbr = 1
 
@@ -246,8 +323,8 @@ sta = 2
 style = 1
 borderc = "#666666"
 font = "PUMS_18"
-pic = "normal"
-pic2 = "pressed"
+pic = "ui/object/normal"
+pic2 = "ui/object/pressed"
 bco = "#292929"
 bco2 = "#53636D"
 pco = "#EEEEEE"
@@ -282,24 +359,72 @@ pic = "ui/indicators/on"
     return "".join(lines)
 
 
-def cmd_panel() -> str:
-  names = (
-      ("bCmdCreate", 8, "СОЗДАТЬ"),
-      ("bCmdRename", 168, "ИМЯ"),
-      ("bCmdDelete", 328, "УДАЛ."),
-      ("bCmdCopy", 488, "КОПИР."),
-      ("bCmdDone", 808, "ГОТОВО"),
-  )
-  lines: list[str] = []
-  for name, x, label in names:
-      lines.append(
-          f"""[[component]]
+def groups_cmd_panel() -> str:
+    cmds = (
+        ("bCmdCreate", 8, "СОЗДАТЬ", "ui/icons/add"),
+        ("bCmdRename", 212, "ИМЯ", "ui/icons/edit"),
+        ("bCmdMembers", 416, "СОСТАВ", "ui/icons/members"),
+        ("bCmdDelete", 620, "УДАЛИТЬ", "ui/icons/delete"),
+        ("bCmdDone", 824, "ГОТОВО", "ui/icons/done"),
+    )
+    lines: list[str] = []
+    for name, x, label, icon in cmds:
+        lines.append(
+            f"""[[component]]
 name = "{name}"
 type = "button"
 vscope = 1
 x = {x}
 y = 552
-w = 152
+w = 196
+h = 44
+sta = 1
+style = 1
+borderc = "#53636D"
+font = "PUMS_18"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "{label}"
+txt_maxl = 16
+isbr = 1
+
+[[component]]
+name = "p{name[1:]}"
+type = "picture"
+x = {x + 8}
+y = 562
+w = 24
+h = 24
+lockobj = 1
+pic = "{icon}"
+
+"""
+        )
+    return "".join(lines)
+
+
+def channels_cmd_panel() -> str:
+    specs = (
+        ("bCmdRename", 168, 152, "ПЕРЕИМ.", 0),
+        ("bCmdClearName", 328, 152, "ОЧИСТ.", 0),
+        ("bCmdDoneNames", 488, 152, "ГОТОВО", 0),
+        ("bCmdAll", 8, 120, "ВСЕ", 0),
+        ("bCmdSelected", 136, 120, "ВЫБР.", 0),
+        ("bCmdReset", 264, 120, "СБРОС", 0),
+        ("bCmdCancel", 392, 120, "ОТМЕНА", 0),
+        ("bCmdSave", 520, 140, "СОХР.", 0),
+    )
+    lines: list[str] = []
+    for name, x, w, label, _ in specs:
+        lines.append(
+            f"""[[component]]
+name = "{name}"
+type = "button"
+vscope = 1
+x = {x}
+y = 552
+w = {w}
 h = 44
 sta = 0
 style = 1
@@ -313,13 +438,12 @@ txt_maxl = 16
 isbr = 1
 
 """
-      )
-  return "".join(lines)
+        )
+    return "".join(lines)
 
 
 def pagination() -> str:
-    lines: list[str] = []
-    lines.append(
+    lines: list[str] = [
         """[[component]]
 name = "bPgPrev"
 type = "button"
@@ -338,7 +462,7 @@ txt = ""
 txt_maxl = 0
 
 """
-    )
+    ]
     start_x = 80
     for i in range(8):
         x = start_x + i * 100
@@ -388,12 +512,8 @@ txt_maxl = 0
     return "".join(lines)
 
 
-def selection_vars() -> str:
-    init_vals = {
-        "selIndex": -1,
-        "sel2Index": -1,
-        "gTmp": 0,
-    }
+def selection_vars_groups() -> str:
+    init_vals = {"selIndex": -1, "sel2Index": -1}
     names = (
         "selIndex",
         "selMode",
@@ -413,32 +533,84 @@ def selection_vars() -> str:
         "sel2Pic3",
         "sel2EnMask",
         "sel2Anchor",
+        "pagSlotCount",
         "editMode",
+        "multiMask",
+        "multiSlots",
+        "multiMode",
+        "multiPic0",
+        "multiPic1",
+        "multiPic2",
+        "multiPic3",
+        "multiEnMask",
+        "multiAnchor",
         "gTmp",
     )
+    return _vars_block(names, init_vals, pag_default=8)
+
+
+def selection_vars_channels() -> str:
+    init_vals = {"selIndex": -1, "sel2Index": -1}
+    names = (
+        "selIndex",
+        "selMode",
+        "selCount",
+        "selPic0",
+        "selPic1",
+        "selPic2",
+        "selPic3",
+        "selEnMask",
+        "selAnchor",
+        "sel2Index",
+        "sel2Mode",
+        "sel2Count",
+        "sel2Pic0",
+        "sel2Pic1",
+        "sel2Pic2",
+        "sel2Pic3",
+        "sel2EnMask",
+        "sel2Anchor",
+        "pagSlotCount",
+        "chMode",
+        "multiMask",
+        "multiSlots",
+        "multiMode",
+        "multiPic0",
+        "multiPic1",
+        "multiPic2",
+        "multiPic3",
+        "multiEnMask",
+        "multiAnchor",
+        "gTmp",
+    )
+    return _vars_block(names, init_vals, pag_default=8)
+
+
+def _vars_block(names: tuple[str, ...], init_vals: dict[str, int], pag_default: int) -> str:
     lines: list[str] = []
     for name in names:
-        val = init_vals.get(name, 0)
-        extra = f"val = {val}\n" if name != "gTmp" else 'sta = 1\ntxt_maxl = 16\n'
         if name == "gTmp":
             lines.append(
-                f"""[[component]]
-name = "{name}"
+                """[[component]]
+name = "gTmp"
 type = "variable"
 vscope = 1
-{extra}
+sta = 1
+txt_maxl = 16
+
 """
             )
-        else:
-            lines.append(
-                f"""[[component]]
+            continue
+        val = init_vals.get(name, pag_default if name == "pagSlotCount" else 0)
+        lines.append(
+            f"""[[component]]
 name = "{name}"
 type = "variable"
 vscope = 1
 val = {val}
 
 """
-            )
+        )
     lines.append(
         """[[component]]
 name = "touchTm"
@@ -457,54 +629,40 @@ vscope = 1
     return "".join(lines)
 
 
-def build_page_toml() -> str:
+def build_groups_toml() -> str:
     return (
-        PAGE_HEADER
-        + TOP_BAR
-        + CONTEXT
+        page_header("groups")
+        + top_bar("groups")
+        + groups_context()
         + matrix_buttons()
         + matrix_indicators()
-        + cmd_panel()
+        + groups_cmd_panel()
         + pagination()
-        + selection_vars()
+        + selection_vars_groups()
     )
 
 
-def touch_handlers_nx() -> str:
-    # Matrix MCU touch: includes/touch.nx (touchCap + touchTm). Page defines touchAfterRelease.
-    return ""
+def build_channels_toml() -> str:
+    return (
+        page_header("channels")
+        + top_bar("channels")
+        + channels_context()
+        + matrix_buttons()
+        + matrix_indicators()
+        + channels_cmd_panel()
+        + pagination()
+        + selection_vars_channels()
+    )
 
 
-def pagination_handlers_nx() -> str:
-    lines: list[str] = []
-    for i in range(8):
-        lines.append(
-            f"on bPg{i}.up:\n  sel2SetIndex({i})\n  sys1={i}\n  grpFillDemoCells()\n\n"
-        )
-    return "".join(lines)
-
-
-def write_outputs(pages_dir: Path, nx_path: Path | None = None) -> None:
+def write_outputs(pages_dir: Path) -> None:
     pages_dir.mkdir(parents=True, exist_ok=True)
-    (pages_dir / "group.page.toml").write_text(build_page_toml(), encoding="utf-8")
-    if nx_path is not None:
-        marker_start = "// AUTO_TOUCH_START"
-        marker_end = "// AUTO_TOUCH_END"
-        stub = marker_start + "\n" + touch_handlers_nx() + pagination_handlers_nx() + marker_end
-        if nx_path.exists():
-            text = nx_path.read_text(encoding="utf-8")
-            if marker_start in text:
-                pre = text.split(marker_start)[0]
-                post = text.split(marker_end)[1] if marker_end in text else ""
-                nx_path.write_text(pre + stub + post, encoding="utf-8")
-            else:
-                nx_path.write_text(text + "\n" + stub, encoding="utf-8")
-        else:
-            nx_path.write_text(stub + "\n", encoding="utf-8")
+    (pages_dir / "groups.page.toml").write_text(build_groups_toml(), encoding="utf-8")
+    (pages_dir / "channels.page.toml").write_text(build_channels_toml(), encoding="utf-8")
 
 
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[1]
     pages = root / "Новая папка" / "pages"
     write_outputs(pages)
-    print("wrote group.page.toml")
+    print("wrote groups.page.toml and channels.page.toml")

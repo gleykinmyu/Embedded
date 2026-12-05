@@ -1,0 +1,98 @@
+include "selection_common.nx"
+
+function multiRefreshOne(index: number, picked: number, mode: number, pic0: number, pic1: number, pic2: number, pic3: number, anchor: number):
+  var compId = anchor + index
+  if (mode == SEL_PIC || mode == SEL_UNDERLINE) {
+    if (picked != 0) {
+      b[compId].pic = pic2
+      b[compId].pic2 = pic3
+    } else {
+      b[compId].pic = pic0
+      b[compId].pic2 = pic1
+    }
+  } else {
+    if (picked != 0) {
+      b[compId].bco = CLR565_SELECTED
+      b[compId].bco2 = CLR565_SELECTED_PRESSED
+    } else {
+      b[compId].bco = CLR565_OBJECT
+      b[compId].bco2 = CLR565_PRESSED
+    }
+  }
+
+function multiInit(mode: number, count: number, pic0: number, pic1: number, pic2: number, pic3: number):
+  multiMode.val = mode
+  if (count > 30) {
+    multiSlots.val = 30
+  } else {
+    multiSlots.val = count
+  }
+  multiPic0.val = pic0
+  multiPic1.val = pic1
+  multiPic2.val = pic2
+  multiPic3.val = pic3
+  multiMask.val = 0
+  multiEnMask.val = -1
+  j = 0
+  while (j < multiSlots.val) {
+    multiRefresh(j)
+    j++
+  }
+
+function multiRefresh(index: number):
+  if (index >= 0 && index < multiSlots.val) {
+    var picked = 0
+    if ((multiMask.val & (1 << index)) != 0) {
+      picked = 1
+    }
+    multiRefreshOne(index, picked, multiMode.val, multiPic0.val, multiPic1.val, multiPic2.val, multiPic3.val, multiAnchor.val)
+  }
+
+function multiToggle(index: number):
+  if (index >= 0 && index < multiSlots.val && selIsEnabled(multiEnMask.val, index) != 0) {
+    multiMask.val = multiMask.val ^ (1 << index)
+    multiRefresh(index)
+  }
+
+function multiClear():
+  multiMask.val = 0
+  j = 0
+  while (j < multiSlots.val) {
+    multiRefresh(j)
+    j++
+  }
+
+function multiSetMask(mask: number):
+  multiMask.val = mask
+  j = 0
+  while (j < multiSlots.val) {
+    multiRefresh(j)
+    j++
+  }
+
+function multiSetEnabled(index: number, en: number):
+  if (index >= 0 && index < multiSlots.val) {
+    tmp = multiAnchor.val + index
+    if (en != 0) {
+      multiEnMask.val = maskEnableBit(multiEnMask.val, index)
+      b[tmp].en = 1
+    } else {
+      multiEnMask.val = maskDisableBit(multiEnMask.val, index)
+      b[tmp].en = 0
+      if ((multiMask.val & (1 << index)) != 0) {
+        multiMask.val = maskDisableBit(multiMask.val, index)
+        multiRefresh(index)
+      }
+    }
+  }
+
+function multiCount() -> number:
+  var n = 0
+  j = 0
+  while (j < multiSlots.val) {
+    if ((multiMask.val & (1 << j)) != 0) {
+      n++
+    }
+    j++
+  }
+  return n

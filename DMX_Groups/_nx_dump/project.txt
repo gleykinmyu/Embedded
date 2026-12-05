@@ -1,0 +1,88 @@
+dump format        4
+file               NDCC-refactor.HMI
+size               8354796 bytes
+directory entries  132
+live blocks        132
+stale entries      0
+pages              8
+images             59
+fonts              3
+animations         0
+videos             0
+sounds             0
+
+manifest
+  header_size      96
+  table_offset     96
+  unknown_header   0144210300164f01a04fc44f0000000000000000020000000000000000000000000000000000000000000000000000000003000000000000000000000000000000000000000000000000000000000000
+  resources        70
+    i    0.i
+    i    1.i
+    i    2.i
+    i    3.i
+    i    4.i
+    i    5.i
+    i    6.i
+    i    7.i
+    i    8.i
+    i    9.i
+    i    10.i
+    i    11.i
+    i    12.i
+    i    13.i
+    i    14.i
+    i    15.i
+    i    16.i
+    i    17.i
+    i    18.i
+    i    19.i
+    i    20.i
+    i    21.i
+    i    22.i
+    i    23.i
+    i    24.i
+    i    25.i
+    i    26.i
+    i    27.i
+    i    28.i
+    i    29.i
+    i    30.i
+    i    31.i
+    i    32.i
+    i    33.i
+    i    34.i
+    i    35.i
+    i    36.i
+    i    37.i
+    i    38.i
+    i    39.i
+    i    40.i
+    i    41.i
+    i    42.i
+    i    43.i
+    i    44.i
+    i    45.i
+    i    46.i
+    i    47.i
+    i    48.i
+    i    49.i
+    i    50.i
+    i    51.i
+    i    52.i
+    i    53.i
+    i    54.i
+    i    55.i
+    i    56.i
+    i    57.i
+    i    58.i
+    zi   0.zi
+    zi   1.zi
+    zi   2.zi
+    pa   0.pa
+    pa   1.pa
+    pa   2.pa
+    pa   3.pa
+    pa   4.pa
+    pa   5.pa
+    pa   6.pa
+    pa   7.pa

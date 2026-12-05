@@ -1,0 +1,137 @@
+include "selection_common.nx"
+
+function selInit(mode: number, count: number, pic0: number, pic1: number, pic2: number, pic3: number):
+  selMode.val = mode
+  selCount.val = count
+  selIndex.val = -1
+  selPic0.val = pic0
+  selPic1.val = pic1
+  selPic2.val = pic2
+  selPic3.val = pic3
+  selEnMask.val = -1
+  j = 0
+  while (j < count) {
+    selRefreshIndex(j)
+    j++
+  }
+
+function selRefreshIndex(index: number):
+  if (index >= 0 && index < selCount.val) {
+    selRefreshOne(index, selIndex.val, selMode.val, selPic0.val, selPic1.val, selPic2.val, selPic3.val, selAnchor.val)
+  }
+
+function selOnClick(index: number):
+  if (index >= 0 && index < selCount.val && selIsEnabled(selEnMask.val, index) != 0 && index != selIndex.val) {
+    tmp = selIndex.val
+    selIndex.val = index
+    if (tmp >= 0) {
+      selRefreshIndex(tmp)
+    }
+    selRefreshIndex(index)
+  }
+
+function selSetIndex(index: number):
+  var allowed = 1
+  if (index >= 0 && index < selCount.val && selIsEnabled(selEnMask.val, index) == 0) {
+    allowed = 0
+  }
+  if (allowed != 0) {
+    tmp = selIndex.val
+    selIndex.val = index
+    if (tmp >= 0) {
+      selRefreshIndex(tmp)
+    }
+    if (index >= 0) {
+      selRefreshIndex(index)
+    }
+  }
+
+function selClear():
+  tmp = selIndex.val
+  selIndex.val = -1
+  if (tmp >= 0) {
+    selRefreshIndex(tmp)
+  }
+
+function selSetEnabled(index: number, en: number):
+  if (index >= 0 && index < selCount.val) {
+    tmp = selAnchor.val + index
+    if (en != 0) {
+      selEnMask.val = maskEnableBit(selEnMask.val, index)
+      b[tmp].en = 1
+    } else {
+      selEnMask.val = maskDisableBit(selEnMask.val, index)
+      b[tmp].en = 0
+      if (selIndex.val == index) {
+        selClear()
+      }
+    }
+  }
+
+function sel2Init(mode: number, count: number, pic0: number, pic1: number, pic2: number, pic3: number):
+  sel2Mode.val = mode
+  sel2Count.val = count
+  sel2Index.val = -1
+  sel2Pic0.val = pic0
+  sel2Pic1.val = pic1
+  sel2Pic2.val = pic2
+  sel2Pic3.val = pic3
+  sel2EnMask.val = -1
+  j = 0
+  while (j < count) {
+    sel2RefreshIndex(j)
+    j++
+  }
+
+function sel2RefreshIndex(index: number):
+  if (index >= 0 && index < sel2Count.val) {
+    selRefreshOne(index, sel2Index.val, sel2Mode.val, sel2Pic0.val, sel2Pic1.val, sel2Pic2.val, sel2Pic3.val, sel2Anchor.val)
+  }
+
+function sel2OnClick(index: number):
+  if (index >= 0 && index < sel2Count.val && selIsEnabled(sel2EnMask.val, index) != 0 && index != sel2Index.val) {
+    tmp = sel2Index.val
+    sel2Index.val = index
+    if (tmp >= 0) {
+      sel2RefreshIndex(tmp)
+    }
+    sel2RefreshIndex(index)
+  }
+
+function sel2SetIndex(index: number):
+  var allowed = 1
+  if (index >= 0 && index < sel2Count.val && selIsEnabled(sel2EnMask.val, index) == 0) {
+    allowed = 0
+  }
+  if (allowed != 0) {
+    tmp = sel2Index.val
+    sel2Index.val = index
+    if (tmp >= 0) {
+      sel2RefreshIndex(tmp)
+    }
+    if (index >= 0) {
+      sel2RefreshIndex(index)
+    }
+  }
+
+function sel2Clear():
+  tmp = sel2Index.val
+  sel2Index.val = -1
+  if (tmp >= 0) {
+    sel2RefreshIndex(tmp)
+  }
+
+function sel2SetEnabled(index: number, en: number):
+  if (index >= 0 && index < sel2Count.val) {
+    tmp = sel2Anchor.val + index
+    if (en != 0) {
+      sel2EnMask.val = maskEnableBit(sel2EnMask.val, index)
+      b[tmp].en = 1
+    } else {
+      sel2EnMask.val = maskDisableBit(sel2EnMask.val, index)
+      b[tmp].en = 0
+      if (sel2Index.val == index) {
+        sel2Clear()
+      }
+    }
+  }

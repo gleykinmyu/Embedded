@@ -1,0 +1,65 @@
+include "colors.nx"
+
+// Shared selection visuals and bitmask helpers (single + multi).
+//
+// Правило размещения (каждая группа — single A, single B или multi):
+//   В *.page.toml подряд объявить N кнопок выбора без чужих компонентов между ними,
+//   чтобы id кнопок отличались на 1 (id = anchor + логический индекс 0..N-1).
+//   N задаётся в проекте (3 строки каталога, 30 ячеек матрицы, 8 диапазонов …)
+//   и передаётся в selInit / sel2Init / multiInit — не зашито в библиотеку.
+//   На load страницы: selAnchor.val = bFirst.id  (первая кнопка группы, напр. bBr0).
+//   Обращение к кнопке i: b[selAnchor.val + i]  (эквивалент b[bFirst.id + i]).
+//
+// Адресация nxwright/Nextion (см. docs/nxlang-addressing.md):
+//   p[n]     — страница с номером n, НЕ компонент Picture p0.
+//   b[id].*  — атрибут компонента на текущей странице по числовому id (любой тип).
+//   vis/click/tsw/ref — id: имя, число, переменная или выражение (tmp = anchor.id+i; vis tmp,1).
+//             На странице допустимо vis b[id],1 на панели; nxlang запрещает click b[id]. В program.nx — только id/переменная.
+//
+// Состояние — variable на странице (не program.nx):
+//   Single A: selIndex, selMode, selCount, selPic0..3, selEnMask, selAnchor
+//   Single B (вторая группа на той же странице): sel2*
+//   Multi: multiMask, multiSlots, multiMode, multiPic0..3, multiEnMask, multiAnchor
+//
+// События на странице:
+//   on bRow0.up: selOnClick(0)     // индекс 0..selCount-1
+//   on bCell3.up: multiToggle(3)   // по подтверждению: sendSelectionEvent(multiMask.val)
+
+const SEL_BORDER = 0
+const SEL_PIC = 1
+const SEL_UNDERLINE = 2
+
+function maskEnableBit(mask: number, index: number) -> number:
+  return mask | (1 << index)
+
+function maskDisableBit(mask: number, index: number) -> number:
+  return mask & (-1 ^ (1 << index))
+
+function selIsEnabled(enMask: number, index: number) -> number:
+  var ok = 0
+  if ((enMask & (1 << index)) != 0) {
+    ok = 1
+  }
+  return ok
+
+function selRefreshOne(index: number, selIdx: number, mode: number, pic0: number, pic1: number, pic2: number, pic3: number, anchor: number):
+  var picked = 0
+  var compId = anchor + index
+  if (index == selIdx) {
+    picked = 1
+  }
+  if (mode == SEL_BORDER) {
+    if (picked != 0) {
+      b[compId].borderc = CLR565_ACCENT
+    } else {
+      b[compId].borderc = CLR565_BORDER
+    }
+  } else {
+    if (picked != 0) {
+      b[compId].pic = pic2
+      b[compId].pic2 = pic3
+    } else {
+      b[compId].pic = pic0
+      b[compId].pic2 = pic1
+    }
+  }

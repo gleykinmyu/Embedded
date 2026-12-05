@@ -85,3 +85,5 @@ on b1.up:
 
 on b2.up:
   msgboxFinish(2)
+
+on tBody.down:

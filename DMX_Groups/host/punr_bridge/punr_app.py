@@ -23,9 +23,17 @@ class TouchPhase(IntEnum):
     LONG = 2
 
 
-PAGE_MATRIX = 1
-PAGE_MATRIX_GROUPS = PAGE_MATRIX
-PAGE_MATRIX_CHANNELS = PAGE_MATRIX
+PAGE_MAIN = 0
+PAGE_GROUPS = 1
+PAGE_CHANNELS = 2
+PAGE_CATALOGS = 3
+PAGE_SETTINGS = 4
+PAGE_MSGBOX = 5
+PAGE_KEYBDA = 6
+PAGE_PASSWORD = 7
+
+PAGE_MATRIX_GROUPS = PAGE_GROUPS
+PAGE_MATRIX_CHANNELS = PAGE_CHANNELS
 MATRIX_PAGE_SIZE = 30
 MATRIX_RANGE_BUTTONS = 8
 
@@ -46,7 +54,7 @@ class GroupState:
     index: int
     name: str = ""
     member_ids: list[int] = field(default_factory=list)
-    highlighted: bool = False  # long-press «управление группой» (demo)
+    highlighted: bool = False
 
 
 @dataclass
@@ -105,6 +113,15 @@ class PunrApplication:
                 for i in range(GROUPS_TOTAL)
             ]
 
+    def _sync_kind_from_page(self, page_id: int) -> bool:
+        if page_id == PAGE_GROUPS:
+            self.matrix_kind = MatrixKind.GROUPS
+            return True
+        if page_id == PAGE_CHANNELS:
+            self.matrix_kind = MatrixKind.CHANNELS
+            return True
+        return False
+
     def _apply_pagination_total(self) -> None:
         want = CHANNELS_TOTAL if self.matrix_kind == MatrixKind.CHANNELS else GROUPS_TOTAL
         if self.pagination.total != want:
@@ -118,25 +135,40 @@ class PunrApplication:
             COMP_NAV_GRP,
             COMP_PG_NEXT,
             COMP_PG_PREV,
-            matrix_cell_from_comp_id,
-            pagination_slot_from_comp_id,
+            channels_matrix_cell_from_comp_id,
+            channels_pagination_slot_from_comp_id,
+            groups_matrix_cell_from_comp_id,
+            groups_pagination_slot_from_comp_id,
         )
 
         phase_n = TouchPhase(phase) if phase in (0, 1, 2) else TouchPhase.RELEASE
 
-        if page_id != PAGE_MATRIX:
+        if not self._sync_kind_from_page(page_id):
             return f"touch ignored page={page_id}"
 
+        self._apply_pagination_total()
+
+        pag_fn = (
+            groups_pagination_slot_from_comp_id
+            if self.matrix_kind == MatrixKind.GROUPS
+            else channels_pagination_slot_from_comp_id
+        )
+        cell_fn = (
+            groups_matrix_cell_from_comp_id
+            if self.matrix_kind == MatrixKind.GROUPS
+            else channels_matrix_cell_from_comp_id
+        )
+
         if phase_n == TouchPhase.RELEASE:
-            if comp_id == COMP_NAV_GRP:
+            if comp_id == COMP_NAV_GRP and page_id == PAGE_GROUPS:
                 self.matrix_kind = MatrixKind.GROUPS
                 self._apply_pagination_total()
                 return "matrix_kind=GROUPS"
-            if comp_id == COMP_NAV_CH:
+            if comp_id == COMP_NAV_CH and page_id == PAGE_CHANNELS:
                 self.matrix_kind = MatrixKind.CHANNELS
                 self._apply_pagination_total()
                 return "matrix_kind=CHANNELS"
-            slot = pagination_slot_from_comp_id(comp_id)
+            slot = pag_fn(comp_id)
             if slot is not None:
                 if self.matrix_kind == MatrixKind.GROUPS:
                     self.pagination.bank = 0
@@ -148,7 +180,7 @@ class PunrApplication:
                 self.pagination.bank += 1
                 return f"pagination bank={self.pagination.bank}"
 
-        cell = matrix_cell_from_comp_id(comp_id)
+        cell = cell_fn(comp_id)
         if cell is not None:
             return self._touch_matrix_cell(cell, phase_n)
 
@@ -231,7 +263,6 @@ class PunrApplication:
         return (str(ch.phys_index), ch.name)
 
     def cell_chrome(self, cell: int) -> tuple[int, int, bool, int]:
-        """(b.pic, b.pic2, show_indicator, p.pic)."""
         PIC_OBJ_NORM = 7
         PIC_OBJ_PRESS = 8
         PIC_EMPTY_NORM = 29
@@ -253,10 +284,34 @@ class PunrApplication:
         ch = self.channels[abs_i]
         if not ch.on:
             return PIC_OBJ_NORM, PIC_OBJ_PRESS, False, PIC_IND_ON
-        ind = PIC_IND_MIXED if not ch.in_group_mask and self.channel_mode == ChannelMode.GROUP else PIC_IND_ON
+        ind = (
+            PIC_IND_MIXED
+            if not ch.in_group_mask and self.channel_mode == ChannelMode.GROUP
+            else PIC_IND_ON
+        )
         return PIC_OBJ_NORM, PIC_OBJ_PRESS, True, ind
 
     def hmi_refresh_commands(self) -> list[str]:
         from .matrix_sync import matrix_refresh_commands
 
         return matrix_refresh_commands(self)
+
+    def apply_demo_hmi_state(self) -> list[str]:
+        """§13: host demo on TCP connect — model + both matrix pages refreshed."""
+        from .hmi_demo import demo_hmi_commands, populate_demo_model
+        from .matrix_sync import matrix_refresh_commands
+
+        populate_demo_model(self)
+        cmds = demo_hmi_commands(self)
+        saved_kind = self.matrix_kind
+        saved_bank = self.pagination.bank
+        saved_slot = self.pagination.range_slot
+        for kind in (MatrixKind.GROUPS, MatrixKind.CHANNELS):
+            self.matrix_kind = kind
+            self._apply_pagination_total()
+            cmds.extend(matrix_refresh_commands(self))
+        self.matrix_kind = saved_kind
+        self._apply_pagination_total()
+        self.pagination.bank = saved_bank
+        self.pagination.range_slot = saved_slot
+        return cmds

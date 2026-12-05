@@ -1,29 +1,28 @@
-# Groups + Channels = одна matrix-страница
+# Groups + Channels — две matrix-страницы (ПУНР §9)
 
-Исходный ТЗ §7.3: **одна физическая страница** для режимов CH_ALL / CH_GROUP / CH_EDIT_*; §7.2 и §7.3 — **одна геометрия** матрицы. Сверка: [PUNR-TZ-alignment.md](PUNR-TZ-alignment.md).
+> **Устарело:** идея **одной** matrix-страницы с переключением через `matrixKind` и генератор `scripts/gen_punr_matrix_toml.py` (merged `groups`+`channels`). В репозитории split выполнен; `matrixKind` в `program.nx` удалён. Для разметки матрицы использовать **`scripts/gen_punr_groups_toml.py`** → `groups.page.toml` + `channels.page.toml`.
 
-## Статус (сделано)
+ПУНР §9 — отдельные физические страницы `groups` и `channels` с общей сеткой 5×6 (ТЗ §7.2/7.3 допускает 4 режима каналов на той же геометрии).
 
-- **7 страниц** в `app.toml`; матрица только **`groups`** (id 1). `channels.page.toml` / `channels.nx` удалены.
-- `program.nx` → **`matrixKind`**; `main` и вкладки `bNavGrp`/`bNavCh` переключают kind без смены страницы.
-- Union компонентов и логики в `groups.page.toml` + `groups.nx` (`matrixRefresh`, `chMode`, edit groups).
-- Host: `PAGE_MATRIX=1`, префикс HMI `groups.*`; `matrix_kind` по touch `bNavGrp`/`bNavCh` (`comp_ids.py`).
+## Статус
 
-## Целевая архитектура
+- **8 страниц** в `app.toml`: `main`, `groups`, `channels`, `catalogs`, `settings`, `msgbox`, `keybdA`, `password`.
+- Общие includes: `includes/matrix.nx`, `includes/pagination.nx`.
+- Host: `PAGE_GROUPS=1`, `PAGE_CHANNELS=2`; `matrix_sync` префикс `groups.*` / `channels.*` по `matrix_kind`.
 
-| Слой | Решение |
-|------|---------|
-| Nextion | **Одна** страница `matrix` (или оставить имя `groups`, убрать `channels` из `app.toml`) |
-| Переменная | `matrixKind.val`: `0` = группы, `1` = каналы |
-| Режим | `matrixMode.val`: объединяет `editMode` + `chMode` (таблица режимов в `.nx`) |
-| Подписи | `matrixApplyLabels()` — nav tabs, ctx-строка, шаблон ячейки (`grp` / `CH` + имя) |
-| Навигация | `bNavGrp` / `bNavCh` **не** `page`, а `matrixKind=0/1` + refresh |
-| Генерация | Один `scripts/gen_matrix_page.py` → один `.page.toml` (union всех `bCmd*`) |
-| Логика nx | `includes/matrix_page.nx` + тонкий `pages/matrix.nx` (события) |
-| Host/MCU | Один `PunrModel.matrix_kind` (`host/punr_bridge/model.py`) |
+## Геометрия (общая)
 
-## Дальше
+| Параметр | Значение |
+|----------|----------|
+| Сетка | 5×6 (30 ячеек) |
+| Origin | 8, 128 |
+| Шаг | 204 × 70 |
+| Нижний ряд (пагинация / команды) | Y = 552 |
 
-1. Вынести общую матрицу в `includes/matrix_page.nx` (по желанию).
-2. Один генератор `gen_matrix_page.py` вместо `gen_punr_groups_toml` / legacy `gen_punr_matrix_toml`.
-3. Симулятор + TCP: все режимы §7.2–7.3; расширить `matrix_sync` до 30 ячеек.
+## Навигация
+
+| Вкладка | Действие |
+|---------|----------|
+| `bNavGrp` | `page groups` |
+| `bNavCh` | `page channels` |
+| `main` | `bGroups` → groups, `bChannels` → channels |

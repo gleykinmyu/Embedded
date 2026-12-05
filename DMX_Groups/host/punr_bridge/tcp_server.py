@@ -24,6 +24,8 @@ class _ClientHandler(socketserver.BaseRequestHandler):
         peer = self.client_address[0]
         log.info("client connected %s", peer)
         try:
+            for line in punr.model.apply_demo_hmi_state():
+                self.request.sendall(encode_command(line))
             while True:
                 chunk = self.request.recv(4096)
                 if not chunk:

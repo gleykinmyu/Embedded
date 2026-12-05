@@ -1,0 +1,5168 @@
+page groups
+header_size = 56
+header_16 = 00000000014f2100
+header_40 = 01440216000000000000000000000000
+
+object 0 groups
+  marker att-28
+  type = 121
+  id = 0
+  objname = "groups"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 0
+  y = 0
+  w = 1024
+  h = 600
+  endx = 1023
+  endy = 599
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  up = 255
+  down = 255
+  left = 255
+  right = 255
+  sta = 1
+  bco = 4226
+  pic = 65535
+  event load
+    | tsw __f0,0
+    | tsw __f1,0
+    | tsw __f2,0
+    | tsw __f3,0
+    | tsw __f4,0
+    | tsw __f5,0
+    | sendme
+    | __g1_75=1
+    | click __f0,1
+    raw 74436174616c6f672e7478743d22ebc1d4c1cccfc72064656d6f22
+    | selAnchor.val=b0.id
+    | __g1_14=1
+    | __g1_15=30
+    | __g1_16=7
+    | __g1_17=8
+    | __g1_18=9
+    | __g1_19=10
+    | __g1_75=2
+    | click __f0,1
+    | __g1_46=1
+    | __g1_47=8
+    | __g1_48=37
+    | __g1_49=38
+    | __g1_50=39
+    | __g1_51=40
+    | __g1_52=bPg0.id
+    | __g1_75=4
+    | click __f0,1
+    | multiAnchor.val=b0.id
+    | __g1_39=1
+    | __g1_40=30
+    | __g1_41=7
+    | __g1_42=8
+    | __g1_43=9
+    | __g1_44=10
+    | __g1_75=3
+    | click __f0,1
+    | editMode.val=0
+    | sys1=0
+    | __g1_76=8
+    | click __f1,1
+    | __g1_75=5
+    | click __f0,1
+  event loadend
+  event down
+  event up
+  event unload
+
+object 1 tTopBar
+  marker att-39
+  type = 116
+  id = 1
+  objname = "tTopBar"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 0
+  y = 0
+  w = 1024
+  h = 64
+  endx = 1023
+  endy = 63
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 1
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  style = 0
+  key = 255
+  borderc = 0
+  borderw = 2
+  font = 0
+  bco = 6371
+  picc = 65535
+  pic = 65535
+  pco = 0
+  xcen = 1
+  ycen = 1
+  pw = 0
+  txt = ""
+  txt_maxl = 0
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 2 bHome
+  marker att-42
+  type = 98
+  id = 2
+  objname = "bHome"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 8
+  y = 6
+  w = 52
+  h = 52
+  endx = 59
+  endy = 57
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 1
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 6371
+  borderw = 2
+  font = 0
+  pic = 22
+  picc = 65535
+  bco = 6371
+  pic2 = 22
+  picc2 = 65535
+  bco2 = 14857
+  pco = 0
+  pco2 = 65535
+  xcen = 1
+  ycen = 1
+  val = 0
+  txt = ""
+  txt_maxl = 0
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | page main
+
+object 3 bNavGrp
+  marker att-42
+  type = 98
+  id = 3
+  objname = "bNavGrp"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 68
+  y = 6
+  w = 198
+  h = 52
+  endx = 265
+  endy = 57
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 1
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 6371
+  borderw = 2
+  font = 0
+  pic = 27
+  picc = 65535
+  bco = 6371
+  pic2 = 28
+  picc2 = 65535
+  bco2 = 14857
+  pco = 61309
+  pco2 = 65535
+  xcen = 1
+  ycen = 1
+  val = 0
+  txt = "\xe7\xf2\xf5\xf0\xf0\xf9"
+  txt_maxl = 16
+  isbr = 1
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | page groups
+
+object 4 bNavCh
+  marker att-42
+  type = 98
+  id = 4
+  objname = "bNavCh"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 270
+  y = 6
+  w = 198
+  h = 52
+  endx = 467
+  endy = 57
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 1
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 6371
+  borderw = 2
+  font = 0
+  pic = 25
+  picc = 65535
+  bco = 6371
+  pic2 = 26
+  picc2 = 65535
+  bco2 = 14857
+  pco = 61309
+  pco2 = 65535
+  xcen = 1
+  ycen = 1
+  val = 0
+  txt = "\xeb\xe1\xee\xe1\xec\xf9"
+  txt_maxl = 16
+  isbr = 1
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | page channels
+
+object 5 tCatalog
+  marker att-42
+  type = 98
+  id = 5
+  objname = "tCatalog"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 480
+  y = 6
+  w = 416
+  h = 52
+  endx = 895
+  endy = 57
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 1
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  style = 1
+  borderc = 6371
+  borderw = 2
+  font = 0
+  pic = 65535
+  picc = 65535
+  bco = 6371
+  pic2 = 65535
+  picc2 = 65535
+  bco2 = 6371
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = ""
+  txt_maxl = 64
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | page catalogs
+
+object 6 bLock
+  marker att-42
+  type = 98
+  id = 6
+  objname = "bLock"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 908
+  y = 6
+  w = 52
+  h = 52
+  endx = 959
+  endy = 57
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 6371
+  borderw = 2
+  font = 0
+  pic = 20
+  picc = 65535
+  bco = 6371
+  pic2 = 21
+  picc2 = 65535
+  bco2 = 14857
+  pco = 0
+  pco2 = 65535
+  xcen = 1
+  ycen = 1
+  val = 0
+  txt = ""
+  txt_maxl = 0
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | password.pwdReqId.val=2
+    | password.pwdMinLen.val=4
+    | password.pwdMaxLen.val=8
+    | password.pwdReturnPage.val=1
+    | password.pwdTitle.txt=""
+    | page password
+
+object 7 bSettings
+  marker att-42
+  type = 98
+  id = 7
+  objname = "bSettings"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 960
+  y = 6
+  w = 52
+  h = 52
+  endx = 1011
+  endy = 57
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 6371
+  borderw = 2
+  font = 0
+  pic = 19
+  picc = 65535
+  bco = 6371
+  pic2 = 19
+  picc2 = 65535
+  bco2 = 14857
+  pco = 0
+  pco2 = 65535
+  xcen = 1
+  ycen = 1
+  val = 0
+  txt = ""
+  txt_maxl = 0
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | page settings
+
+object 8 tCtxBar
+  marker att-39
+  type = 116
+  id = 8
+  objname = "tCtxBar"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 0
+  y = 70
+  w = 1024
+  h = 52
+  endx = 1023
+  endy = 121
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 1
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  style = 0
+  key = 255
+  borderc = 0
+  borderw = 2
+  font = 0
+  bco = 6371
+  picc = 65535
+  pic = 65535
+  pco = 0
+  xcen = 1
+  ycen = 1
+  pw = 0
+  txt = ""
+  txt_maxl = 0
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 9 tCountOn
+  marker att-39
+  type = 116
+  id = 9
+  objname = "tCountOn"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 16
+  y = 76
+  w = 200
+  h = 40
+  endx = 215
+  endy = 115
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  style = 0
+  key = 255
+  borderc = 0
+  borderw = 2
+  font = 2
+  bco = 6371
+  picc = 65535
+  pic = 65535
+  pco = 61309
+  xcen = 1
+  ycen = 1
+  pw = 0
+  txt = "ON: 0"
+  txt_maxl = 24
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 10 tCountMixed
+  marker att-39
+  type = 116
+  id = 10
+  objname = "tCountMixed"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 224
+  y = 76
+  w = 200
+  h = 40
+  endx = 423
+  endy = 115
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  style = 0
+  key = 255
+  borderc = 0
+  borderw = 2
+  font = 2
+  bco = 6371
+  picc = 65535
+  pic = 65535
+  pco = 61309
+  xcen = 1
+  ycen = 1
+  pw = 0
+  txt = "MIX: 0"
+  txt_maxl = 24
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 11 tCountSel
+  marker att-39
+  type = 116
+  id = 11
+  objname = "tCountSel"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 432
+  y = 76
+  w = 200
+  h = 40
+  endx = 631
+  endy = 115
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  style = 0
+  key = 255
+  borderc = 0
+  borderw = 2
+  font = 2
+  bco = 6371
+  picc = 65535
+  pic = 65535
+  pco = 61309
+  xcen = 1
+  ycen = 1
+  pw = 0
+  txt = "SEL: 0"
+  txt_maxl = 24
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 12 bEditMode
+  marker att-42
+  type = 98
+  id = 12
+  objname = "bEditMode"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 840
+  y = 74
+  w = 168
+  h = 44
+  endx = 1007
+  endy = 117
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  style = 1
+  borderc = 21261
+  borderw = 2
+  font = 2
+  pic = 65535
+  picc = 65535
+  bco = 14857
+  pic2 = 65535
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 1
+  ycen = 1
+  val = 0
+  txt = "\xf2\xe5\xe4\xe1\xeb\xf4."
+  txt_maxl = 16
+  isbr = 1
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | if(editMode.val==0)
+    | {
+    |   editMode.val=1
+    | }else
+    | {
+    |   editMode.val=0
+    | }
+    | __g1_75=5
+    | click __f0,1
+
+object 13 b0
+  marker att-42
+  type = 98
+  id = 13
+  objname = "b0"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 8
+  y = 128
+  w = 196
+  h = 66
+  endx = 203
+  endy = 193
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 14 b1
+  marker att-42
+  type = 98
+  id = 14
+  objname = "b1"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 212
+  y = 128
+  w = 196
+  h = 66
+  endx = 407
+  endy = 193
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 15 b2
+  marker att-42
+  type = 98
+  id = 15
+  objname = "b2"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 416
+  y = 128
+  w = 196
+  h = 66
+  endx = 611
+  endy = 193
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 16 b3
+  marker att-42
+  type = 98
+  id = 16
+  objname = "b3"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 620
+  y = 128
+  w = 196
+  h = 66
+  endx = 815
+  endy = 193
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 17 b4
+  marker att-42
+  type = 98
+  id = 17
+  objname = "b4"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 824
+  y = 128
+  w = 196
+  h = 66
+  endx = 1019
+  endy = 193
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 18 b5
+  marker att-42
+  type = 98
+  id = 18
+  objname = "b5"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 8
+  y = 198
+  w = 196
+  h = 66
+  endx = 203
+  endy = 263
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 19 b6
+  marker att-42
+  type = 98
+  id = 19
+  objname = "b6"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 212
+  y = 198
+  w = 196
+  h = 66
+  endx = 407
+  endy = 263
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 20 b7
+  marker att-42
+  type = 98
+  id = 20
+  objname = "b7"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 416
+  y = 198
+  w = 196
+  h = 66
+  endx = 611
+  endy = 263
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 21 b8
+  marker att-42
+  type = 98
+  id = 21
+  objname = "b8"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 620
+  y = 198
+  w = 196
+  h = 66
+  endx = 815
+  endy = 263
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 22 b9
+  marker att-42
+  type = 98
+  id = 22
+  objname = "b9"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 824
+  y = 198
+  w = 196
+  h = 66
+  endx = 1019
+  endy = 263
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 23 b10
+  marker att-42
+  type = 98
+  id = 23
+  objname = "b10"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 8
+  y = 268
+  w = 196
+  h = 66
+  endx = 203
+  endy = 333
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 24 b11
+  marker att-42
+  type = 98
+  id = 24
+  objname = "b11"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 212
+  y = 268
+  w = 196
+  h = 66
+  endx = 407
+  endy = 333
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 25 b12
+  marker att-42
+  type = 98
+  id = 25
+  objname = "b12"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 416
+  y = 268
+  w = 196
+  h = 66
+  endx = 611
+  endy = 333
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 26 b13
+  marker att-42
+  type = 98
+  id = 26
+  objname = "b13"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 620
+  y = 268
+  w = 196
+  h = 66
+  endx = 815
+  endy = 333
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 27 b14
+  marker att-42
+  type = 98
+  id = 27
+  objname = "b14"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 824
+  y = 268
+  w = 196
+  h = 66
+  endx = 1019
+  endy = 333
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 28 b15
+  marker att-42
+  type = 98
+  id = 28
+  objname = "b15"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 8
+  y = 338
+  w = 196
+  h = 66
+  endx = 203
+  endy = 403
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 29 b16
+  marker att-42
+  type = 98
+  id = 29
+  objname = "b16"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 212
+  y = 338
+  w = 196
+  h = 66
+  endx = 407
+  endy = 403
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 30 b17
+  marker att-42
+  type = 98
+  id = 30
+  objname = "b17"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 416
+  y = 338
+  w = 196
+  h = 66
+  endx = 611
+  endy = 403
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 31 b18
+  marker att-42
+  type = 98
+  id = 31
+  objname = "b18"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 620
+  y = 338
+  w = 196
+  h = 66
+  endx = 815
+  endy = 403
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 32 b19
+  marker att-42
+  type = 98
+  id = 32
+  objname = "b19"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 824
+  y = 338
+  w = 196
+  h = 66
+  endx = 1019
+  endy = 403
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 33 b20
+  marker att-42
+  type = 98
+  id = 33
+  objname = "b20"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 8
+  y = 408
+  w = 196
+  h = 66
+  endx = 203
+  endy = 473
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 34 b21
+  marker att-42
+  type = 98
+  id = 34
+  objname = "b21"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 212
+  y = 408
+  w = 196
+  h = 66
+  endx = 407
+  endy = 473
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 35 b22
+  marker att-42
+  type = 98
+  id = 35
+  objname = "b22"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 416
+  y = 408
+  w = 196
+  h = 66
+  endx = 611
+  endy = 473
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 36 b23
+  marker att-42
+  type = 98
+  id = 36
+  objname = "b23"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 620
+  y = 408
+  w = 196
+  h = 66
+  endx = 815
+  endy = 473
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 37 b24
+  marker att-42
+  type = 98
+  id = 37
+  objname = "b24"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 824
+  y = 408
+  w = 196
+  h = 66
+  endx = 1019
+  endy = 473
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 38 b25
+  marker att-42
+  type = 98
+  id = 38
+  objname = "b25"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 8
+  y = 478
+  w = 196
+  h = 66
+  endx = 203
+  endy = 543
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 39 b26
+  marker att-42
+  type = 98
+  id = 39
+  objname = "b26"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 212
+  y = 478
+  w = 196
+  h = 66
+  endx = 407
+  endy = 543
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 40 b27
+  marker att-42
+  type = 98
+  id = 40
+  objname = "b27"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 416
+  y = 478
+  w = 196
+  h = 66
+  endx = 611
+  endy = 543
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 41 b28
+  marker att-42
+  type = 98
+  id = 41
+  objname = "b28"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 620
+  y = 478
+  w = 196
+  h = 66
+  endx = 815
+  endy = 543
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 42 b29
+  marker att-42
+  type = 98
+  id = 42
+  objname = "b29"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 824
+  y = 478
+  w = 196
+  h = 66
+  endx = 1019
+  endy = 543
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 51
+  picc = 65535
+  bco = 10565
+  pic2 = 52
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 0
+  ycen = 1
+  val = 0
+  txt = "  001\x0d\x0a  "
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 43 p0
+  marker att-22
+  type = 112
+  id = 43
+  objname = "p0"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 180
+  y = 136
+  w = 20
+  h = 20
+  endx = 199
+  endy = 155
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 44 p1
+  marker att-22
+  type = 112
+  id = 44
+  objname = "p1"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 384
+  y = 136
+  w = 20
+  h = 20
+  endx = 403
+  endy = 155
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 45 p2
+  marker att-22
+  type = 112
+  id = 45
+  objname = "p2"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 588
+  y = 136
+  w = 20
+  h = 20
+  endx = 607
+  endy = 155
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 46 p3
+  marker att-22
+  type = 112
+  id = 46
+  objname = "p3"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 792
+  y = 136
+  w = 20
+  h = 20
+  endx = 811
+  endy = 155
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 47 p4
+  marker att-22
+  type = 112
+  id = 47
+  objname = "p4"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 996
+  y = 136
+  w = 20
+  h = 20
+  endx = 1015
+  endy = 155
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 48 p5
+  marker att-22
+  type = 112
+  id = 48
+  objname = "p5"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 180
+  y = 206
+  w = 20
+  h = 20
+  endx = 199
+  endy = 225
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 49 p6
+  marker att-22
+  type = 112
+  id = 49
+  objname = "p6"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 384
+  y = 206
+  w = 20
+  h = 20
+  endx = 403
+  endy = 225
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 50 p7
+  marker att-22
+  type = 112
+  id = 50
+  objname = "p7"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 588
+  y = 206
+  w = 20
+  h = 20
+  endx = 607
+  endy = 225
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 51 p8
+  marker att-22
+  type = 112
+  id = 51
+  objname = "p8"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 792
+  y = 206
+  w = 20
+  h = 20
+  endx = 811
+  endy = 225
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 52 p9
+  marker att-22
+  type = 112
+  id = 52
+  objname = "p9"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 996
+  y = 206
+  w = 20
+  h = 20
+  endx = 1015
+  endy = 225
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 53 p10
+  marker att-22
+  type = 112
+  id = 53
+  objname = "p10"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 180
+  y = 276
+  w = 20
+  h = 20
+  endx = 199
+  endy = 295
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 54 p11
+  marker att-22
+  type = 112
+  id = 54
+  objname = "p11"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 384
+  y = 276
+  w = 20
+  h = 20
+  endx = 403
+  endy = 295
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 55 p12
+  marker att-22
+  type = 112
+  id = 55
+  objname = "p12"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 588
+  y = 276
+  w = 20
+  h = 20
+  endx = 607
+  endy = 295
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 56 p13
+  marker att-22
+  type = 112
+  id = 56
+  objname = "p13"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 792
+  y = 276
+  w = 20
+  h = 20
+  endx = 811
+  endy = 295
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 57 p14
+  marker att-22
+  type = 112
+  id = 57
+  objname = "p14"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 996
+  y = 276
+  w = 20
+  h = 20
+  endx = 1015
+  endy = 295
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 58 p15
+  marker att-22
+  type = 112
+  id = 58
+  objname = "p15"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 180
+  y = 346
+  w = 20
+  h = 20
+  endx = 199
+  endy = 365
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 59 p16
+  marker att-22
+  type = 112
+  id = 59
+  objname = "p16"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 384
+  y = 346
+  w = 20
+  h = 20
+  endx = 403
+  endy = 365
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 60 p17
+  marker att-22
+  type = 112
+  id = 60
+  objname = "p17"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 588
+  y = 346
+  w = 20
+  h = 20
+  endx = 607
+  endy = 365
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 61 p18
+  marker att-22
+  type = 112
+  id = 61
+  objname = "p18"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 792
+  y = 346
+  w = 20
+  h = 20
+  endx = 811
+  endy = 365
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 62 p19
+  marker att-22
+  type = 112
+  id = 62
+  objname = "p19"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 996
+  y = 346
+  w = 20
+  h = 20
+  endx = 1015
+  endy = 365
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 63 p20
+  marker att-22
+  type = 112
+  id = 63
+  objname = "p20"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 180
+  y = 416
+  w = 20
+  h = 20
+  endx = 199
+  endy = 435
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 64 p21
+  marker att-22
+  type = 112
+  id = 64
+  objname = "p21"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 384
+  y = 416
+  w = 20
+  h = 20
+  endx = 403
+  endy = 435
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 65 p22
+  marker att-22
+  type = 112
+  id = 65
+  objname = "p22"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 588
+  y = 416
+  w = 20
+  h = 20
+  endx = 607
+  endy = 435
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 66 p23
+  marker att-22
+  type = 112
+  id = 66
+  objname = "p23"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 792
+  y = 416
+  w = 20
+  h = 20
+  endx = 811
+  endy = 435
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 67 p24
+  marker att-22
+  type = 112
+  id = 67
+  objname = "p24"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 996
+  y = 416
+  w = 20
+  h = 20
+  endx = 1015
+  endy = 435
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 68 p25
+  marker att-22
+  type = 112
+  id = 68
+  objname = "p25"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 180
+  y = 486
+  w = 20
+  h = 20
+  endx = 199
+  endy = 505
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 69 p26
+  marker att-22
+  type = 112
+  id = 69
+  objname = "p26"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 384
+  y = 486
+  w = 20
+  h = 20
+  endx = 403
+  endy = 505
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 70 p27
+  marker att-22
+  type = 112
+  id = 70
+  objname = "p27"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 588
+  y = 486
+  w = 20
+  h = 20
+  endx = 607
+  endy = 505
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 71 p28
+  marker att-22
+  type = 112
+  id = 71
+  objname = "p28"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 792
+  y = 486
+  w = 20
+  h = 20
+  endx = 811
+  endy = 505
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 72 p29
+  marker att-22
+  type = 112
+  id = 72
+  objname = "p29"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 996
+  y = 486
+  w = 20
+  h = 20
+  endx = 1015
+  endy = 505
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  pic = 31
+  event down
+  event up
+
+object 73 bCmdCreate
+  marker att-42
+  type = 98
+  id = 73
+  objname = "bCmdCreate"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 8
+  y = 552
+  w = 196
+  h = 44
+  endx = 203
+  endy = 595
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  style = 1
+  borderc = 21261
+  borderw = 2
+  font = 2
+  pic = 65535
+  picc = 65535
+  bco = 14857
+  pic2 = 65535
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 1
+  ycen = 1
+  val = 0
+  txt = "\xf3\xef\xfa\xe4\xe1\xf4\xf8"
+  txt_maxl = 16
+  isbr = 1
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | __g1_0=1
+    | __g1_1=bCmdCreate.id
+    | __g1_2=0
+    | __g1_75=0
+    | click __f0,1
+
+object 74 pCmdCreate
+  marker att-22
+  type = 112
+  id = 74
+  objname = "pCmdCreate"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 16
+  y = 562
+  w = 24
+  h = 24
+  endx = 39
+  endy = 585
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 1
+  groupid0 = 0
+  groupid1 = 0
+  pic = 42
+  event down
+  event up
+
+object 75 bCmdRename
+  marker att-42
+  type = 98
+  id = 75
+  objname = "bCmdRename"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 212
+  y = 552
+  w = 196
+  h = 44
+  endx = 407
+  endy = 595
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  style = 1
+  borderc = 21261
+  borderw = 2
+  font = 2
+  pic = 65535
+  picc = 65535
+  bco = 14857
+  pic2 = 65535
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 1
+  ycen = 1
+  val = 0
+  txt = "\xe9\xed\xf1"
+  txt_maxl = 16
+  isbr = 1
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | __g1_0=1
+    | __g1_1=bCmdRename.id
+    | __g1_2=0
+    | __g1_75=0
+    | click __f0,1
+
+object 76 pCmdRename
+  marker att-22
+  type = 112
+  id = 76
+  objname = "pCmdRename"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 220
+  y = 562
+  w = 24
+  h = 24
+  endx = 243
+  endy = 585
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 1
+  groupid0 = 0
+  groupid1 = 0
+  pic = 44
+  event down
+  event up
+
+object 77 bCmdMembers
+  marker att-42
+  type = 98
+  id = 77
+  objname = "bCmdMembers"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 416
+  y = 552
+  w = 196
+  h = 44
+  endx = 611
+  endy = 595
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  style = 1
+  borderc = 21261
+  borderw = 2
+  font = 2
+  pic = 65535
+  picc = 65535
+  bco = 14857
+  pic2 = 65535
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 1
+  ycen = 1
+  val = 0
+  txt = "\xf3\xef\xf3\xf4\xe1\xf7"
+  txt_maxl = 16
+  isbr = 1
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | __g1_0=1
+    | __g1_1=bCmdMembers.id
+    | __g1_2=0
+    | __g1_75=0
+    | click __f0,1
+
+object 78 pCmdMembers
+  marker att-22
+  type = 112
+  id = 78
+  objname = "pCmdMembers"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 424
+  y = 562
+  w = 24
+  h = 24
+  endx = 447
+  endy = 585
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 1
+  groupid0 = 0
+  groupid1 = 0
+  pic = 47
+  event down
+  event up
+
+object 79 bCmdDelete
+  marker att-42
+  type = 98
+  id = 79
+  objname = "bCmdDelete"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 620
+  y = 552
+  w = 196
+  h = 44
+  endx = 815
+  endy = 595
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  style = 1
+  borderc = 21261
+  borderw = 2
+  font = 2
+  pic = 65535
+  picc = 65535
+  bco = 14857
+  pic2 = 65535
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 1
+  ycen = 1
+  val = 0
+  txt = "\xf5\xe4\xe1\xec\xe9\xf4\xf8"
+  txt_maxl = 16
+  isbr = 1
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | __g1_0=1
+    | __g1_1=bCmdDelete.id
+    | __g1_2=0
+    | __g1_75=0
+    | click __f0,1
+
+object 80 pCmdDelete
+  marker att-22
+  type = 112
+  id = 80
+  objname = "pCmdDelete"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 628
+  y = 562
+  w = 24
+  h = 24
+  endx = 651
+  endy = 585
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 1
+  groupid0 = 0
+  groupid1 = 0
+  pic = 45
+  event down
+  event up
+
+object 81 bCmdDone
+  marker att-42
+  type = 98
+  id = 81
+  objname = "bCmdDone"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 824
+  y = 552
+  w = 196
+  h = 44
+  endx = 1019
+  endy = 595
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  style = 1
+  borderc = 21261
+  borderw = 2
+  font = 2
+  pic = 65535
+  picc = 65535
+  bco = 14857
+  pic2 = 65535
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 1
+  ycen = 1
+  val = 0
+  txt = "\xe7\xef\xf4\xef\xf7\xef"
+  txt_maxl = 16
+  isbr = 1
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | editMode.val=0
+    | __g1_75=5
+    | click __f0,1
+    | __g1_0=1
+    | __g1_1=bCmdDone.id
+    | __g1_2=0
+    | __g1_75=0
+    | click __f0,1
+
+object 82 pCmdDone
+  marker att-22
+  type = 112
+  id = 82
+  objname = "pCmdDone"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 832
+  y = 562
+  w = 24
+  h = 24
+  endx = 855
+  endy = 585
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 1
+  groupid0 = 0
+  groupid1 = 0
+  pic = 46
+  event down
+  event up
+
+object 83 bPgPrev
+  marker att-42
+  type = 98
+  id = 83
+  objname = "bPgPrev"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 16
+  y = 552
+  w = 52
+  h = 44
+  endx = 67
+  endy = 595
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 21261
+  borderw = 2
+  font = 0
+  pic = 23
+  picc = 65535
+  bco = 14857
+  pic2 = 23
+  picc2 = 65535
+  bco2 = 21261
+  pco = 0
+  pco2 = 65535
+  xcen = 1
+  ycen = 1
+  val = 0
+  txt = ""
+  txt_maxl = 0
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | if(sys1>0)
+    | {
+    |   sys1--
+    |   __g1_53=sys1
+    |   __g1_77=3
+    |   click __f2,1
+    |   __g1_76=8
+    |   click __f1,1
+    |   __g1_76=9
+    |   click __f1,1
+    | }
+
+object 84 bPg0
+  marker att-42
+  type = 98
+  id = 84
+  objname = "bPg0"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 80
+  y = 552
+  w = 96
+  h = 44
+  endx = 175
+  endy = 595
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 37
+  picc = 65535
+  bco = 10565
+  pic2 = 38
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 1
+  ycen = 1
+  val = 0
+  txt = ""
+  txt_maxl = 8
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | __g1_73=0
+    | __g1_75=6
+    | click __f0,1
+
+object 85 bPg1
+  marker att-42
+  type = 98
+  id = 85
+  objname = "bPg1"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 180
+  y = 552
+  w = 96
+  h = 44
+  endx = 275
+  endy = 595
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 37
+  picc = 65535
+  bco = 10565
+  pic2 = 38
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 1
+  ycen = 1
+  val = 0
+  txt = ""
+  txt_maxl = 8
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | __g1_73=1
+    | __g1_75=6
+    | click __f0,1
+
+object 86 bPg2
+  marker att-42
+  type = 98
+  id = 86
+  objname = "bPg2"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 280
+  y = 552
+  w = 96
+  h = 44
+  endx = 375
+  endy = 595
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 37
+  picc = 65535
+  bco = 10565
+  pic2 = 38
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 1
+  ycen = 1
+  val = 0
+  txt = ""
+  txt_maxl = 8
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | __g1_73=2
+    | __g1_75=6
+    | click __f0,1
+
+object 87 bPg3
+  marker att-42
+  type = 98
+  id = 87
+  objname = "bPg3"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 380
+  y = 552
+  w = 96
+  h = 44
+  endx = 475
+  endy = 595
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 37
+  picc = 65535
+  bco = 10565
+  pic2 = 38
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 1
+  ycen = 1
+  val = 0
+  txt = ""
+  txt_maxl = 8
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | __g1_73=3
+    | __g1_75=6
+    | click __f0,1
+
+object 88 bPg4
+  marker att-42
+  type = 98
+  id = 88
+  objname = "bPg4"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 480
+  y = 552
+  w = 96
+  h = 44
+  endx = 575
+  endy = 595
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 37
+  picc = 65535
+  bco = 10565
+  pic2 = 38
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 1
+  ycen = 1
+  val = 0
+  txt = ""
+  txt_maxl = 8
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | __g1_73=4
+    | __g1_75=6
+    | click __f0,1
+
+object 89 bPg5
+  marker att-42
+  type = 98
+  id = 89
+  objname = "bPg5"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 580
+  y = 552
+  w = 96
+  h = 44
+  endx = 675
+  endy = 595
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 37
+  picc = 65535
+  bco = 10565
+  pic2 = 38
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 1
+  ycen = 1
+  val = 0
+  txt = ""
+  txt_maxl = 8
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | __g1_73=5
+    | __g1_75=6
+    | click __f0,1
+
+object 90 bPg6
+  marker att-42
+  type = 98
+  id = 90
+  objname = "bPg6"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 680
+  y = 552
+  w = 96
+  h = 44
+  endx = 775
+  endy = 595
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 37
+  picc = 65535
+  bco = 10565
+  pic2 = 38
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 1
+  ycen = 1
+  val = 0
+  txt = ""
+  txt_maxl = 8
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | __g1_73=6
+    | __g1_75=6
+    | click __f0,1
+
+object 91 bPg7
+  marker att-42
+  type = 98
+  id = 91
+  objname = "bPg7"
+  vscope = 1
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 780
+  y = 552
+  w = 96
+  h = 44
+  endx = 875
+  endy = 595
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 2
+  pic = 37
+  picc = 65535
+  bco = 10565
+  pic2 = 38
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 1
+  ycen = 1
+  val = 0
+  txt = ""
+  txt_maxl = 8
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | __g1_73=7
+    | __g1_75=6
+    | click __f0,1
+
+object 92 bPgNext
+  marker att-42
+  type = 98
+  id = 92
+  objname = "bPgNext"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 956
+  y = 552
+  w = 52
+  h = 44
+  endx = 1007
+  endy = 595
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 21261
+  borderw = 2
+  font = 0
+  pic = 24
+  picc = 65535
+  bco = 14857
+  pic2 = 24
+  picc2 = 65535
+  bco2 = 21261
+  pco = 0
+  pco2 = 65535
+  xcen = 1
+  ycen = 1
+  val = 0
+  txt = ""
+  txt_maxl = 0
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | if(sys1<7)
+    | {
+    |   sys1++
+    |   __g1_53=sys1
+    |   __g1_77=3
+    |   click __f2,1
+    |   __g1_76=8
+    |   click __f1,1
+    |   __g1_76=9
+    |   click __f1,1
+    | }
+
+object 93 selIndex
+  marker att-11
+  type = 52
+  id = 93
+  objname = "selIndex"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 4294967295
+
+object 94 selMode
+  marker att-11
+  type = 52
+  id = 94
+  objname = "selMode"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 95 selCount
+  marker att-11
+  type = 52
+  id = 95
+  objname = "selCount"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 96 selPic0
+  marker att-11
+  type = 52
+  id = 96
+  objname = "selPic0"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 97 selPic1
+  marker att-11
+  type = 52
+  id = 97
+  objname = "selPic1"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 98 selPic2
+  marker att-11
+  type = 52
+  id = 98
+  objname = "selPic2"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 99 selPic3
+  marker att-11
+  type = 52
+  id = 99
+  objname = "selPic3"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 100 selEnMask
+  marker att-11
+  type = 52
+  id = 100
+  objname = "selEnMask"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 101 selAnchor
+  marker att-11
+  type = 52
+  id = 101
+  objname = "selAnchor"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 102 sel2Index
+  marker att-11
+  type = 52
+  id = 102
+  objname = "sel2Index"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 4294967295
+
+object 103 sel2Mode
+  marker att-11
+  type = 52
+  id = 103
+  objname = "sel2Mode"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 104 sel2Count
+  marker att-11
+  type = 52
+  id = 104
+  objname = "sel2Count"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 105 sel2Pic0
+  marker att-11
+  type = 52
+  id = 105
+  objname = "sel2Pic0"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 106 sel2Pic1
+  marker att-11
+  type = 52
+  id = 106
+  objname = "sel2Pic1"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 107 sel2Pic2
+  marker att-11
+  type = 52
+  id = 107
+  objname = "sel2Pic2"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 108 sel2Pic3
+  marker att-11
+  type = 52
+  id = 108
+  objname = "sel2Pic3"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 109 sel2EnMask
+  marker att-11
+  type = 52
+  id = 109
+  objname = "sel2EnMask"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 110 sel2Anchor
+  marker att-11
+  type = 52
+  id = 110
+  objname = "sel2Anchor"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 111 pagSlotCount
+  marker att-11
+  type = 52
+  id = 111
+  objname = "pagSlotCount"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 8
+
+object 112 editMode
+  marker att-11
+  type = 52
+  id = 112
+  objname = "editMode"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 113 multiMask
+  marker att-11
+  type = 52
+  id = 113
+  objname = "multiMask"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 114 multiSlots
+  marker att-11
+  type = 52
+  id = 114
+  objname = "multiSlots"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 115 multiMode
+  marker att-11
+  type = 52
+  id = 115
+  objname = "multiMode"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 116 multiPic0
+  marker att-11
+  type = 52
+  id = 116
+  objname = "multiPic0"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 117 multiPic1
+  marker att-11
+  type = 52
+  id = 117
+  objname = "multiPic1"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 118 multiPic2
+  marker att-11
+  type = 52
+  id = 118
+  objname = "multiPic2"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 119 multiPic3
+  marker att-11
+  type = 52
+  id = 119
+  objname = "multiPic3"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 120 multiEnMask
+  marker att-11
+  type = 52
+  id = 120
+  objname = "multiEnMask"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 121 multiAnchor
+  marker att-11
+  type = 52
+  id = 121
+  objname = "multiAnchor"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 122 gTmp
+  marker att-11
+  type = 52
+  id = 122
+  objname = "gTmp"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  txt = "newtxt"
+  txt_maxl = 16
+  val = 0
+
+object 123 touchTm
+  marker att-9
+  type = 51
+  id = 123
+  objname = "touchTm"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  tim = 800
+  en = 0
+  event timer
+    | if(touchBtn!=0&&touchLongDone==0)
+    | {
+    |   touchLongDone=1
+    |   touchTm.en=0
+    |   __g1_0=dp
+    |   __g1_1=touchBtn
+    |   __g1_2=2
+    |   __g1_75=0
+    |   click __f0,1
+    | }
+
+object 124 touchCap
+  marker att-8
+  type = 5
+  id = 124
+  objname = "touchCap"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  val = 0
+  event down
+    | __g1_81=0
+    | if(touchCap.val>=selAnchor.val)
+    | {
+    |   __g1_82=selAnchor.val+selCount.val
+    |   if(touchCap.val<__g1_82)
+    |   {
+    |     __g1_81=1
+    |   }
+    | }
+    | if(__g1_81==1)
+    | {
+    |   __g1_75=1
+    |   click __f0,1
+    |   touchBtn=touchCap.val
+    |   touchTm.tim=touchHold
+    |   touchTm.en=1
+    |   __g1_0=dp
+    |   __g1_1=touchBtn
+    |   __g1_2=1
+    |   __g1_75=0
+    |   click __f0,1
+    | }
+  event up
+    | if(touchBtn==touchCap.val)
+    | {
+    |   tmp=touchLongDone
+    |   touchTm.en=0
+    |   touchBtn=0
+    |   if(tmp==0)
+    |   {
+    |     __g1_0=dp
+    |     __g1_1=touchCap.val
+    |     __g1_2=0
+    |     __g1_75=0
+    |     click __f0,1
+    |     __g1_74=touchCap.val
+    |     __g1_75=7
+    |     click __f0,1
+    |   }
+    | }
+
+object 125 __f0
+  marker att-21
+  type = 109
+  id = 125
+  objname = "__f0"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 0
+  y = 0
+  w = 2
+  h = 2
+  endx = 1
+  endy = 1
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  event down
+    | // function sendTouchExtended(pageId: number, compId: number, event: number)
+    | if(__g1_75==0)
+    | {
+    |   // event: NIS 0x00 release, 0x01 press; TOUCH_LONG (2) only inside this file.
+    |   printh 0x65,__g1_0,__g1_1,__g1_2
+    |   printh 0xFF,0xFF,0xFF
+    | }
+    | // function touchClearState()
+    | if(__g1_75==1)
+    | {
+    |   touchTm.en=0
+    |   touchBtn=0
+    |   touchLongDone=0
+    | }
+    | // function selInit(mode: number, count: number, pic0: number, pic1: number, pic2: number, pic3: number)
+    | if(__g1_75==2)
+    | {
+    |   selMode.val=__g1_14
+    |   selCount.val=__g1_15
+    |   selIndex.val=-1
+    |   selPic0.val=__g1_16
+    |   selPic1.val=__g1_17
+    |   selPic2.val=__g1_18
+    |   selPic3.val=__g1_19
+    |   selEnMask.val=-1
+    |   j=0
+    |   while(j<__g1_15)
+    |   {
+    |     __g1_20=j
+    |     __g1_77=0
+    |     click __f2,1
+    |     j++
+    |   }
+    | }
+    | // function multiInit(mode: number, count: number, pic0: number, pic1: number, pic2: number, pic3: number)
+    | if(__g1_75==3)
+    | {
+    |   multiMode.val=__g1_39
+    |   if(__g1_40>30)
+    |   {
+    |     multiSlots.val=30
+    |   }else
+    |   {
+    |     multiSlots.val=__g1_40
+    |   }
+    |   multiPic0.val=__g1_41
+    |   multiPic1.val=__g1_42
+    |   multiPic2.val=__g1_43
+    |   multiPic3.val=__g1_44
+    |   multiMask.val=0
+    |   multiEnMask.val=-1
+    |   j=0
+    |   while(j<multiSlots.val)
+    |   {
+    |     __g1_45=j
+    |     __g1_77=2
+    |     click __f2,1
+    |     j++
+    |   }
+    | }
+    | // function pagInit(mode: number, count: number, pic0: number, pic1: number, pic2: number, pic3: number, anchor: number)
+    | if(__g1_75==4)
+    | {
+    |   pagSlotCount.val=__g1_47
+    |   sel2Anchor.val=__g1_52
+    |   __g1_22=__g1_46
+    |   __g1_23=__g1_47
+    |   __g1_24=__g1_48
+    |   __g1_25=__g1_49
+    |   __g1_26=__g1_50
+    |   __g1_27=__g1_51
+    |   __g1_76=2
+    |   click __f1,1
+    | }
+    | // function grpApplyEditMode()
+    | if(__g1_75==5)
+    | {
+    |   if(editMode.val!=0)
+    |   {
+    |     __g1_55=0
+    |     __g1_76=4
+    |     click __f1,1
+    |     __g1_72=1
+    |     __g1_76=11
+    |     click __f1,1
+    |     bEditMode.bco=11103011
+    |     bEditMode.bco2=12419901
+    |     __g1_76=3
+    |     click __f1,1
+    |     __g1_76=7
+    |     click __f1,1
+    |   }else
+    |   {
+    |     __g1_72=0
+    |     __g1_76=11
+    |     click __f1,1
+    |     __g1_55=1
+    |     __g1_76=4
+    |     click __f1,1
+    |     bEditMode.bco=3687242
+    |     bEditMode.bco2=5464941
+    |     __g1_76=1
+    |     click __f1,1
+    |     __g1_76=3
+    |     click __f1,1
+    |   }
+    |   __g1_76=9
+    |   click __f1,1
+    |   __g1_76=6
+    |   click __f1,1
+    |   __g1_76=10
+    |   click __f1,1
+    | }
+    | // function grpOnPagSlot(slot: number)
+    | if(__g1_75==6)
+    | {
+    |   sys1=__g1_73
+    |   __g1_56=__g1_73
+    |   __g1_76=5
+    |   click __f1,1
+    |   __g1_76=8
+    |   click __f1,1
+    |   __g1_76=9
+    |   click __f1,1
+    | }
+    | // function touchAfterRelease(compId: number)
+    | if(__g1_75==7)
+    | {
+    |   if(editMode.val!=0)
+    |   {
+    |     __g1_21=__g1_74-selAnchor.val
+    |     __g1_76=0
+    |     click __f1,1
+    |     __g1_76=6
+    |     click __f1,1
+    |     __g1_76=7
+    |     click __f1,1
+    |   }
+    | }
+  event up
+
+object 126 __f1
+  marker att-21
+  type = 109
+  id = 126
+  objname = "__f1"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 0
+  y = 0
+  w = 2
+  h = 2
+  endx = 1
+  endy = 1
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  event down
+    | // function selOnClick(index: number)
+    | if(__g1_76==0)
+    | {
+    |   __g1_88=0
+    |   if(__g1_21>=0)
+    |   {
+    |     if(__g1_21<selCount.val)
+    |     {
+    |       __g1_3=selEnMask.val
+    |       __g1_4=__g1_21
+    |       __g1_79=0
+    |       click __f4,1
+    |       if(__g1_5!=0)
+    |       {
+    |         if(__g1_21!=selIndex.val)
+    |         {
+    |           __g1_88=1
+    |         }
+    |       }
+    |     }
+    |   }
+    |   if(__g1_88==1)
+    |   {
+    |     tmp=selIndex.val
+    |     selIndex.val=__g1_21
+    |     if(tmp>=0)
+    |     {
+    |       __g1_20=tmp
+    |       __g1_77=0
+    |       click __f2,1
+    |     }
+    |     __g1_20=__g1_21
+    |     __g1_77=0
+    |     click __f2,1
+    |   }
+    | }
+    | // function selClear()
+    | if(__g1_76==1)
+    | {
+    |   tmp=selIndex.val
+    |   selIndex.val=-1
+    |   if(tmp>=0)
+    |   {
+    |     __g1_20=tmp
+    |     __g1_77=0
+    |     click __f2,1
+    |   }
+    | }
+    | // function sel2Init(mode: number, count: number, pic0: number, pic1: number, pic2: number, pic3: number)
+    | if(__g1_76==2)
+    | {
+    |   sel2Mode.val=__g1_22
+    |   sel2Count.val=__g1_23
+    |   sel2Index.val=-1
+    |   sel2Pic0.val=__g1_24
+    |   sel2Pic1.val=__g1_25
+    |   sel2Pic2.val=__g1_26
+    |   sel2Pic3.val=__g1_27
+    |   sel2EnMask.val=-1
+    |   j=0
+    |   while(j<__g1_23)
+    |   {
+    |     __g1_28=j
+    |     __g1_79=1
+    |     click __f4,1
+    |     j++
+    |   }
+    | }
+    | // function multiClear()
+    | if(__g1_76==3)
+    | {
+    |   multiMask.val=0
+    |   j=0
+    |   while(j<multiSlots.val)
+    |   {
+    |     __g1_45=j
+    |     __g1_77=2
+    |     click __f2,1
+    |     j++
+    |   }
+    | }
+    | // function pagSetBarVis(en: number)
+    | if(__g1_76==4)
+    | {
+    |   vis bPgPrev,__g1_55
+    |   vis bPgNext,__g1_55
+    |   __g1_54=pagSlotCount.val
+    |   __g1_77=4
+    |   click __f2,1
+    |   if(__g1_55==0)
+    |   {
+    |     j=0
+    |     while(j<pagSlotCount.val)
+    |     {
+    |       vis bPg0.id+j,0
+    |       j++
+    |     }
+    |   }
+    | }
+    | // function pagOnClick(index: number)
+    | if(__g1_76==5)
+    | {
+    |   __g1_29=__g1_56
+    |   __g1_77=1
+    |   click __f2,1
+    | }
+    | // function grpDemoCtx()
+    | if(__g1_76==6)
+    | {
+    |   tCountOn.txt="ON: 12"
+    |   tCountMixed.txt="MIX: 3"
+    |   if(editMode.val!=0&&selIndex.val>=0)
+    |   {
+    |     tCountSel.txt="SEL: 1"
+    |   }else
+    |   {
+    |     tCountSel.txt="SEL: 0"
+    |   }
+    | }
+    | // function grpRefreshCmdAvailability()
+    | if(__g1_76==7)
+    | {
+    |   if(editMode.val!=0)
+    |   {
+    |     __g1_83=0
+    |     if(selIndex.val>=0)
+    |     {
+    |       __g1_83=1
+    |     }
+    |     __g1_69=bCmdCreate.id
+    |     __g1_70=1
+    |     __g1_71=0
+    |     __g1_77=9
+    |     click __f2,1
+    |     __g1_69=bCmdDone.id
+    |     __g1_70=1
+    |     __g1_71=0
+    |     __g1_77=9
+    |     click __f2,1
+    |     if(__g1_83!=0)
+    |     {
+    |       __g1_69=bCmdRename.id
+    |       __g1_70=1
+    |       __g1_71=0
+    |       __g1_77=9
+    |       click __f2,1
+    |       __g1_69=bCmdMembers.id
+    |       __g1_70=1
+    |       __g1_71=0
+    |       __g1_77=9
+    |       click __f2,1
+    |       __g1_69=bCmdDelete.id
+    |       __g1_70=1
+    |       __g1_71=1
+    |       __g1_77=9
+    |       click __f2,1
+    |     }else
+    |     {
+    |       __g1_69=bCmdRename.id
+    |       __g1_70=0
+    |       __g1_71=0
+    |       __g1_77=9
+    |       click __f2,1
+    |       __g1_69=bCmdMembers.id
+    |       __g1_70=0
+    |       __g1_71=0
+    |       __g1_77=9
+    |       click __f2,1
+    |       __g1_69=bCmdDelete.id
+    |       __g1_70=0
+    |       __g1_71=1
+    |       __g1_77=9
+    |       click __f2,1
+    |     }
+    |   }
+    | }
+    | // function grpFillPgLabels()
+    | if(__g1_76==8)
+    | {
+    |   j=0
+    |   while(j<pagSlotCount.val)
+    |   {
+    |     __g1_88=j+1
+    |     covx __g1_88,b[bPg0.id+j].txt,0,0
+    |     j++
+    |   }
+    |   __g1_53=sys1
+    |   __g1_77=3
+    |   click __f2,1
+    | }
+    | // function grpFillCells()
+    | if(__g1_76==9)
+    | {
+    |   j=0
+    |   while(j<30)
+    |   {
+    |     tmp=sys1*30+j+1
+    |     covx tmp,gTmp.txt,0,0
+    |     if(j==28||j==29)
+    |     {
+    |       if(editMode.val!=0)
+    |       {
+    |         __g1_57=b0.id
+    |         __g1_58=j
+    |         __v0.txt="  +\r  "
+    |         __g1_77=5
+    |         click __f2,1
+    |         __g1_59=b0.id
+    |         __g1_60=j
+    |         __g1_61=29
+    |         __g1_62=30
+    |         __g1_77=6
+    |         click __f2,1
+    |         __g1_63=p0.id
+    |         __g1_64=j
+    |         __g1_65=0
+    |         __g1_77=7
+    |         click __f2,1
+    |       }else
+    |       {
+    |         __g1_57=b0.id
+    |         __g1_58=j
+    |         __v0.txt="  "+gTmp.txt+"\r  grp"
+    |         __g1_77=5
+    |         click __f2,1
+    |         __g1_59=b0.id
+    |         __g1_60=j
+    |         __g1_61=7
+    |         __g1_62=8
+    |         __g1_77=6
+    |         click __f2,1
+    |         __g1_63=p0.id
+    |         __g1_64=j
+    |         __g1_65=1
+    |         __g1_77=7
+    |         click __f2,1
+    |       }
+    |     }else
+    |     {
+    |       __g1_57=b0.id
+    |       __g1_58=j
+    |       __v0.txt="  "+gTmp.txt+"\r  grp"
+    |       __g1_77=5
+    |       click __f2,1
+    |       __g1_59=b0.id
+    |       __g1_60=j
+    |       __g1_61=7
+    |       __g1_62=8
+    |       __g1_77=6
+    |       click __f2,1
+    |       if(editMode.val==0)
+    |       {
+    |         __g1_63=p0.id
+    |         __g1_64=j
+    |         __g1_65=1
+    |         __g1_77=7
+    |         click __f2,1
+    |       }
+    |     }
+    |     j++
+    |   }
+    | }
+    | // function grpDemoIndicators()
+    | if(__g1_76==10)
+    | {
+    |   j=0
+    |   while(j<28)
+    |   {
+    |     __g1_88=j%5
+    |     if(__g1_88==2)
+    |     {
+    |       __g1_66=p0.id
+    |       __g1_67=j
+    |       __g1_68=32
+    |       __g1_77=8
+    |       click __f2,1
+    |     }else
+    |     {
+    |       __g1_66=p0.id
+    |       __g1_67=j
+    |       __g1_68=31
+    |       __g1_77=8
+    |       click __f2,1
+    |     }
+    |     __g1_63=p0.id
+    |     __g1_64=j
+    |     __g1_65=1
+    |     __g1_77=7
+    |     click __f2,1
+    |     j++
+    |   }
+    | }
+    | // function grpShowCmdBar(en: number)
+    | if(__g1_76==11)
+    | {
+    |   vis bCmdCreate,__g1_72
+    |   vis bCmdRename,__g1_72
+    |   vis bCmdMembers,__g1_72
+    |   vis bCmdDelete,__g1_72
+    |   vis bCmdDone,__g1_72
+    |   vis pCmdCreate,__g1_72
+    |   vis pCmdRename,__g1_72
+    |   vis pCmdMembers,__g1_72
+    |   vis pCmdDelete,__g1_72
+    |   vis pCmdDone,__g1_72
+    | }
+  event up
+
+object 127 __f2
+  marker att-21
+  type = 109
+  id = 127
+  objname = "__f2"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 0
+  y = 0
+  w = 2
+  h = 2
+  endx = 1
+  endy = 1
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  event down
+    | // function selRefreshIndex(index: number)
+    | if(__g1_77==0)
+    | {
+    |   if(__g1_20>=0&&__g1_20<selCount.val)
+    |   {
+    |     __g1_6=__g1_20
+    |     __g1_7=selIndex.val
+    |     __g1_8=selMode.val
+    |     __g1_9=selPic0.val
+    |     __g1_10=selPic1.val
+    |     __g1_11=selPic2.val
+    |     __g1_12=selPic3.val
+    |     __g1_13=selAnchor.val
+    |     __g1_80=0
+    |     click __f5,1
+    |   }
+    | }
+    | // function sel2OnClick(index: number)
+    | if(__g1_77==1)
+    | {
+    |   __g1_91=0
+    |   if(__g1_29>=0)
+    |   {
+    |     if(__g1_29<sel2Count.val)
+    |     {
+    |       __g1_3=sel2EnMask.val
+    |       __g1_4=__g1_29
+    |       __g1_79=0
+    |       click __f4,1
+    |       if(__g1_5!=0)
+    |       {
+    |         if(__g1_29!=sel2Index.val)
+    |         {
+    |           __g1_91=1
+    |         }
+    |       }
+    |     }
+    |   }
+    |   if(__g1_91==1)
+    |   {
+    |     tmp=sel2Index.val
+    |     sel2Index.val=__g1_29
+    |     if(tmp>=0)
+    |     {
+    |       __g1_28=tmp
+    |       __g1_79=1
+    |       click __f4,1
+    |     }
+    |     __g1_28=__g1_29
+    |     __g1_79=1
+    |     click __f4,1
+    |   }
+    | }
+    | // function multiRefresh(index: number)
+    | if(__g1_77==2)
+    | {
+    |   if(__g1_45>=0&&__g1_45<multiSlots.val)
+    |   {
+    |     __g1_90=0
+    |     __g1_91=1<<__g1_45&multiMask.val
+    |     if(__g1_91!=0)
+    |     {
+    |       __g1_90=1
+    |     }
+    |     __g1_31=__g1_45
+    |     __g1_32=__g1_90
+    |     __g1_33=multiMode.val
+    |     __g1_34=multiPic0.val
+    |     __g1_35=multiPic1.val
+    |     __g1_36=multiPic2.val
+    |     __g1_37=multiPic3.val
+    |     __g1_38=multiAnchor.val
+    |     __g1_78=1
+    |     click __f3,1
+    |   }
+    | }
+    | // function pagSetActive(index: number)
+    | if(__g1_77==3)
+    | {
+    |   __g1_30=__g1_53
+    |   __g1_78=0
+    |   click __f3,1
+    | }
+    | // function pagSetRangeCount(visibleCount: number)
+    | if(__g1_77==4)
+    | {
+    |   j=0
+    |   while(j<pagSlotCount.val)
+    |   {
+    |     if(j<__g1_54)
+    |     {
+    |       vis bPg0.id+j,1
+    |     }else
+    |     {
+    |       vis bPg0.id+j,0
+    |     }
+    |     j++
+    |   }
+    | }
+    | // function mtxSetBtnTxt(anchor: number, index: number, line: text)
+    | if(__g1_77==5)
+    | {
+    |   b[__g1_57+__g1_58].txt=__v0.txt
+    | }
+    | // function mtxSetBtnPic(anchor: number, index: number, pic: number, pic2: number)
+    | if(__g1_77==6)
+    | {
+    |   b[__g1_59+__g1_60].pic=__g1_61
+    |   b[__g1_59+__g1_60].pic2=__g1_62
+    | }
+    | // function mtxSetIndVis(indAnchor: number, index: number, show: number)
+    | if(__g1_77==7)
+    | {
+    |   vis __g1_63+__g1_64,__g1_65
+    | }
+    | // function mtxSetIndPic(indAnchor: number, index: number, pic: number)
+    | if(__g1_77==8)
+    | {
+    |   b[__g1_66+__g1_67].pic=__g1_68
+    | }
+    | // function grpSetCmdEn(compId: number, en: number, danger: number)
+    | if(__g1_77==9)
+    | {
+    |   if(__g1_70==0)
+    |   {
+    |     b[__g1_69].bco=2304035
+    |     b[__g1_69].bco2=2304035
+    |     b[__g1_69].pco=6710886
+    |     tsw __g1_69,0
+    |   }else
+    |   {
+    |     if(__g1_71!=0)
+    |     {
+    |       b[__g1_69].bco=5321523
+    |       b[__g1_69].bco2=7357508
+    |     }else
+    |     {
+    |       b[__g1_69].bco=3687242
+    |       b[__g1_69].bco2=5464941
+    |     }
+    |     b[__g1_69].pco=15658734
+    |     tsw __g1_69,1
+    |   }
+    | }
+  event up
+
+object 128 __f3
+  marker att-21
+  type = 109
+  id = 128
+  objname = "__f3"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 0
+  y = 0
+  w = 2
+  h = 2
+  endx = 1
+  endy = 1
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  event down
+    | // function sel2SetIndex(index: number)
+    | if(__g1_78==0)
+    | {
+    |   __g1_92=1
+    |   __g1_93=0
+    |   if(__g1_30>=0)
+    |   {
+    |     if(__g1_30<sel2Count.val)
+    |     {
+    |       __g1_3=sel2EnMask.val
+    |       __g1_4=__g1_30
+    |       __g1_79=0
+    |       click __f4,1
+    |       if(__g1_5==0)
+    |       {
+    |         __g1_93=1
+    |       }
+    |     }
+    |   }
+    |   if(__g1_93==1)
+    |   {
+    |     __g1_92=0
+    |   }
+    |   if(__g1_92!=0)
+    |   {
+    |     tmp=sel2Index.val
+    |     sel2Index.val=__g1_30
+    |     if(tmp>=0)
+    |     {
+    |       __g1_28=tmp
+    |       __g1_79=1
+    |       click __f4,1
+    |     }
+    |     if(__g1_30>=0)
+    |     {
+    |       __g1_28=__g1_30
+    |       __g1_79=1
+    |       click __f4,1
+    |     }
+    |   }
+    | }
+    | // function multiRefreshOne(index: number, picked: number, mode: number, pic0: number, pic1: number, pic2: number, pic3: number, anchor: number)
+    | if(__g1_78==1)
+    | {
+    |   __g1_89=__g1_38+__g1_31
+    |   if(__g1_33==1||__g1_33==2)
+    |   {
+    |     if(__g1_32!=0)
+    |     {
+    |       b[__g1_89].pic=__g1_36
+    |       b[__g1_89].pic2=__g1_37
+    |     }else
+    |     {
+    |       b[__g1_89].pic=__g1_34
+    |       b[__g1_89].pic2=__g1_35
+    |     }
+    |   }else
+    |   {
+    |     if(__g1_32!=0)
+    |     {
+    |       b[__g1_89].bco=43844
+    |       b[__g1_89].bco2=48135
+    |     }else
+    |     {
+    |       b[__g1_89].bco=10565
+    |       b[__g1_89].bco2=21261
+    |     }
+    |   }
+    | }
+  event up
+
+object 129 __f4
+  marker att-21
+  type = 109
+  id = 129
+  objname = "__f4"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 0
+  y = 0
+  w = 2
+  h = 2
+  endx = 1
+  endy = 1
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  event down
+    | // function selIsEnabled(enMask: number, index: number) -> number
+    | if(__g1_79==0)
+    | {
+    |   __g1_84=0
+    |   __g1_85=1<<__g1_4&__g1_3
+    |   if(__g1_85!=0)
+    |   {
+    |     __g1_84=1
+    |   }
+    |   __g1_5=__g1_84
+    | }
+    | // function sel2RefreshIndex(index: number)
+    | if(__g1_79==1)
+    | {
+    |   if(__g1_28>=0&&__g1_28<sel2Count.val)
+    |   {
+    |     __g1_6=__g1_28
+    |     __g1_7=sel2Index.val
+    |     __g1_8=sel2Mode.val
+    |     __g1_9=sel2Pic0.val
+    |     __g1_10=sel2Pic1.val
+    |     __g1_11=sel2Pic2.val
+    |     __g1_12=sel2Pic3.val
+    |     __g1_13=sel2Anchor.val
+    |     __g1_80=0
+    |     click __f5,1
+    |   }
+    | }
+  event up
+
+object 130 __f5
+  marker att-21
+  type = 109
+  id = 130
+  objname = "__f5"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 0
+  y = 0
+  w = 2
+  h = 2
+  endx = 1
+  endy = 1
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  event down
+    | // function selRefreshOne(index: number, selIdx: number, mode: number, pic0: number, pic1: number, pic2: number, pic3: number, anchor: number)
+    | if(__g1_80==0)
+    | {
+    |   __g1_86=0
+    |   __g1_87=__g1_13+__g1_6
+    |   if(__g1_6==__g1_7)
+    |   {
+    |     __g1_86=1
+    |   }
+    |   if(__g1_8==0)
+    |   {
+    |     if(__g1_86!=0)
+    |     {
+    |       b[__g1_87].borderc=64805
+    |     }else
+    |     {
+    |       b[__g1_87].borderc=25388
+    |     }
+    |   }else
+    |   {
+    |     if(__g1_86!=0)
+    |     {
+    |       b[__g1_87].pic=__g1_11
+    |       b[__g1_87].pic2=__g1_12
+    |     }else
+    |     {
+    |       b[__g1_87].pic=__g1_9
+    |       b[__g1_87].pic2=__g1_10
+    |     }
+    |   }
+    | }
+  event up
+
+object 131 __v0
+  marker att-11
+  type = 52
+  id = 131
+  objname = "__v0"
+  vscope = 0
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  txt = ""
+  txt_maxl = 255
+  val = 0

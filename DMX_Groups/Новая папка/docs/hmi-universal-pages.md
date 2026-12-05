@@ -1,20 +1,21 @@
 # Universal HMI overlays (stage 3 contract)
 
-Проект: **7 физических страниц** в `app.toml` — `main`, `groups` (матрица групп и каналов, `matrixKind`), `catalogs`, `settings`, `msgbox`, **keybdA**, `password`.
+Проект: **8 физических страниц** в `app.toml` — `main`, `groups`, `channels`, `catalogs`, `settings`, `msgbox`, **keybdA**, `password`.
 
 Универсальные overlay: **keybdA**, **password**, **msgbox**. MCU: touch — `includes/touch.nx`; прочие события — `includes/events.nx`.
 
-**Host (Python, TCP):** эмулятор протокола на ПК — [`host/README.md`](../../host/README.md). Groups/channels → одна matrix: [`docs/matrix-unification.md`](../../docs/matrix-unification.md).
+**Host (Python, TCP):** эмулятор протокола на ПК — [`host/README.md`](../../host/README.md). Две matrix-страницы: [`docs/matrix-unification.md`](../../docs/matrix-unification.md).
 
 | id | page |
 |----|------|
 | 0 | main |
 | 1 | groups |
-| 2 | catalogs |
-| 3 | settings |
-| 4 | msgbox |
-| 5 | keybdA |
-| 6 | password |
+| 2 | channels |
+| 3 | catalogs |
+| 4 | settings |
+| 5 | msgbox |
+| 6 | keybdA |
+| 7 | password |
 
 ## Serial events (HMI → MCU)
 

@@ -1,4 +1,4 @@
-include "../includes/selection.nx" partial
+include "../includes/single_selection.nx" partial
 
 // Picture indices in app.toml (ui/tab_wide/*).
 const PIC_TAB_NORM = 33
@@ -18,29 +18,19 @@ function settingsShowTab(tab: number):
     j++
   }
 
-function settingsLoadDemo():
-  tSet00.txt = "Язык: Русский"
-  tSet01.txt = "Подсветка группы: вкл"
-  tSet02.txt = "Автосохранение: 5 мин"
-  tSet03.txt = "Звук клавиш: выкл"
-  tSet04.txt = "Тема: тёмная"
-  tSet05.txt = "IP: 192.168.1.10"
-  tSet06.txt = "Маска: 255.255.255.0"
-  tSet07.txt = "Шлюз: 192.168.1.1"
-  tSet08.txt = "DMX universe: 1"
-  tSet09.txt = "Скорость UART: 115200"
-  tSet10.txt = "Версия ПО: 1.0.0-demo"
-  tSet11.txt = "Сборка: 2025-12-05"
-  tSet12.txt = "Сброс настроек: н/д"
-  tSet13.txt = "Калибровка дисплея: н/д"
-  tSet14.txt = "Журнал: 128 записей"
+function settingsClearRows():
+  j = 0
+  while (j < 15) {
+    t[tSet00.id + j].txt = ""
+    j++
+  }
 
 on settings.load:
   sendme
   sel2Anchor.val = bTab0.id
   sel2Init(SEL_UNDERLINE, 3, PIC_TAB_NORM, PIC_TAB_PRESS, PIC_TAB_ACTIVE, PIC_TAB_ACTIVE_PRESS)
   sel2SetIndex(0)
-  settingsLoadDemo()
+  settingsClearRows()
   settingsShowTab(0)
 
 on bMain.up:

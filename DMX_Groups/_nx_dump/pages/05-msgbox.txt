@@ -1,0 +1,704 @@
+page msgbox
+header_size = 56
+header_16 = 00000000014f2100
+header_40 = 01440216000000000000000000000000
+
+object 0 msgbox
+  marker att-28
+  type = 121
+  id = 0
+  objname = "msgbox"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 0
+  y = 0
+  w = 1024
+  h = 600
+  endx = 1023
+  endy = 599
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  up = 255
+  down = 255
+  left = 255
+  right = 255
+  sta = 0
+  bco = 65535
+  pic = 65535
+  event load
+    | tsw __f0,0
+    | tsw __f1,0
+    | sendme
+    | tTitle.txt=msgTitle.txt
+    | tBody.txt=msgBody.txt
+    | if(msgIconType.val==1)
+    | {
+    |   pIcon.pic=4
+    | }else if(msgIconType.val==2)
+    | {
+    |   pIcon.pic=5
+    | }else if(msgIconType.val==3)
+    | {
+    |   pIcon.pic=6
+    | }else
+    | {
+    |   pIcon.pic=3
+    | }
+    | b0.txt=msgBtn0.txt
+    | b1.txt=msgBtn1.txt
+    | b2.txt=msgBtn2.txt
+    | if(msgDanger0.val!=0)
+    | {
+    |   b0.bco=5321523
+    |   b0.bco2=7357508
+    | }else
+    | {
+    |   b0.bco=3687242
+    |   b0.bco2=5464941
+    | }
+    | if(msgDanger1.val!=0)
+    | {
+    |   b1.bco=5321523
+    |   b1.bco2=7357508
+    | }else
+    | {
+    |   b1.bco=3687242
+    |   b1.bco2=5464941
+    | }
+    | if(msgDanger2.val!=0)
+    | {
+    |   b2.bco=5321523
+    |   b2.bco2=7357508
+    | }else
+    | {
+    |   b2.bco=3687242
+    |   b2.bco2=5464941
+    | }
+    | if(msgBtnCount.val<=1)
+    | {
+    |   b0.x=362
+    |   b0.y=416
+    |   vis b0,1
+    |   vis b1,0
+    |   vis b2,0
+    | }else if(msgBtnCount.val==2)
+    | {
+    |   b0.x=187
+    |   b0.y=416
+    |   b1.x=537
+    |   b1.y=416
+    |   vis b0,1
+    |   vis b1,1
+    |   vis b2,0
+    | }else
+    | {
+    |   b0.x=187
+    |   b0.y=390
+    |   b1.x=537
+    |   b1.y=390
+    |   b2.x=362
+    |   b2.y=460
+    |   vis b0,1
+    |   vis b1,1
+    |   vis b2,1
+    | }
+  event loadend
+  event down
+  event up
+  event unload
+
+object 1 t0
+  marker att-39
+  type = 116
+  id = 1
+  objname = "t0"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 50
+  movex = 0
+  movey = 0
+  x = 0
+  y = 0
+  w = 1024
+  h = 600
+  endx = 1023
+  endy = 599
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 1
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  style = 0
+  key = 255
+  borderc = 0
+  borderw = 2
+  font = 0
+  bco = 0
+  picc = 65535
+  pic = 65535
+  pco = 0
+  xcen = 1
+  ycen = 1
+  pw = 0
+  txt = ""
+  txt_maxl = 0
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 2 tPan
+  marker att-39
+  type = 116
+  id = 2
+  objname = "tPan"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 162
+  y = 100
+  w = 700
+  h = 400
+  endx = 861
+  endy = 499
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 1
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  style = 1
+  key = 255
+  borderc = 25388
+  borderw = 2
+  font = 0
+  bco = 10565
+  picc = 65535
+  pic = 65535
+  pco = 0
+  xcen = 1
+  ycen = 1
+  pw = 0
+  txt = ""
+  txt_maxl = 0
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 3 pIcon
+  marker att-22
+  type = 112
+  id = 3
+  objname = "pIcon"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 180
+  y = 118
+  w = 80
+  h = 80
+  endx = 259
+  endy = 197
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 1
+  groupid0 = 0
+  groupid1 = 0
+  pic = 3
+  event down
+  event up
+
+object 4 tTitle
+  marker att-39
+  type = 116
+  id = 4
+  objname = "tTitle"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 278
+  y = 112
+  w = 560
+  h = 44
+  endx = 837
+  endy = 155
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 1
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  style = 0
+  key = 255
+  borderc = 0
+  borderw = 2
+  font = 0
+  bco = 10565
+  picc = 65535
+  pic = 65535
+  pco = 64805
+  xcen = 0
+  ycen = 1
+  pw = 0
+  txt = "Title"
+  txt_maxl = 48
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 5 tBody
+  marker att-39
+  type = 116
+  id = 5
+  objname = "tBody"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 180
+  y = 168
+  w = 664
+  h = 220
+  endx = 843
+  endy = 387
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 1
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  style = 0
+  key = 255
+  borderc = 0
+  borderw = 2
+  font = 2
+  bco = 10565
+  picc = 65535
+  pic = 65535
+  pco = 61309
+  xcen = 0
+  ycen = 0
+  pw = 0
+  txt = ""
+  txt_maxl = 256
+  isbr = 1
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 6 b0
+  marker att-42
+  type = 98
+  id = 6
+  objname = "b0"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 362
+  y = 416
+  w = 300
+  h = 64
+  endx = 661
+  endy = 479
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 1
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 0
+  pic = 65535
+  picc = 65535
+  bco = 14857
+  pic2 = 65535
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 61309
+  xcen = 1
+  ycen = 1
+  val = 0
+  txt = "OK"
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | __g5_2=0
+    | __g5_3=0
+    | click __f0,1
+
+object 7 b1
+  marker att-42
+  type = 98
+  id = 7
+  objname = "b1"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 187
+  y = 416
+  w = 300
+  h = 64
+  endx = 486
+  endy = 479
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 1
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 0
+  pic = 65535
+  picc = 65535
+  bco = 14857
+  pic2 = 65535
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 61309
+  xcen = 1
+  ycen = 1
+  val = 0
+  txt = ""
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | __g5_2=1
+    | __g5_3=0
+    | click __f0,1
+
+object 8 b2
+  marker att-42
+  type = 98
+  id = 8
+  objname = "b2"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 362
+  y = 460
+  w = 300
+  h = 64
+  endx = 661
+  endy = 523
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 1
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 0
+  pic = 65535
+  picc = 65535
+  bco = 14857
+  pic2 = 65535
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 61309
+  xcen = 1
+  ycen = 1
+  val = 0
+  txt = ""
+  txt_maxl = 32
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | __g5_2=2
+    | __g5_3=0
+    | click __f0,1
+
+object 9 msgReqId
+  marker att-11
+  type = 52
+  id = 9
+  objname = "msgReqId"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 10 msgTitle
+  marker att-11
+  type = 52
+  id = 10
+  objname = "msgTitle"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  txt = ""
+  txt_maxl = 64
+  val = 0
+
+object 11 msgBody
+  marker att-11
+  type = 52
+  id = 11
+  objname = "msgBody"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  txt = ""
+  txt_maxl = 256
+  val = 0
+
+object 12 msgIconType
+  marker att-11
+  type = 52
+  id = 12
+  objname = "msgIconType"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 13 msgBtnCount
+  marker att-11
+  type = 52
+  id = 13
+  objname = "msgBtnCount"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 1
+
+object 14 msgBtn0
+  marker att-11
+  type = 52
+  id = 14
+  objname = "msgBtn0"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  txt = "OK"
+  txt_maxl = 32
+  val = 0
+
+object 15 msgBtn1
+  marker att-11
+  type = 52
+  id = 15
+  objname = "msgBtn1"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  txt = ""
+  txt_maxl = 32
+  val = 0
+
+object 16 msgBtn2
+  marker att-11
+  type = 52
+  id = 16
+  objname = "msgBtn2"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  txt = ""
+  txt_maxl = 32
+  val = 0
+
+object 17 msgDanger0
+  marker att-11
+  type = 52
+  id = 17
+  objname = "msgDanger0"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 18 msgDanger1
+  marker att-11
+  type = 52
+  id = 18
+  objname = "msgDanger1"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 19 msgDanger2
+  marker att-11
+  type = 52
+  id = 19
+  objname = "msgDanger2"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 20 msgReturnPage
+  marker att-11
+  type = 52
+  id = 20
+  objname = "msgReturnPage"
+  vscope = 1
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 0
+  txt = "newtxt"
+  txt_maxl = 10
+  val = 0
+
+object 21 __f0
+  marker att-21
+  type = 109
+  id = 21
+  objname = "__f0"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 0
+  y = 0
+  w = 2
+  h = 2
+  endx = 1
+  endy = 1
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  event down
+    | // function msgboxFinish(result: number)
+    | if(__g5_3==0)
+    | {
+    |   __g5_0=msgReqId.val
+    |   __g5_1=__g5_2
+    |   __g5_4=0
+    |   click __f1,1
+    |   page msgReturnPage.val
+    | }
+  event up
+
+object 22 __f1
+  marker att-21
+  type = 109
+  id = 22
+  objname = "__f1"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 0
+  y = 0
+  w = 2
+  h = 2
+  endx = 1
+  endy = 1
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  event down
+    | // function sendMsgBoxEvent(requestId: number, result: number)
+    | if(__g5_4==0)
+    | {
+    |   // TODO MCU: replace printh with real serial frame (MsgBoxEvent)
+    |   printh 0x7C,__g5_0,__g5_1
+    | }
+  event up

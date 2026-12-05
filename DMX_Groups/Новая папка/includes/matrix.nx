@@ -1,0 +1,22 @@
+// Shared matrix cell UI helpers (no DMX app logic).
+// Buttons: anchor + index. Indicators: indAnchor + index (picture components).
+
+function mtxSetBtnTxt(anchor: number, index: number, line: text):
+  b[anchor + index].txt = line
+
+function mtxSetBtnPic(anchor: number, index: number, pic: number, pic2: number):
+  b[anchor + index].pic = pic
+  b[anchor + index].pic2 = pic2
+
+function mtxSetBtnEn(compId: number, en: number):
+  if (en != 0) {
+    b[compId].en = 1
+  } else {
+    b[compId].en = 0
+  }
+
+function mtxSetIndVis(indAnchor: number, index: number, show: number):
+  vis indAnchor + index, show
+
+function mtxSetIndPic(indAnchor: number, index: number, pic: number):
+  b[indAnchor + index].pic = pic

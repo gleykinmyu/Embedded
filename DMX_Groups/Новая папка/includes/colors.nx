@@ -4,10 +4,10 @@
 // bco / bco2 / pco: 24-bit 0xRRGGBB (decimal).
 // borderc: RGB565 (decimal) — CLR565_*.
 
-const CLR_PAGE = 1119505
+const CLR_PAGE = 1184274
 const CLR_OBJECT = 2697513
 const CLR_BORDER = 6710886
-const CLR_NAV = 1843486
+const CLR_NAV = 1842204
 const CLR_ACTION = 3687242
 const CLR_PRESSED = 5464941
 const CLR_SELECTED = 11103011

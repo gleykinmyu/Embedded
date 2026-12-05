@@ -1,0 +1,280 @@
+include "../includes/touch.nx" partial
+include "../includes/single_selection.nx" partial
+include "../includes/multi_selection.nx" partial
+include "../includes/pagination.nx" partial
+include "../includes/matrix.nx" partial
+include "../includes/events.nx" partial
+
+const CHANNELS_PAGE_ID = 2
+const PIC_OBJ_NORM = 7
+const PIC_OBJ_PRESS = 8
+const PIC_OBJ_SEL = 9
+const PIC_OBJ_SEL_PRESS = 10
+const PIC_PG_NORM = 37
+const PIC_PG_PRESS = 38
+const PIC_PG_ACTIVE = 39
+const PIC_PG_ACTIVE_PRESS = 40
+
+const CH_ALL = 0
+const CH_GROUP = 1
+const CH_EDIT_NAMES = 2
+const CH_EDIT_MEMBERS = 3
+
+function chRefreshCtx():
+  tCtxTitle.txt = ""
+  tCtxCount.txt = ""
+  if (chMode.val == CH_GROUP) {
+    vis bCtxBack, 1
+  } else {
+    vis bCtxBack, 0
+  }
+
+function chFillPgLabels():
+  if (sys2 == 0) {
+    bPg0.txt = "1-30"
+    bPg1.txt = "31-60"
+    bPg2.txt = "61-90"
+    bPg3.txt = "91-120"
+    bPg4.txt = "121-150"
+    bPg5.txt = "151-180"
+    bPg6.txt = "181-210"
+    bPg7.txt = "211-240"
+    pagSetRangeCount(8)
+  } else {
+    bPg0.txt = "241-270"
+    bPg1.txt = "271-300"
+    bPg2.txt = "301-330"
+    bPg3.txt = "331-360"
+    bPg4.txt = "361-390"
+    bPg5.txt = "391-420"
+    bPg6.txt = "421-450"
+    bPg7.txt = "451-480"
+    pagSetRangeCount(8)
+  }
+  j = sys2 * 8
+  tmp = sys0 - j
+  if (tmp < 0) {
+    tmp = 0
+  }
+  if (tmp > 7) {
+    tmp = 7
+  }
+  pagSetActive(tmp)
+
+function chFillCells():
+  j = 0
+  while (j < 30) {
+    mtxSetBtnTxt(b0.id, j, "")
+    mtxSetBtnPic(b0.id, j, PIC_OBJ_NORM, PIC_OBJ_PRESS)
+    mtxSetIndVis(p0.id, j, 0)
+    j++
+  }
+
+function chHideAllCmds():
+  vis bCmdRename, 0
+  vis bCmdClearName, 0
+  vis bCmdDoneNames, 0
+  vis bCmdAll, 0
+  vis bCmdSelected, 0
+  vis bCmdReset, 0
+  vis bCmdCancel, 0
+  vis bCmdSave, 0
+  vis pCmdRename, 0
+  vis pCmdClearName, 0
+  vis pCmdDoneNames, 0
+  vis pCmdAll, 0
+  vis pCmdSelected, 0
+  vis pCmdReset, 0
+  vis pCmdCancel, 0
+  vis pCmdSave, 0
+
+function chApplyMode():
+  chHideAllCmds()
+  if (chMode.val == CH_EDIT_NAMES) {
+    pagSetBarVis(0)
+    vis bCmdRename, 1
+    vis bCmdClearName, 1
+    vis bCmdDoneNames, 1
+    vis pCmdRename, 1
+    vis pCmdClearName, 1
+    vis pCmdDoneNames, 1
+    bCmdRename.txt = "ПЕРЕИМ."
+    selClear()
+    multiClear()
+  } else if (chMode.val == CH_EDIT_MEMBERS) {
+    pagSetBarVis(0)
+    vis bCmdAll, 1
+    vis bCmdSelected, 1
+    vis bCmdReset, 1
+    vis bCmdCancel, 1
+    vis bCmdSave, 1
+    vis pCmdAll, 1
+    vis pCmdSelected, 1
+    vis pCmdReset, 1
+    vis pCmdCancel, 1
+    vis pCmdSave, 1
+    selClear()
+    multiClear()
+  } else {
+    pagSetBarVis(1)
+    selClear()
+    multiClear()
+  }
+  chRefreshCtx()
+  chFillCells()
+
+function chOnPagSlot(slot: number):
+  sys0 = sys2 * 8 + slot
+  pagOnClick(slot)
+  chFillPgLabels()
+  chFillCells()
+
+function touchAfterRelease(compId: number):
+  if (chMode.val == CH_EDIT_NAMES) {
+    selOnClick(compId - selAnchor.val)
+  } else if (chMode.val == CH_EDIT_MEMBERS) {
+    multiToggle(compId - selAnchor.val)
+  }
+
+on channels.load:
+  sendme
+  touchClearState()
+  tCatalog.txt = ""
+  if (chMode.val < 0 || chMode.val > 3) {
+    chMode.val = CH_ALL
+  }
+  selAnchor.val = b0.id
+  selInit(SEL_PIC, 30, PIC_OBJ_NORM, PIC_OBJ_PRESS, PIC_OBJ_SEL, PIC_OBJ_SEL_PRESS)
+  pagInit(SEL_PIC, 8, PIC_PG_NORM, PIC_PG_PRESS, PIC_PG_ACTIVE, PIC_PG_ACTIVE_PRESS, bPg0.id)
+  multiAnchor.val = b0.id
+  multiInit(SEL_PIC, 30, PIC_OBJ_NORM, PIC_OBJ_PRESS, PIC_OBJ_SEL, PIC_OBJ_SEL_PRESS)
+  if (sys2 < 0) {
+    sys2 = 0
+  }
+  if (sys0 < 0) {
+    sys0 = 0
+  }
+  chFillPgLabels()
+  chApplyMode()
+
+on bHome.up:
+  page main
+
+on bNavGrp.up:
+  page groups
+
+on bNavCh.up:
+  page channels
+
+on bSettings.up:
+  page settings
+
+on tCatalog.up:
+  page catalogs
+
+on bLock.up:
+  password.pwdReqId.val = 3
+  password.pwdMinLen.val = 4
+  password.pwdMaxLen.val = 8
+  password.pwdReturnPage.val = CHANNELS_PAGE_ID
+  password.pwdTitle.txt = ""
+  page password
+
+on tCtxCount.up:
+  chMode.val = chMode.val + 1
+  if (chMode.val > 3) {
+    chMode.val = 0
+  }
+  chApplyMode()
+
+on bCtxBack.up:
+  chMode.val = CH_ALL
+  chApplyMode()
+
+on bCmdRename.up:
+  if (selIndex.val >= 0) {
+    keybdA.kbReqId.val = 50
+    keybdA.loadpageid.val = CHANNELS_PAGE_ID
+    keybdA.loadcmpid.val = b[b0.id + selIndex.val].id
+    keybdA.kbReturnPage.val = CHANNELS_PAGE_ID
+    page keybdA
+  }
+
+on bCmdClearName.up:
+  msgbox.msgReqId.val = 51
+  msgbox.msgTitle.txt = "Очистить имя"
+  msgbox.msgBody.txt = "Demo: сброс имени канала"
+  msgbox.msgIconType.val = 1
+  msgbox.msgBtnCount.val = 2
+  msgbox.msgBtn0.txt = "OK"
+  msgbox.msgBtn1.txt = "Отмена"
+  msgbox.msgDanger0.val = 0
+  msgbox.msgDanger1.val = 0
+  msgbox.msgDanger2.val = 0
+  msgbox.msgReturnPage.val = CHANNELS_PAGE_ID
+  page msgbox
+
+on bCmdDoneNames.up:
+  chMode.val = CH_ALL
+  chApplyMode()
+
+on bCmdAll.up:
+  multiSetMask(-1)
+
+on bCmdSelected.up:
+  chMode.val = CH_GROUP
+  chApplyMode()
+
+on bCmdReset.up:
+  multiClear()
+
+on bCmdCancel.up:
+  chMode.val = CH_ALL
+  chApplyMode()
+
+on bCmdSave.up:
+  sendSelectionEvent(multiMask.val)
+
+on bPgPrev.up:
+  if (sys2 > 0) {
+    sys2--
+    sys0 = sys2 * 8
+    pagSetActive(sys0 - sys2 * 8)
+    chFillPgLabels()
+    chFillCells()
+  }
+
+on bPgNext.up:
+  if (sys2 < 1) {
+    sys2++
+    sys0 = sys2 * 8
+    pagSetActive(0)
+    chFillPgLabels()
+    chFillCells()
+  }
+
+on bPg0.up:
+  chOnPagSlot(0)
+
+on bPg1.up:
+  chOnPagSlot(1)
+
+on bPg2.up:
+  chOnPagSlot(2)
+
+on bPg3.up:
+  chOnPagSlot(3)
+
+on bPg4.up:
+  chOnPagSlot(4)
+
+on bPg5.up:
+  chOnPagSlot(5)
+
+on bPg6.up:
+  chOnPagSlot(6)
+
+on bPg7.up:
+  chOnPagSlot(7)
+
+on b0.down:

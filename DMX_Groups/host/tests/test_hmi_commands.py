@@ -43,11 +43,14 @@ class TestHmiCommands(unittest.TestCase):
         cmds = matrix_refresh_commands(app)
         self.assertIn(set_text("groups.bPg3", "91-96"), cmds)
 
-    def test_matrix_refresh_channels_still_groups_page(self) -> None:
+    def test_matrix_refresh_channels_uses_channels_page(self) -> None:
         app = PunrApplication(matrix_kind=MatrixKind.CHANNELS)
         cmds = matrix_refresh_commands(app)
         self.assertTrue(
-            all(c.startswith("groups.") or c.startswith("vis groups.") for c in cmds)
+            all(
+                c.startswith("channels.") or c.startswith("vis channels.")
+                for c in cmds
+            )
         )
 
     def test_touch_pagination_comp_id(self) -> None:

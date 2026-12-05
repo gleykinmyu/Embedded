@@ -12,7 +12,20 @@
 | `0x7D` | Keyboard | `reqId`, `result`, `FF FF FF`, затем строка `prints` + `0x00` |
 | `0x7E` | Password | как keyboard |
 
-Страницы (`app.toml`): main=0, **groups**=1 (матрица groups+channels, `matrixKind` на HMI), catalogs=2, settings=3, msgbox=4, keybdA=5, password=6.
+### Индексы страниц (`app.toml` → UART `pageId`)
+
+| page id | Страница | Matrix / примечание |
+|--------:|----------|---------------------|
+| 0 | `main` | — |
+| 1 | `groups` | матрица 5×6, пагинация |
+| 2 | `channels` | матрица 5×6, `chMode` |
+| 3 | `catalogs` | — |
+| 4 | `settings` | — |
+| 5 | `msgbox` | — |
+| 6 | `keybdA` | — |
+| 7 | `password` | — |
+
+Константы: `host/punr_bridge/punr_app.py` (`PAGE_*`).
 
 ## Запуск
 
@@ -22,7 +35,7 @@ python -m host.punr_bridge.tcp_server --port 4242
 
 Подключите отладчик nxwright / Nextion **External Debugging** так, чтобы поток с панели шёл на `127.0.0.1:4242` (USART-over-TCP или виртуальный COM → TCP, зависит от вашей связки ПК↔NX1060).
 
-На панели по умолчанию подписи и листание — **демо в `groups.nx`**. Опционально TCP-bridge может перезаписать ячейки из `punr_app.py` (release/long на матрице). Долгое нажатие в bridge: канал `on` toggle, группа `highlighted`.
+Без bridge панель грузится с **пустыми** подписями в `groups.nx` / `catalogs.nx` / `settings.nx`. При подключении TCP-bridge шлёт демо из `host/punr_bridge/hmi_demo.py` и `demo_catalogs.py` (`apply_demo_hmi_state()`), затем синхронизирует матрицу из `punr_app.py` (release/long на матрице). Долгое нажатие: канал `on` toggle, группа `highlighted`.
 
 Формат имён: префикс страницы + компонент, например `groups.bPg0.txt="1-30"`, `vis groups.bCmdDone,1`.
 
@@ -32,6 +45,6 @@ python -m host.punr_bridge.tcp_server --port 4242
 python -m unittest discover -s host/tests -q
 ```
 
-## Связь с unified matrix
+## Две matrix-страницы
 
-`host/punr_bridge/model.py` уже различает `matrix_kind` (groups vs channels) — та же ось, что планируется для одной страницы Nextion с `matrixKind.val` (см. `docs/matrix-unification.md`).
+`matrix_kind` выставляется по `page_id` touch (1 → groups, 2 → channels). `matrix_sync` шлёт команды с префиксом `groups.*` или `channels.*`. Id компонентов — `host/punr_bridge/comp_ids.py` (dump nxwright).

@@ -5,76 +5,110 @@ x = 0
 y = 0
 w = 1024
 h = 600
-bco = "#111511"
+bco = "#121212"
 
 [[component]]
-name = "bSettings"
-type = "button"
+name = "tTopBar"
+type = "text"
 x = 0
 y = 0
-w = 48
-h = 48
+w = 1024
+h = 64
 lockobj = 1
-sta = 2
-style = 1
-borderc = "#1C211E"
-pic = "ui/icons/settings"
-bco = "#1C211E"
-pic2 = "ui/icons/settings"
-bco2 = "#38434A"
-pco = "#EEEEEE"
+bco = "#1C1C1C"
 txt = ""
-isbr = 1
+txt_maxl = 0
 
 [[component]]
 name = "bMain"
 type = "button"
 sendkey = 1
-x = 53
-y = 0
-w = 200
-h = 48
+x = 8
+y = 6
+w = 52
+h = 52
 lockobj = 1
+sta = 2
 style = 1
-borderc = "#1C211E"
-bco = "#38434A"
-bco2 = "#53636D"
+borderc = "#1C1C1C"
+pic = "ui/icons/32/home"
+pic2 = "ui/icons/32/home"
+bco = "#1C1C1C"
+bco2 = "#38434A"
 pco = "#EEEEEE"
-txt = "ГЛАВНАЯ"
-txt_maxl = 20
-isbr = 1
+txt = ""
+txt_maxl = 0
 
 [[component]]
 name = "tTitle"
 type = "text"
-x = 270
-y = 8
+x = 272
+y = 6
 w = 480
-h = 40
+h = 52
 lockobj = 1
 sta = 3
 font = "PUMS_24"
-bco = "#111511"
+bco = "#1C1C1C"
 pco = "#FFA629"
 xcen = 0
+ycen = 1
 txt = "КАТАЛОГ ШОУ"
 txt_maxl = 24
+
+[[component]]
+name = "bSettings"
+type = "button"
+x = 960
+y = 6
+w = 52
+h = 52
+lockobj = 1
+sta = 2
+style = 1
+borderc = "#1C1C1C"
+pic = "ui/icons/32/settings"
+pic2 = "ui/icons/32/settings"
+bco = "#1C1C1C"
+bco2 = "#38434A"
+pco = "#EEEEEE"
+txt = ""
+txt_maxl = 0
+
+[[component]]
+name = "tCatCtx"
+type = "text"
+x = 8
+y = 70
+w = 1008
+h = 52
+lockobj = 1
+sta = 3
+font = "PUMS_18"
+bco = "#1C1C1C"
+pco = "#EEEEEE"
+xcen = 0
+ycen = 1
+txt = ""
+txt_maxl = 96
 
 [[component]]
 name = "bRow0"
 type = "button"
 sendkey = 3
 x = 8
-y = 108
-w = 792
-h = 66
+y = 128
+w = 788
+h = 52
 lockobj = 1
 style = 1
 borderc = "#666666"
 bco = "#292929"
 bco2 = "#53636D"
 pco = "#EEEEEE"
+font = "PUMS_18"
 xcen = 0
+ycen = 1
 txt = ""
 txt_maxl = 64
 isbr = 1
@@ -84,16 +118,18 @@ name = "bRow1"
 type = "button"
 sendkey = 3
 x = 8
-y = 174
-w = 792
-h = 66
+y = 188
+w = 788
+h = 52
 lockobj = 1
 style = 1
 borderc = "#666666"
 bco = "#292929"
 bco2 = "#53636D"
 pco = "#EEEEEE"
+font = "PUMS_18"
 xcen = 0
+ycen = 1
 txt = ""
 txt_maxl = 64
 isbr = 1
@@ -103,16 +139,18 @@ name = "bRow2"
 type = "button"
 sendkey = 3
 x = 8
-y = 240
-w = 792
-h = 66
+y = 248
+w = 788
+h = 52
 lockobj = 1
 style = 1
 borderc = "#666666"
 bco = "#292929"
 bco2 = "#53636D"
 pco = "#EEEEEE"
+font = "PUMS_18"
 xcen = 0
+ycen = 1
 txt = ""
 txt_maxl = 64
 isbr = 1
@@ -122,16 +160,18 @@ name = "bRow3"
 type = "button"
 sendkey = 3
 x = 8
-y = 306
-w = 792
-h = 66
+y = 308
+w = 788
+h = 52
 lockobj = 1
 style = 1
 borderc = "#666666"
 bco = "#292929"
 bco2 = "#53636D"
 pco = "#EEEEEE"
+font = "PUMS_18"
 xcen = 0
+ycen = 1
 txt = ""
 txt_maxl = 64
 isbr = 1
@@ -141,16 +181,18 @@ name = "bRow4"
 type = "button"
 sendkey = 3
 x = 8
-y = 372
-w = 792
-h = 66
+y = 368
+w = 788
+h = 52
 lockobj = 1
 style = 1
 borderc = "#666666"
 bco = "#292929"
 bco2 = "#53636D"
 pco = "#EEEEEE"
+font = "PUMS_18"
 xcen = 0
+ycen = 1
 txt = ""
 txt_maxl = 64
 isbr = 1
@@ -160,16 +202,18 @@ name = "bRow5"
 type = "button"
 sendkey = 3
 x = 8
-y = 438
-w = 792
-h = 66
+y = 428
+w = 788
+h = 52
 lockobj = 1
 style = 1
 borderc = "#666666"
 bco = "#292929"
 bco2 = "#53636D"
 pco = "#EEEEEE"
+font = "PUMS_18"
 xcen = 0
+ycen = 1
 txt = ""
 txt_maxl = 64
 isbr = 1
@@ -179,151 +223,300 @@ name = "bRow6"
 type = "button"
 sendkey = 3
 x = 8
-y = 504
-w = 792
-h = 66
+y = 488
+w = 788
+h = 52
 lockobj = 1
 style = 1
 borderc = "#666666"
 bco = "#292929"
 bco2 = "#53636D"
 pco = "#EEEEEE"
+font = "PUMS_18"
 xcen = 0
+ycen = 1
 txt = ""
 txt_maxl = 64
 isbr = 1
 
 [[component]]
-name = "bF0d"
-type = "text"
-x = 28
-y = 140
-w = 400
-h = 20
-sta = 3
-font = "PUMS_18"
-pco = "#EEEEEE"
-xcen = 0
-txt = ""
-txt_maxl = 32
+name = "pCatFolder0"
+type = "picture"
+x = 20
+y = 138
+w = 32
+h = 32
+lockobj = 1
+pic = "ui/icons/32/folder"
 
 [[component]]
-name = "bF1d"
-type = "text"
-x = 28
-y = 206
-w = 400
-h = 20
-sta = 3
-font = "PUMS_18"
-pco = "#EEEEEE"
-xcen = 0
-txt = ""
-txt_maxl = 32
+name = "pCatFolder1"
+type = "picture"
+x = 20
+y = 198
+w = 32
+h = 32
+lockobj = 1
+pic = "ui/icons/32/folder"
 
 [[component]]
-name = "bF2d"
-type = "text"
-x = 28
-y = 272
-w = 400
-h = 20
-sta = 3
-font = "PUMS_18"
-pco = "#EEEEEE"
-xcen = 0
-txt = ""
-txt_maxl = 32
+name = "pCatFolder2"
+type = "picture"
+x = 20
+y = 258
+w = 32
+h = 32
+lockobj = 1
+pic = "ui/icons/32/folder"
 
 [[component]]
-name = "bF3d"
-type = "text"
-x = 28
-y = 338
-w = 400
-h = 20
-sta = 3
-font = "PUMS_18"
-pco = "#EEEEEE"
-xcen = 0
-txt = ""
-txt_maxl = 32
+name = "pCatFolder3"
+type = "picture"
+x = 20
+y = 318
+w = 32
+h = 32
+lockobj = 1
+pic = "ui/icons/32/folder"
 
 [[component]]
-name = "bF4d"
-type = "text"
-x = 28
-y = 404
-w = 400
-h = 20
-sta = 3
-font = "PUMS_18"
-pco = "#EEEEEE"
-xcen = 0
-txt = ""
-txt_maxl = 32
+name = "pCatFolder4"
+type = "picture"
+x = 20
+y = 378
+w = 32
+h = 32
+lockobj = 1
+pic = "ui/icons/32/folder"
 
 [[component]]
-name = "bF5d"
-type = "text"
-x = 28
-y = 470
-w = 400
-h = 20
-sta = 3
-font = "PUMS_18"
-pco = "#EEEEEE"
-xcen = 0
-txt = ""
-txt_maxl = 32
+name = "pCatFolder5"
+type = "picture"
+x = 20
+y = 438
+w = 32
+h = 32
+lockobj = 1
+pic = "ui/icons/32/folder"
 
 [[component]]
-name = "bF6d"
+name = "pCatFolder6"
+type = "picture"
+x = 20
+y = 498
+w = 32
+h = 32
+lockobj = 1
+pic = "ui/icons/32/folder"
+
+[[component]]
+name = "tCatDate0"
 type = "text"
-x = 28
-y = 536
-w = 400
-h = 20
+x = 492
+y = 132
+w = 248
+h = 44
+lockobj = 1
 sta = 3
 font = "PUMS_18"
-pco = "#EEEEEE"
-xcen = 0
+bco = "#292929"
+pco = "#BBBBBB"
+xcen = 2
+ycen = 1
 txt = ""
-txt_maxl = 32
+txt_maxl = 20
+
+[[component]]
+name = "tCatDate1"
+type = "text"
+x = 492
+y = 192
+w = 248
+h = 44
+lockobj = 1
+sta = 3
+font = "PUMS_18"
+bco = "#292929"
+pco = "#BBBBBB"
+xcen = 2
+ycen = 1
+txt = ""
+txt_maxl = 20
+
+[[component]]
+name = "tCatDate2"
+type = "text"
+x = 492
+y = 252
+w = 248
+h = 44
+lockobj = 1
+sta = 3
+font = "PUMS_18"
+bco = "#292929"
+pco = "#BBBBBB"
+xcen = 2
+ycen = 1
+txt = ""
+txt_maxl = 20
+
+[[component]]
+name = "tCatDate3"
+type = "text"
+x = 492
+y = 312
+w = 248
+h = 44
+lockobj = 1
+sta = 3
+font = "PUMS_18"
+bco = "#292929"
+pco = "#BBBBBB"
+xcen = 2
+ycen = 1
+txt = ""
+txt_maxl = 20
+
+[[component]]
+name = "tCatDate4"
+type = "text"
+x = 492
+y = 372
+w = 248
+h = 44
+lockobj = 1
+sta = 3
+font = "PUMS_18"
+bco = "#292929"
+pco = "#BBBBBB"
+xcen = 2
+ycen = 1
+txt = ""
+txt_maxl = 20
+
+[[component]]
+name = "tCatDate5"
+type = "text"
+x = 492
+y = 432
+w = 248
+h = 44
+lockobj = 1
+sta = 3
+font = "PUMS_18"
+bco = "#292929"
+pco = "#BBBBBB"
+xcen = 2
+ycen = 1
+txt = ""
+txt_maxl = 20
+
+[[component]]
+name = "tCatDate6"
+type = "text"
+x = 492
+y = 492
+w = 248
+h = 44
+lockobj = 1
+sta = 3
+font = "PUMS_18"
+bco = "#292929"
+pco = "#BBBBBB"
+xcen = 2
+ycen = 1
+txt = ""
+txt_maxl = 20
+
+[[component]]
+name = "pCatState0"
+type = "picture"
+x = 760
+y = 144
+w = 20
+h = 20
+lockobj = 1
+pic = "ui/icons/done"
+
+[[component]]
+name = "pCatState1"
+type = "picture"
+x = 760
+y = 204
+w = 20
+h = 20
+lockobj = 1
+pic = "ui/icons/done"
+
+[[component]]
+name = "pCatState2"
+type = "picture"
+x = 760
+y = 264
+w = 20
+h = 20
+lockobj = 1
+pic = "ui/icons/done"
+
+[[component]]
+name = "pCatState3"
+type = "picture"
+x = 760
+y = 324
+w = 20
+h = 20
+lockobj = 1
+pic = "ui/icons/done"
+
+[[component]]
+name = "pCatState4"
+type = "picture"
+x = 760
+y = 384
+w = 20
+h = 20
+lockobj = 1
+pic = "ui/icons/done"
+
+[[component]]
+name = "pCatState5"
+type = "picture"
+x = 760
+y = 444
+w = 20
+h = 20
+lockobj = 1
+pic = "ui/icons/done"
+
+[[component]]
+name = "pCatState6"
+type = "picture"
+x = 760
+y = 504
+w = 20
+h = 20
+lockobj = 1
+pic = "ui/icons/done"
 
 [[component]]
 name = "bLoad"
 type = "button"
 sendkey = 1
-x = 816
-y = 108
-w = 200
-h = 48
+x = 812
+y = 128
+w = 196
+h = 52
 lockobj = 1
+sta = 1
 style = 1
-borderc = "#53636D"
+borderc = "#666666"
+font = "PUMS_18"
 bco = "#38434A"
 bco2 = "#53636D"
 pco = "#EEEEEE"
+xcen = 1
+ycen = 1
 txt = "ЗАГРУЗИТЬ"
-txt_maxl = 20
-isbr = 1
-
-[[component]]
-name = "bEdit"
-type = "button"
-sendkey = 1
-x = 816
-y = 168
-w = 200
-h = 48
-lockobj = 1
-style = 1
-borderc = "#53636D"
-bco = "#38434A"
-bco2 = "#53636D"
-pco = "#EEEEEE"
-txt = "РЕДАКТ."
 txt_maxl = 20
 isbr = 1
 
@@ -331,16 +524,20 @@ isbr = 1
 name = "bCreate"
 type = "button"
 sendkey = 1
-x = 816
-y = 228
-w = 200
-h = 48
+x = 812
+y = 188
+w = 196
+h = 52
 lockobj = 1
+sta = 1
 style = 1
-borderc = "#53636D"
+borderc = "#666666"
+font = "PUMS_18"
 bco = "#38434A"
 bco2 = "#53636D"
 pco = "#EEEEEE"
+xcen = 1
+ycen = 1
 txt = "СОЗДАТЬ"
 txt_maxl = 20
 isbr = 1
@@ -349,16 +546,20 @@ isbr = 1
 name = "bCopy"
 type = "button"
 sendkey = 1
-x = 816
-y = 288
-w = 200
-h = 48
+x = 812
+y = 248
+w = 196
+h = 52
 lockobj = 1
+sta = 1
 style = 1
-borderc = "#53636D"
+borderc = "#666666"
+font = "PUMS_18"
 bco = "#38434A"
 bco2 = "#53636D"
 pco = "#EEEEEE"
+xcen = 1
+ycen = 1
 txt = "КОПИРОВАТЬ"
 txt_maxl = 24
 isbr = 1
@@ -367,16 +568,20 @@ isbr = 1
 name = "bRename"
 type = "button"
 sendkey = 1
-x = 816
-y = 348
-w = 200
-h = 48
+x = 812
+y = 308
+w = 196
+h = 52
 lockobj = 1
+sta = 1
 style = 1
-borderc = "#53636D"
+borderc = "#666666"
+font = "PUMS_18"
 bco = "#38434A"
 bco2 = "#53636D"
 pco = "#EEEEEE"
+xcen = 1
+ycen = 1
 txt = "ПЕРЕИМЕНОВАТЬ"
 txt_maxl = 24
 isbr = 1
@@ -385,33 +590,101 @@ isbr = 1
 name = "bDelete"
 type = "button"
 sendkey = 1
-x = 816
-y = 408
-w = 200
-h = 48
+x = 812
+y = 368
+w = 196
+h = 52
 lockobj = 1
+sta = 1
 style = 1
-borderc = "#53636D"
+borderc = "#666666"
+font = "PUMS_18"
 bco = "#513333"
 bco2 = "#704444"
 pco = "#EEEEEE"
+xcen = 1
+ycen = 1
 txt = "УДАЛИТЬ"
 txt_maxl = 20
 isbr = 1
 
 [[component]]
+name = "pCmdLoad"
+type = "picture"
+x = 817
+y = 143
+w = 24
+h = 24
+pic = "ui/icons/load"
+
+[[component]]
+name = "pCmdCreate"
+type = "picture"
+x = 817
+y = 203
+w = 24
+h = 24
+pic = "ui/icons/add"
+
+[[component]]
+name = "pCmdCopy"
+type = "picture"
+x = 817
+y = 263
+w = 24
+h = 24
+pic = "ui/icons/copy"
+
+[[component]]
+name = "pCmdRename"
+type = "picture"
+x = 817
+y = 323
+w = 24
+h = 24
+pic = "ui/icons/edit"
+
+[[component]]
+name = "pCmdDelete"
+type = "picture"
+x = 817
+y = 383
+w = 24
+h = 24
+pic = "ui/icons/delete"
+
+[[component]]
+name = "tPagBar"
+type = "text"
+x = 8
+y = 552
+w = 1008
+h = 44
+lockobj = 1
+sta = 3
+font = "PUMS_18"
+bco = "#1C1C1C"
+pco = "#EEEEEE"
+txt = ""
+txt_maxl = 0
+
+[[component]]
 name = "bPag0"
 type = "button"
-x = 360
-y = 548
+vscope = 1
+x = 14
+y = 552
 w = 96
 h = 44
 sta = 2
 style = 1
+borderc = "#666666"
+font = "PUMS_18"
 pic = "ui/pagination/normal"
 pic2 = "ui/pagination/pressed"
+bco = "#292929"
+bco2 = "#53636D"
 pco = "#EEEEEE"
-font = "PUMS_18"
 xcen = 1
 ycen = 1
 txt = "1"
@@ -421,16 +694,20 @@ isbr = 1
 [[component]]
 name = "bPag1"
 type = "button"
-x = 464
-y = 548
+vscope = 1
+x = 114
+y = 552
 w = 96
 h = 44
 sta = 2
 style = 1
+borderc = "#666666"
+font = "PUMS_18"
 pic = "ui/pagination/normal"
 pic2 = "ui/pagination/pressed"
+bco = "#292929"
+bco2 = "#53636D"
 pco = "#EEEEEE"
-font = "PUMS_18"
 xcen = 1
 ycen = 1
 txt = "2"
@@ -440,16 +717,20 @@ isbr = 1
 [[component]]
 name = "bPag2"
 type = "button"
-x = 568
-y = 548
+vscope = 1
+x = 214
+y = 552
 w = 96
 h = 44
 sta = 2
 style = 1
+borderc = "#666666"
+font = "PUMS_18"
 pic = "ui/pagination/normal"
 pic2 = "ui/pagination/pressed"
+bco = "#292929"
+bco2 = "#53636D"
 pco = "#EEEEEE"
-font = "PUMS_18"
 xcen = 1
 ycen = 1
 txt = "3"
@@ -457,22 +738,189 @@ txt_maxl = 4
 isbr = 1
 
 [[component]]
-name = "catEditMode"
+name = "bPag3"
+type = "button"
+vscope = 1
+x = 314
+y = 552
+w = 96
+h = 44
+sta = 2
+style = 1
+borderc = "#666666"
+font = "PUMS_18"
+pic = "ui/pagination/normal"
+pic2 = "ui/pagination/pressed"
+bco = "#292929"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+xcen = 1
+ycen = 1
+txt = "4"
+txt_maxl = 4
+isbr = 1
+
+[[component]]
+name = "bPag4"
+type = "button"
+vscope = 1
+x = 414
+y = 552
+w = 96
+h = 44
+sta = 2
+style = 1
+borderc = "#666666"
+font = "PUMS_18"
+pic = "ui/pagination/normal"
+pic2 = "ui/pagination/pressed"
+bco = "#292929"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+xcen = 1
+ycen = 1
+txt = "5"
+txt_maxl = 4
+isbr = 1
+
+[[component]]
+name = "bPag5"
+type = "button"
+vscope = 1
+x = 514
+y = 552
+w = 96
+h = 44
+sta = 2
+style = 1
+borderc = "#666666"
+font = "PUMS_18"
+pic = "ui/pagination/normal"
+pic2 = "ui/pagination/pressed"
+bco = "#292929"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+xcen = 1
+ycen = 1
+txt = "6"
+txt_maxl = 4
+isbr = 1
+
+[[component]]
+name = "bPag6"
+type = "button"
+vscope = 1
+x = 614
+y = 552
+w = 96
+h = 44
+sta = 2
+style = 1
+borderc = "#666666"
+font = "PUMS_18"
+pic = "ui/pagination/normal"
+pic2 = "ui/pagination/pressed"
+bco = "#292929"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+xcen = 1
+ycen = 1
+txt = "7"
+txt_maxl = 4
+isbr = 1
+
+[[component]]
+name = "bPag7"
+type = "button"
+vscope = 1
+x = 714
+y = 552
+w = 96
+h = 44
+sta = 2
+style = 1
+borderc = "#666666"
+font = "PUMS_18"
+pic = "ui/pagination/normal"
+pic2 = "ui/pagination/pressed"
+bco = "#292929"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+xcen = 1
+ycen = 1
+txt = "8"
+txt_maxl = 4
+isbr = 1
+
+[[component]]
+name = "bPag8"
+type = "button"
+vscope = 1
+x = 814
+y = 552
+w = 96
+h = 44
+sta = 2
+style = 1
+borderc = "#666666"
+font = "PUMS_18"
+pic = "ui/pagination/normal"
+pic2 = "ui/pagination/pressed"
+bco = "#292929"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+xcen = 1
+ycen = 1
+txt = "9"
+txt_maxl = 4
+isbr = 1
+
+[[component]]
+name = "bPag9"
+type = "button"
+vscope = 1
+x = 914
+y = 552
+w = 96
+h = 44
+sta = 2
+style = 1
+borderc = "#666666"
+font = "PUMS_18"
+pic = "ui/pagination/normal"
+pic2 = "ui/pagination/pressed"
+bco = "#292929"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+xcen = 1
+ycen = 1
+txt = "10"
+txt_maxl = 4
+isbr = 1
+
+[[component]]
+name = "authorized"
+type = "variable"
+vscope = 1
+val = 1
+
+[[component]]
+name = "hasSd"
+type = "variable"
+vscope = 1
+val = 1
+
+[[component]]
+name = "activeCatIdx"
 type = "variable"
 vscope = 1
 val = 0
 
 [[component]]
-name = "pagIndex"
+name = "catPagSlots"
 type = "variable"
 vscope = 1
-val = 0
-
-[[component]]
-name = "pagAnchor"
-type = "variable"
-vscope = 1
-val = 0
+val = 10
 
 [[component]]
 name = "selIndex"
@@ -524,6 +972,60 @@ val = -1
 
 [[component]]
 name = "selAnchor"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "sel2Index"
+type = "variable"
+vscope = 1
+val = -1
+
+[[component]]
+name = "sel2Mode"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "sel2Count"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "sel2Pic0"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "sel2Pic1"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "sel2Pic2"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "sel2Pic3"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "sel2EnMask"
+type = "variable"
+vscope = 1
+val = -1
+
+[[component]]
+name = "sel2Anchor"
 type = "variable"
 vscope = 1
 val = 0
