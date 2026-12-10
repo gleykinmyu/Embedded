@@ -1,0 +1,3 @@
+# PUNR UI Kit v1.5
+
+Only object, pagination, tab and tab_wide use SVG backgrounds. Empty object backgrounds include a fixed plus. All standalone icons, indicators and dialog symbols are transparent. Other buttons use native solid colors and borders (catalog selection changes borderc). Use native txt; use separate Picture for icons. OFF hides the indicator and restores underlying pixels. Import only used resources. Verify overlay touch/redraw and native border changes on target. palette.toml is a reference; convert colors to target format as needed. Run python generate.py to regenerate SVG and manifest.

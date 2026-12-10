@@ -1,0 +1,500 @@
+page main
+header_size = 56
+header_16 = 00000000014f2100
+header_40 = 01440216000000000000000000000000
+
+object 0 main
+  marker att-28
+  type = 121
+  id = 0
+  objname = "main"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 0
+  y = 0
+  w = 1024
+  h = 600
+  endx = 1023
+  endy = 599
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  up = 255
+  down = 255
+  left = 255
+  right = 255
+  sta = 1
+  bco = 4226
+  pic = 65535
+  event load
+    | sendme
+    raw 74436174616c6f672e7478743d22ebc1d4c1cccfc722
+  event loadend
+  event down
+  event up
+  event unload
+
+object 1 tTopBar
+  marker att-39
+  type = 116
+  id = 1
+  objname = "tTopBar"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 0
+  y = 0
+  w = 1024
+  h = 64
+  endx = 1023
+  endy = 63
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 1
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  style = 0
+  key = 255
+  borderc = 0
+  borderw = 2
+  font = 0
+  bco = 6371
+  picc = 65535
+  pic = 65535
+  pco = 0
+  xcen = 1
+  ycen = 1
+  pw = 0
+  txt = ""
+  txt_maxl = 0
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 2 tTitle
+  marker att-39
+  type = 116
+  id = 2
+  objname = "tTitle"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 16
+  y = 6
+  w = 104
+  h = 52
+  endx = 119
+  endy = 57
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 1
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  style = 0
+  key = 255
+  borderc = 0
+  borderw = 2
+  font = 0
+  bco = 6371
+  picc = 65535
+  pic = 65535
+  pco = 61309
+  xcen = 1
+  ycen = 1
+  pw = 0
+  txt = "\xf0\xf5\xee\xf2"
+  txt_maxl = 8
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 3 tCatalog
+  marker att-39
+  type = 116
+  id = 3
+  objname = "tCatalog"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 148
+  y = 6
+  w = 748
+  h = 52
+  endx = 895
+  endy = 57
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 1
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  style = 0
+  key = 255
+  borderc = 0
+  borderw = 2
+  font = 0
+  bco = 6371
+  picc = 65535
+  pic = 65535
+  pco = 61309
+  xcen = 0
+  ycen = 1
+  pw = 0
+  txt = ""
+  txt_maxl = 64
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+
+object 4 bLock
+  marker att-42
+  type = 98
+  id = 4
+  objname = "bLock"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 908
+  y = 6
+  w = 52
+  h = 52
+  endx = 959
+  endy = 57
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 6371
+  borderw = 2
+  font = 0
+  pic = 56
+  picc = 65535
+  bco = 6371
+  pic2 = 57
+  picc2 = 65535
+  bco2 = 14857
+  pco = 0
+  pco2 = 65535
+  xcen = 1
+  ycen = 1
+  val = 0
+  txt = ""
+  txt_maxl = 0
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | password.pwdReqId.val=1
+    | password.pwdMinLen.val=4
+    | password.pwdMaxLen.val=8
+    | password.pwdReturnPage.val=0
+    | password.pwdTitle.txt=""
+    | page password
+
+object 5 bSettings
+  marker att-42
+  type = 98
+  id = 5
+  objname = "bSettings"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 960
+  y = 6
+  w = 52
+  h = 52
+  endx = 1011
+  endy = 57
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 2
+  style = 1
+  borderc = 6371
+  borderw = 2
+  font = 0
+  pic = 55
+  picc = 65535
+  bco = 6371
+  pic2 = 55
+  picc2 = 65535
+  bco2 = 14857
+  pco = 0
+  pco2 = 65535
+  xcen = 1
+  ycen = 1
+  val = 0
+  txt = ""
+  txt_maxl = 0
+  isbr = 0
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | page settings
+
+object 6 bGroups
+  marker att-42
+  type = 98
+  id = 6
+  objname = "bGroups"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 16
+  y = 210
+  w = 320
+  h = 180
+  endx = 335
+  endy = 389
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 0
+  pic = 65535
+  picc = 65535
+  bco = 14857
+  pic2 = 65535
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 1
+  ycen = 2
+  val = 0
+  txt = "\xe7\xf2\xf5\xf0\xf0\xf9"
+  txt_maxl = 16
+  isbr = 1
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | page groups
+
+object 7 pGroups
+  marker att-22
+  type = 112
+  id = 7
+  objname = "pGroups"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 144
+  y = 268
+  w = 64
+  h = 64
+  endx = 207
+  endy = 331
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 1
+  groupid0 = 0
+  groupid1 = 0
+  pic = 16
+  event down
+  event up
+
+object 8 bChannels
+  marker att-42
+  type = 98
+  id = 8
+  objname = "bChannels"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 352
+  y = 210
+  w = 320
+  h = 180
+  endx = 671
+  endy = 389
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 0
+  pic = 65535
+  picc = 65535
+  bco = 14857
+  pic2 = 65535
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 1
+  ycen = 2
+  val = 0
+  txt = "\xeb\xe1\xee\xe1\xec\xf9"
+  txt_maxl = 16
+  isbr = 1
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | page channels
+
+object 9 pChannels
+  marker att-22
+  type = 112
+  id = 9
+  objname = "pChannels"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 480
+  y = 268
+  w = 64
+  h = 64
+  endx = 543
+  endy = 331
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 1
+  groupid0 = 0
+  groupid1 = 0
+  pic = 17
+  event down
+  event up
+
+object 10 bCatalogs
+  marker att-42
+  type = 98
+  id = 10
+  objname = "bCatalogs"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 688
+  y = 210
+  w = 320
+  h = 180
+  endx = 1007
+  endy = 389
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 0
+  groupid0 = 0
+  groupid1 = 0
+  sta = 1
+  style = 1
+  borderc = 25388
+  borderw = 2
+  font = 0
+  pic = 65535
+  picc = 65535
+  bco = 14857
+  pic2 = 65535
+  picc2 = 65535
+  bco2 = 21261
+  pco = 61309
+  pco2 = 65535
+  xcen = 1
+  ycen = 2
+  val = 0
+  txt = "\xeb\xe1\xf4\xe1\xec\xef\xe7\xe9"
+  txt_maxl = 16
+  isbr = 1
+  spax = 0
+  spay = 0
+  event down
+  event up
+    | page catalogs
+
+object 11 pCatalogs
+  marker att-22
+  type = 112
+  id = 11
+  objname = "pCatalogs"
+  vscope = 0
+  drag = 0
+  sendkey = 0
+  aph = 127
+  movex = 0
+  movey = 0
+  x = 816
+  y = 268
+  w = 64
+  h = 64
+  endx = 879
+  endy = 331
+  effect = 0
+  first = 0
+  time = 300
+  lockobj = 1
+  groupid0 = 0
+  groupid1 = 0
+  pic = 18
+  event down
+  event up

@@ -1,0 +1,260 @@
+include "../includes/colors.nx" partial
+include "../includes/touch.nx" partial
+include "../includes/single_selection.nx" partial
+include "../includes/multi_selection.nx" partial
+include "../includes/pagination.nx" partial
+include "../includes/matrix.nx" partial
+include "../includes/events.nx" partial
+
+const GROUPS_PAGE_ID = 1
+const PIC_OBJ_NORM = 7
+const PIC_OBJ_PRESS = 8
+const PIC_OBJ_SEL = 9
+const PIC_OBJ_SEL_PRESS = 10
+const PIC_EMPTY_NORM = 29
+const PIC_EMPTY_PRESS = 30
+const PIC_PG_NORM = 37
+const PIC_PG_PRESS = 38
+const PIC_PG_ACTIVE = 39
+const PIC_PG_ACTIVE_PRESS = 40
+
+function grpSetCmdEn(compId: number, en: number, danger: number):
+  if (en == 0) {
+    b[compId].bco = CLR_DISABLED
+    b[compId].bco2 = CLR_DISABLED
+    b[compId].pco = CLR_BORDER
+    tsw compId, 0
+  } else {
+    if (danger != 0) {
+      b[compId].bco = CLR_DANGER
+      b[compId].bco2 = CLR_DANGER_PRESSED
+    } else {
+      b[compId].bco = CLR_ACTION
+      b[compId].bco2 = CLR_PRESSED
+    }
+    b[compId].pco = CLR_TEXT
+    tsw compId, 1
+  }
+
+function grpRefreshCtx():
+  tCountOn.txt = ""
+  tCountMixed.txt = ""
+  if (editMode.val != 0 && selIndex.val >= 0) {
+    tCountSel.txt = "SEL: 1"
+  } else {
+    tCountSel.txt = "SEL: 0"
+  }
+
+function grpRefreshCmdAvailability():
+  if (editMode.val != 0) {
+    var hasSel = 0
+    if (selIndex.val >= 0) {
+      hasSel = 1
+    }
+    grpSetCmdEn(bCmdCreate.id, 1, 0)
+    grpSetCmdEn(bCmdDone.id, 1, 0)
+    if (hasSel != 0) {
+      grpSetCmdEn(bCmdRename.id, 1, 0)
+      grpSetCmdEn(bCmdMembers.id, 1, 0)
+      grpSetCmdEn(bCmdDelete.id, 1, 1)
+    } else {
+      grpSetCmdEn(bCmdRename.id, 0, 0)
+      grpSetCmdEn(bCmdMembers.id, 0, 0)
+      grpSetCmdEn(bCmdDelete.id, 0, 1)
+    }
+  }
+
+function grpFillPgLabels():
+  j = 0
+  while (j < pagSlotCount.val) {
+    covx j + 1, b[bPg0.id + j].txt, 0, 0
+    j++
+  }
+  pagSetActive(sys1)
+
+function grpFillCells():
+  j = 0
+  while (j < 30) {
+    tmp = sys1 * 30 + j + 1
+    covx tmp, gTmp.txt, 0, 0
+    if (j == 28 || j == 29) {
+      if (editMode.val != 0) {
+        mtxSetBtnTxt(b0.id, j, "  +\r  ")
+        mtxSetBtnPic(b0.id, j, PIC_EMPTY_NORM, PIC_EMPTY_PRESS)
+        mtxSetIndVis(p0.id, j, 0)
+      } else {
+        mtxSetBtnTxt(b0.id, j, "")
+        mtxSetBtnPic(b0.id, j, PIC_OBJ_NORM, PIC_OBJ_PRESS)
+        mtxSetIndVis(p0.id, j, 0)
+      }
+    } else {
+      mtxSetBtnTxt(b0.id, j, "")
+      mtxSetBtnPic(b0.id, j, PIC_OBJ_NORM, PIC_OBJ_PRESS)
+      mtxSetIndVis(p0.id, j, 0)
+    }
+    j++
+  }
+
+function grpShowCmdBar(en: number):
+  vis bCmdCreate, en
+  vis bCmdRename, en
+  vis bCmdMembers, en
+  vis bCmdDelete, en
+  vis bCmdDone, en
+  vis pCmdCreate, en
+  vis pCmdRename, en
+  vis pCmdMembers, en
+  vis pCmdDelete, en
+  vis pCmdDone, en
+
+function grpApplyEditMode():
+  if (editMode.val != 0) {
+    pagSetBarVis(0)
+    grpShowCmdBar(1)
+    bEditMode.bco = CLR_SELECTED
+    bEditMode.bco2 = CLR_SELECTED_PRESSED
+    multiClear()
+    grpRefreshCmdAvailability()
+  } else {
+    grpShowCmdBar(0)
+    pagSetBarVis(1)
+    bEditMode.bco = CLR_ACTION
+    bEditMode.bco2 = CLR_PRESSED
+    selClear()
+    multiClear()
+  }
+  grpFillCells()
+  grpRefreshCtx()
+
+function grpOnPagSlot(slot: number):
+  sys1 = slot
+  pagOnClick(slot)
+  grpFillPgLabels()
+  grpFillCells()
+
+function grpSelMatrixIndex(index: number):
+  if (index >= 0 && index < selCount.val && index != selIndex.val) {
+    tmp = selIndex.val
+    selIndex.val = index
+    if (tmp >= 0) {
+      if (editMode.val != 0 && tmp >= 28) {
+        mtxSetBtnPic(b0.id, tmp, PIC_EMPTY_NORM, PIC_EMPTY_PRESS)
+      } else {
+        selRefreshIndex(tmp)
+      }
+    }
+    if (editMode.val != 0 && index >= 28) {
+      mtxSetBtnPic(b0.id, index, PIC_EMPTY_NORM, PIC_EMPTY_PRESS)
+    } else {
+      selRefreshIndex(index)
+    }
+  }
+
+function touchAfterRelease(compId: number):
+  if (editMode.val != 0) {
+    grpSelMatrixIndex(compId - selAnchor.val)
+    grpRefreshCtx()
+    grpRefreshCmdAvailability()
+  }
+
+on groups.load:
+  sendme
+  touchClearState()
+  tCatalog.txt = ""
+  selAnchor.val = b0.id
+  selInit(SEL_PIC, 30, PIC_OBJ_NORM, PIC_OBJ_PRESS, PIC_OBJ_SEL, PIC_OBJ_SEL_PRESS)
+  pagInit(SEL_PIC, 8, PIC_PG_NORM, PIC_PG_PRESS, PIC_PG_ACTIVE, PIC_PG_ACTIVE_PRESS, bPg0.id)
+  multiAnchor.val = b0.id
+  multiInit(SEL_PIC, 30, PIC_OBJ_NORM, PIC_OBJ_PRESS, PIC_OBJ_SEL, PIC_OBJ_SEL_PRESS)
+  editMode.val = 0
+  sys1 = 0
+  grpFillPgLabels()
+  grpApplyEditMode()
+
+on bHome.up:
+  page main
+
+on bNavCh.up:
+  page channels
+
+on bNavGrp.up:
+  page groups
+
+on bSettings.up:
+  page settings
+
+on tCatalog.up:
+  page catalogs
+
+on bLock.up:
+  password.pwdReqId.val = 2
+  password.pwdMinLen.val = 4
+  password.pwdMaxLen.val = 8
+  password.pwdReturnPage.val = GROUPS_PAGE_ID
+  password.pwdTitle.txt = ""
+  page password
+
+on bEditMode.up:
+  if (editMode.val == 0) {
+    editMode.val = 1
+  } else {
+    editMode.val = 0
+  }
+  grpApplyEditMode()
+
+on bCmdCreate.up:
+  sendTouchExtended(GROUPS_PAGE_ID, bCmdCreate.id, 0)
+
+on bCmdRename.up:
+  sendTouchExtended(GROUPS_PAGE_ID, bCmdRename.id, 0)
+
+on bCmdMembers.up:
+  sendTouchExtended(GROUPS_PAGE_ID, bCmdMembers.id, 0)
+
+on bCmdDelete.up:
+  sendTouchExtended(GROUPS_PAGE_ID, bCmdDelete.id, 0)
+
+on bCmdDone.up:
+  editMode.val = 0
+  grpApplyEditMode()
+  sendTouchExtended(GROUPS_PAGE_ID, bCmdDone.id, 0)
+
+on bPgPrev.up:
+  if (sys1 > 0) {
+    sys1--
+    pagSetActive(sys1)
+    grpFillPgLabels()
+    grpFillCells()
+  }
+
+on bPgNext.up:
+  if (sys1 < 7) {
+    sys1++
+    pagSetActive(sys1)
+    grpFillPgLabels()
+    grpFillCells()
+  }
+
+on bPg0.up:
+  grpOnPagSlot(0)
+
+on bPg1.up:
+  grpOnPagSlot(1)
+
+on bPg2.up:
+  grpOnPagSlot(2)
+
+on bPg3.up:
+  grpOnPagSlot(3)
+
+on bPg4.up:
+  grpOnPagSlot(4)
+
+on bPg5.up:
+  grpOnPagSlot(5)
+
+on bPg6.up:
+  grpOnPagSlot(6)
+
+on bPg7.up:
+  grpOnPagSlot(7)

@@ -1,0 +1,49 @@
+include "../includes/single_selection.nx" partial
+
+// Picture indices in app.toml (ui/tab_wide/*).
+const PIC_TAB_NORM = 33
+const PIC_TAB_PRESS = 34
+const PIC_TAB_ACTIVE = 35
+const PIC_TAB_ACTIVE_PRESS = 36
+
+function settingsShowTab(tab: number):
+  j = 0
+  while (j < 15) {
+    tmp = tSet00.id + j
+    if (j >= tab * 5 && j < tab * 5 + 5) {
+      vis tmp, 1
+    } else {
+      vis tmp, 0
+    }
+    j++
+  }
+
+function settingsClearRows():
+  j = 0
+  while (j < 15) {
+    t[tSet00.id + j].txt = ""
+    j++
+  }
+
+on settings.load:
+  sendme
+  sel2Anchor.val = bTab0.id
+  sel2Init(SEL_UNDERLINE, 3, PIC_TAB_NORM, PIC_TAB_PRESS, PIC_TAB_ACTIVE, PIC_TAB_ACTIVE_PRESS)
+  sel2SetIndex(0)
+  settingsClearRows()
+  settingsShowTab(0)
+
+on bMain.up:
+  page main
+
+on bTab0.up:
+  sel2OnClick(0)
+  settingsShowTab(0)
+
+on bTab1.up:
+  sel2OnClick(1)
+  settingsShowTab(1)
+
+on bTab2.up:
+  sel2OnClick(2)
+  settingsShowTab(2)

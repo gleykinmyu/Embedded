@@ -1,0 +1,17 @@
+int sys0=0,sys1=0,sys2=0
+int j=0
+int tmp=0
+int touchHold=800,touchBtn=0,touchLongDone=0
+// matrixKind removed; groups and channels are separate pages (PUNR s9)
+baud=250000 //Configure baudrate
+dim=100//Configure backlight
+recmod=0//Serial data parsing mode:0-Passive mode;1-Active mode
+//printh 00 00 00 ff ff ff 88 ff ff ff//Output power on information to serial port
+// configure IO pins as push-pull outputs:
+cfgpio 0,2,0
+cfgpio 1,2,0
+cfgpio 2,2,0
+cfgpio 3,2,0
+cfgpio 4,2,0
+cfgpio 5,2,0
+page 0

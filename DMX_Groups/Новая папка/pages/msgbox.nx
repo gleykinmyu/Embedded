@@ -1,0 +1,89 @@
+include "../includes/events.nx" partial
+include "../includes/colors.nx" partial
+
+// Caller sets msgbox.* before `page msgbox` (vscope=1): msgReqId, msgTitle, msgBody,
+// msgIconType (0..3), msgBtnCount (1..3), msgBtn0..2, msgDanger0..2, msgReturnPage.
+// MSGBOX_PIC_* — picture index in app.toml (see docs/colors.md).
+
+const MSGBOX_PIC_INFO = 3
+const MSGBOX_PIC_QUESTION = 4
+const MSGBOX_PIC_WARNING = 5
+const MSGBOX_PIC_ERROR = 6
+
+function msgboxFinish(result: number):
+  sendMsgBoxEvent(msgReqId.val, result)
+  page msgReturnPage.val
+
+on msgbox.load:
+  sendme
+  tTitle.txt = msgTitle.txt
+  tBody.txt = msgBody.txt
+  if (msgIconType.val == 1) {
+    pIcon.pic = MSGBOX_PIC_QUESTION
+  } else if (msgIconType.val == 2) {
+    pIcon.pic = MSGBOX_PIC_WARNING
+  } else if (msgIconType.val == 3) {
+    pIcon.pic = MSGBOX_PIC_ERROR
+  } else {
+    pIcon.pic = MSGBOX_PIC_INFO
+  }
+  b0.txt = msgBtn0.txt
+  b1.txt = msgBtn1.txt
+  b2.txt = msgBtn2.txt
+  if (msgDanger0.val != 0) {
+    b0.bco = CLR_DANGER
+    b0.bco2 = CLR_DANGER_PRESSED
+  } else {
+    b0.bco = CLR_ACTION
+    b0.bco2 = CLR_PRESSED
+  }
+  if (msgDanger1.val != 0) {
+    b1.bco = CLR_DANGER
+    b1.bco2 = CLR_DANGER_PRESSED
+  } else {
+    b1.bco = CLR_ACTION
+    b1.bco2 = CLR_PRESSED
+  }
+  if (msgDanger2.val != 0) {
+    b2.bco = CLR_DANGER
+    b2.bco2 = CLR_DANGER_PRESSED
+  } else {
+    b2.bco = CLR_ACTION
+    b2.bco2 = CLR_PRESSED
+  }
+  if (msgBtnCount.val <= 1) {
+    b0.x = 362
+    b0.y = 416
+    vis b0, 1
+    vis b1, 0
+    vis b2, 0
+  } else if (msgBtnCount.val == 2) {
+    b0.x = 187
+    b0.y = 416
+    b1.x = 537
+    b1.y = 416
+    vis b0, 1
+    vis b1, 1
+    vis b2, 0
+  } else {
+    b0.x = 187
+    b0.y = 390
+    b1.x = 537
+    b1.y = 390
+    b2.x = 362
+    b2.y = 460
+    vis b0, 1
+    vis b1, 1
+    vis b2, 1
+  }
+
+on b0.up:
+  msgboxFinish(0)
+
+on b1.up:
+  msgboxFinish(1)
+
+on b2.up:
+  msgboxFinish(2)
+
+on tBody.down:

@@ -1,0 +1,20 @@
+// Protocol stubs for MCU bridge (phase 2). Simulator: watch serial output from printh.
+// Touch NIS 0x65: includes/touch.nx (sendTouchExtended).
+
+function sendSelectionEvent(mask: number):
+  // TODO MCU: replace printh with real serial frame
+  printh 0x7B, mask
+
+function sendMsgBoxEvent(requestId: number, result: number):
+  // TODO MCU: replace printh with real serial frame (MsgBoxEvent)
+  printh 0x7C, requestId, result
+
+function sendKeyboardEvent(requestId: number, result: number, payload: text):
+  // TODO MCU: replace printh with real serial frame (KeyboardEvent); text follows frame
+  printh 0x7D, requestId, result
+  prints payload, 0
+
+function sendPasswordEvent(requestId: number, result: number, payload: text):
+  // TODO MCU: replace printh with real serial frame (PasswordEvent); password follows frame
+  printh 0x7E, requestId, result
+  prints payload, 0

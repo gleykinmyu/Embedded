@@ -1,0 +1,38 @@
+include "single_selection.nx" partial
+
+// Page must define bPgPrev, bPgNext, bPg0..bPg7. Wire: on bPgN.up → pagOnClick(N).
+// pagSlotCount — variable on page (val = visible slot count, default 8).
+
+function pagInit(mode: number, count: number, pic0: number, pic1: number, pic2: number, pic3: number, anchor: number):
+  pagSlotCount.val = count
+  sel2Anchor.val = anchor
+  sel2Init(mode, count, pic0, pic1, pic2, pic3)
+
+function pagSetActive(index: number):
+  sel2SetIndex(index)
+
+function pagSetRangeCount(visibleCount: number):
+  j = 0
+  while (j < pagSlotCount.val) {
+    if (j < visibleCount) {
+      vis bPg0.id + j, 1
+    } else {
+      vis bPg0.id + j, 0
+    }
+    j++
+  }
+
+function pagSetBarVis(en: number):
+  vis bPgPrev, en
+  vis bPgNext, en
+  pagSetRangeCount(pagSlotCount.val)
+  if (en == 0) {
+    j = 0
+    while (j < pagSlotCount.val) {
+      vis bPg0.id + j, 0
+      j++
+    }
+  }
+
+function pagOnClick(index: number):
+  sel2OnClick(index)

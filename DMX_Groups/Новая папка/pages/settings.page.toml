@@ -1,0 +1,378 @@
+[page]
+name = "settings"
+type = "page"
+x = 0
+y = 0
+w = 1024
+h = 600
+bco = "#121212"
+
+[[component]]
+name = "tTopBar"
+type = "text"
+x = 0
+y = 0
+w = 1024
+h = 64
+lockobj = 1
+bco = "#1C1C1C"
+txt = ""
+txt_maxl = 0
+
+[[component]]
+name = "bMain"
+type = "button"
+sendkey = 1
+x = 8
+y = 6
+w = 52
+h = 52
+lockobj = 1
+sta = 2
+style = 1
+borderc = "#1C1C1C"
+pic = "ui/icons/32/home"
+pic2 = "ui/icons/32/home"
+bco = "#1C1C1C"
+bco2 = "#38434A"
+pco = "#EEEEEE"
+txt = ""
+txt_maxl = 0
+
+[[component]]
+name = "tTitle"
+type = "text"
+x = 272
+y = 6
+w = 480
+h = 52
+lockobj = 1
+sta = 3
+font = "PUMS_24"
+bco = "#1C1C1C"
+pco = "#FFA629"
+xcen = 0
+ycen = 1
+txt = "НАСТРОЙКИ"
+txt_maxl = 24
+
+[[component]]
+name = "bTab0"
+type = "button"
+x = 8
+y = 70
+w = 332
+h = 52
+sta = 2
+style = 1
+pic = "ui/tab_wide/normal"
+pic2 = "ui/tab_wide/pressed"
+pco = "#EEEEEE"
+font = "PUMS_18"
+xcen = 1
+ycen = 1
+txt = "СИСТЕМА"
+txt_maxl = 16
+isbr = 1
+
+[[component]]
+name = "bTab1"
+type = "button"
+x = 346
+y = 70
+w = 332
+h = 52
+sta = 2
+style = 1
+pic = "ui/tab_wide/normal"
+pic2 = "ui/tab_wide/pressed"
+pco = "#EEEEEE"
+font = "PUMS_18"
+xcen = 1
+ycen = 1
+txt = "СВЯЗЬ"
+txt_maxl = 16
+isbr = 1
+
+[[component]]
+name = "bTab2"
+type = "button"
+x = 684
+y = 70
+w = 332
+h = 52
+sta = 2
+style = 1
+pic = "ui/tab_wide/normal"
+pic2 = "ui/tab_wide/pressed"
+pco = "#EEEEEE"
+font = "PUMS_18"
+xcen = 1
+ycen = 1
+txt = "СЕРВИС"
+txt_maxl = 16
+isbr = 1
+
+[[component]]
+name = "tSet00"
+type = "text"
+x = 24
+y = 136
+w = 976
+h = 48
+font = "PUMS_18"
+sta = 3
+bco = "#121212"
+pco = "#EEEEEE"
+txt = ""
+txt_maxl = 64
+
+[[component]]
+name = "tSet01"
+type = "text"
+x = 24
+y = 192
+w = 976
+h = 48
+font = "PUMS_18"
+sta = 3
+bco = "#121212"
+pco = "#EEEEEE"
+txt = ""
+txt_maxl = 64
+
+[[component]]
+name = "tSet02"
+type = "text"
+x = 24
+y = 248
+w = 976
+h = 48
+font = "PUMS_18"
+sta = 3
+bco = "#121212"
+pco = "#EEEEEE"
+txt = ""
+txt_maxl = 64
+
+[[component]]
+name = "tSet03"
+type = "text"
+x = 24
+y = 304
+w = 976
+h = 48
+font = "PUMS_18"
+sta = 3
+bco = "#121212"
+pco = "#EEEEEE"
+txt = ""
+txt_maxl = 64
+
+[[component]]
+name = "tSet04"
+type = "text"
+x = 24
+y = 360
+w = 976
+h = 48
+font = "PUMS_18"
+sta = 3
+bco = "#121212"
+pco = "#EEEEEE"
+txt = ""
+txt_maxl = 64
+
+[[component]]
+name = "tSet05"
+type = "text"
+x = 24
+y = 136
+w = 976
+h = 48
+font = "PUMS_18"
+sta = 3
+bco = "#121212"
+pco = "#EEEEEE"
+txt = ""
+txt_maxl = 64
+
+[[component]]
+name = "tSet06"
+type = "text"
+x = 24
+y = 192
+w = 976
+h = 48
+font = "PUMS_18"
+sta = 3
+bco = "#121212"
+pco = "#EEEEEE"
+txt = ""
+txt_maxl = 64
+
+[[component]]
+name = "tSet07"
+type = "text"
+x = 24
+y = 248
+w = 976
+h = 48
+font = "PUMS_18"
+sta = 3
+bco = "#121212"
+pco = "#EEEEEE"
+txt = ""
+txt_maxl = 64
+
+[[component]]
+name = "tSet08"
+type = "text"
+x = 24
+y = 304
+w = 976
+h = 48
+font = "PUMS_18"
+sta = 3
+bco = "#121212"
+pco = "#EEEEEE"
+txt = ""
+txt_maxl = 64
+
+[[component]]
+name = "tSet09"
+type = "text"
+x = 24
+y = 360
+w = 976
+h = 48
+font = "PUMS_18"
+sta = 3
+bco = "#121212"
+pco = "#EEEEEE"
+txt = ""
+txt_maxl = 64
+
+[[component]]
+name = "tSet10"
+type = "text"
+x = 24
+y = 136
+w = 976
+h = 48
+font = "PUMS_18"
+sta = 3
+bco = "#121212"
+pco = "#EEEEEE"
+txt = ""
+txt_maxl = 64
+
+[[component]]
+name = "tSet11"
+type = "text"
+x = 24
+y = 192
+w = 976
+h = 48
+font = "PUMS_18"
+sta = 3
+bco = "#121212"
+pco = "#EEEEEE"
+txt = ""
+txt_maxl = 64
+
+[[component]]
+name = "tSet12"
+type = "text"
+x = 24
+y = 248
+w = 976
+h = 48
+font = "PUMS_18"
+sta = 3
+bco = "#121212"
+pco = "#EEEEEE"
+txt = ""
+txt_maxl = 64
+
+[[component]]
+name = "tSet13"
+type = "text"
+x = 24
+y = 304
+w = 976
+h = 48
+font = "PUMS_18"
+sta = 3
+bco = "#121212"
+pco = "#EEEEEE"
+txt = ""
+txt_maxl = 64
+
+[[component]]
+name = "tSet14"
+type = "text"
+x = 24
+y = 360
+w = 976
+h = 48
+font = "PUMS_18"
+sta = 3
+bco = "#121212"
+pco = "#EEEEEE"
+txt = ""
+txt_maxl = 64
+
+[[component]]
+name = "sel2Index"
+type = "variable"
+vscope = 1
+val = -1
+
+[[component]]
+name = "sel2Mode"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "sel2Count"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "sel2Pic0"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "sel2Pic1"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "sel2Pic2"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "sel2Pic3"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "sel2EnMask"
+type = "variable"
+vscope = 1
+val = -1
+
+[[component]]
+name = "sel2Anchor"
+type = "variable"
+vscope = 1
+val = 0

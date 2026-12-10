@@ -1,0 +1,4 @@
+font  block  bytes   height  characters
+00    0      14468   24      0x20-0xff (224)
+01    1      48792   56      0x20-0xff (224)
+02    2      7090    18      0x20-0xff (224)

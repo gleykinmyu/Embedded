@@ -1,0 +1,46 @@
+// program.nx: int touchHold=800,touchBtn=0,touchLongDone=0
+//
+// 4th byte of NIS 0x65 frame (not the TouchCap component). Private to this include.
+const TOUCH_RELEASE = 0  // NIS: 0x00 release
+const TOUCH_PRESS = 1    // NIS: 0x01 press
+const TOUCH_LONG = 2     // project: long-press
+
+// Matrix pages: touchTm + touchCap (last on page). Globals above in program.nx.
+// Down: selAnchor..selCount. Up: touchBtn == touchCap.val. Hook: touchAfterRelease(compId).
+
+function sendTouchExtended(pageId: number, compId: number, event: number):
+  // event: NIS 0x00 release, 0x01 press; TOUCH_LONG (2) only inside this file.
+  printh 0x65, pageId, compId, event
+  printh 0xFF, 0xFF, 0xFF
+
+function touchClearState():
+  touchTm.en = 0
+  touchBtn = 0
+  touchLongDone = 0
+
+on touchCap.down:
+  if (touchCap.val >= selAnchor.val && touchCap.val < selAnchor.val + selCount.val) {
+    touchClearState()
+    touchBtn = touchCap.val
+    touchTm.tim = touchHold
+    touchTm.en = 1
+    sendTouchExtended(dp, touchBtn, TOUCH_PRESS)
+  }
+
+on touchCap.up:
+  if (touchBtn == touchCap.val) {
+    tmp = touchLongDone
+    touchTm.en = 0
+    touchBtn = 0
+    if (tmp == 0) {
+      sendTouchExtended(dp, touchCap.val, TOUCH_RELEASE)
+      touchAfterRelease(touchCap.val)
+    }
+  }
+
+on touchTm.timer:
+  if (touchBtn != 0 && touchLongDone == 0) {
+    touchLongDone = 1
+    touchTm.en = 0
+    sendTouchExtended(dp, touchBtn, TOUCH_LONG)
+  }

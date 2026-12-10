@@ -1,0 +1,751 @@
+[page]
+name = "keybdA"
+type = "page"
+system_page = "keyboard"
+x = 0
+y = 0
+w = 1024
+h = 600
+sta = 0
+bco = "#121212"
+pic = "picture-0000"
+
+[[component]]
+name = "t0"
+type = "text"
+x = 241
+y = 234
+w = 600
+h = 351
+style = 1
+borderc = "#FFA629"
+bco = "#292929"
+txt = ""
+txt_maxl = 0
+isbr = 1
+
+[[component]]
+name = "loadpageid"
+type = "variable"
+vscope = 1
+
+[[component]]
+name = "loadcmpid"
+type = "variable"
+vscope = 1
+
+[[component]]
+name = "kbReqId"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "kbReturnPage"
+type = "variable"
+vscope = 1
+val = 0
+
+[[component]]
+name = "b0"
+type = "button"
+x = 244
+y = 344
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "й"
+txt_maxl = 1
+
+[[component]]
+name = "b251"
+type = "button"
+x = 807
+y = 237
+w = 26
+h = 35
+sta = 3
+style = 0
+bco = "#121212"
+bco2 = "#ff0000"
+pco = "#ffffff"
+txt = "X"
+
+[[component]]
+name = "b1"
+type = "button"
+x = 294
+y = 344
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "ц"
+txt_maxl = 1
+
+[[component]]
+name = "b2"
+type = "button"
+x = 342
+y = 344
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "у"
+txt_maxl = 1
+
+[[component]]
+name = "b3"
+type = "button"
+x = 391
+y = 344
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "к"
+txt_maxl = 1
+
+[[component]]
+name = "b4"
+type = "button"
+x = 441
+y = 344
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "е"
+txt_maxl = 1
+
+[[component]]
+name = "b5"
+type = "button"
+x = 490
+y = 344
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "н"
+txt_maxl = 1
+
+[[component]]
+name = "b6"
+type = "button"
+x = 538
+y = 344
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "г"
+txt_maxl = 1
+
+[[component]]
+name = "b7"
+type = "button"
+x = 587
+y = 344
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "Х"
+txt_maxl = 1
+
+[[component]]
+name = "b8"
+type = "button"
+x = 637
+y = 344
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "И"
+txt_maxl = 1
+
+[[component]]
+name = "b200"
+type = "button"
+x = 758
+y = 277
+w = 76
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+font = "PUMS_56"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "<"
+txt_maxl = 6
+
+[[component]]
+name = "b20"
+type = "button"
+x = 284
+y = 402
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "Д"
+txt_maxl = 1
+
+[[component]]
+name = "b21"
+type = "button"
+x = 332
+y = 402
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "К"
+txt_maxl = 1
+
+[[component]]
+name = "b22"
+type = "button"
+x = 381
+y = 402
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "р"
+txt_maxl = 1
+
+[[component]]
+name = "b23"
+type = "button"
+x = 431
+y = 402
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "п"
+txt_maxl = 1
+
+[[component]]
+name = "b24"
+type = "button"
+x = 480
+y = 402
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "ъ"
+txt_maxl = 1
+
+[[component]]
+name = "b25"
+type = "button"
+x = 528
+y = 402
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "Ю"
+txt_maxl = 1
+
+[[component]]
+name = "b26"
+type = "button"
+x = 577
+y = 402
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "ч"
+txt_maxl = 1
+
+[[component]]
+name = "b27"
+type = "button"
+x = 627
+y = 402
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "ш"
+txt_maxl = 1
+
+[[component]]
+name = "b28"
+type = "button"
+x = 675
+y = 402
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "т"
+txt_maxl = 1
+
+[[component]]
+name = "b220"
+type = "button"
+x = 244
+y = 461
+w = 76
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "CAPS"
+txt_maxl = 6
+
+[[component]]
+name = "b40"
+type = "button"
+x = 320
+y = 461
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "О"
+txt_maxl = 1
+
+[[component]]
+name = "b41"
+type = "button"
+x = 368
+y = 461
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "Г"
+txt_maxl = 1
+
+[[component]]
+name = "b42"
+type = "button"
+x = 417
+y = 461
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "А"
+txt_maxl = 1
+
+[[component]]
+name = "b43"
+type = "button"
+x = 467
+y = 461
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "э"
+txt_maxl = 1
+
+[[component]]
+name = "b44"
+type = "button"
+x = 515
+y = 461
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "ь"
+txt_maxl = 1
+
+[[component]]
+name = "b45"
+type = "button"
+x = 564
+y = 461
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "Б"
+txt_maxl = 1
+
+[[component]]
+name = "b46"
+type = "button"
+x = 614
+y = 461
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "Л"
+txt_maxl = 1
+
+[[component]]
+name = "b47"
+type = "button"
+x = 662
+y = 461
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "я"
+txt_maxl = 1
+
+[[component]]
+name = "b240"
+type = "button"
+x = 244
+y = 520
+w = 100
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "123"
+txt_maxl = 6
+
+[[component]]
+name = "b48"
+type = "button"
+x = 711
+y = 461
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "Н"
+txt_maxl = 1
+
+[[component]]
+name = "refshow"
+type = "hotspot"
+sendkey = 1
+x = 275
+y = 241
+w = 24
+h = 24
+
+[[component]]
+name = "tm0"
+type = "timer"
+tim = 500
+
+[[component]]
+name = "input"
+type = "variable"
+sta = 1
+txt = ""
+txt_maxl = 32
+
+[[component]]
+name = "show"
+type = "text"
+x = 244
+y = 277
+w = 500
+h = 60
+style = 2
+borderc = "#ff8242"
+borderw = 1
+bco = "#efebef"
+xcen = 0
+txt = "show"
+txt_maxl = 64
+
+[[component]]
+name = "temp"
+type = "variable"
+
+[[component]]
+name = "inputlenth"
+type = "variable"
+
+[[component]]
+name = "b9"
+type = "button"
+x = 685
+y = 344
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "в"
+txt_maxl = 1
+
+[[component]]
+name = "temp2"
+type = "variable"
+
+[[component]]
+name = "tempstr"
+type = "variable"
+sta = 1
+txt_maxl = 32
+
+[[component]]
+name = "b10"
+type = "button"
+x = 734
+y = 344
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "Е"
+txt_maxl = 1
+
+[[component]]
+name = "b11"
+type = "button"
+x = 784
+y = 344
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "Й"
+txt_maxl = 1
+
+[[component]]
+name = "b29"
+type = "button"
+x = 724
+y = 402
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "ж"
+txt_maxl = 1
+
+[[component]]
+name = "b30"
+type = "button"
+x = 774
+y = 402
+w = 50
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "М"
+txt_maxl = 1
+
+[[component]]
+name = "b242"
+type = "button"
+x = 344
+y = 520
+w = 374
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "Пробел"
+txt_maxl = 6
+
+[[component]]
+name = "b210"
+type = "button"
+x = 761
+y = 461
+w = 75
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "OK"
+txt_maxl = 6
+
+[[component]]
+name = "input2"
+type = "variable"
+sta = 1
+txt = ""
+txt_maxl = 32
+
+[[component]]
+name = "b301"
+type = "button"
+x = 717
+y = 520
+w = 60
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = "<<<"
+txt_maxl = 3
+
+[[component]]
+name = "b302"
+type = "button"
+x = 775
+y = 520
+w = 60
+h = 60
+sta = 1
+style = 1
+borderc = "#666666"
+bco = "#38434A"
+bco2 = "#53636D"
+pco = "#EEEEEE"
+txt = ">>>"
+txt_maxl = 3
+
+[[component]]
+name = "pos"
+type = "variable"
