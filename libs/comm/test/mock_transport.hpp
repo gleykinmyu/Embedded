@@ -1,17 +1,16 @@
 /**
  * @file comm/test/mock_transport.hpp
- * @brief Тестовый транспорт: внутренние слоты, буфер кадра и ручное завершение TX.
+ * @brief Тестовый драйвер: слоты, буфер кадра, ручное завершение TX, очередь приёма.
  *
- * Слоты — деталь мока. Общий Transport видит только txSpace, transmit, pollTx и receive.
- * transmit не завершает передачу. Итог задаёт complete(), таймаут слота или close.
- * Успешный transmit пишет TxJob* в TxSlot. pollTx обнуляет его до onTxDone.
- * txSpace — число свободных слотов, пока порт открыт, иначе 0.
- * receive на закрытом порту не читает очередь и не вызывает callback.
- * После создания транспорт открыт. close — метод этого мока, не общего Transport.
- * Пока идёт обслуживание, закрытие отказывается и порт остаётся открытым.
- * Иначе приём прекращается, записанный итог сохраняется, кадру без итога
- * ставится Aborted (уже истёкший срок — Timeout), затем Transport::abort.
- * abort доставляет onTxDone. Деструктор закрывает порт, если он ещё открыт.
+ * Слоты — деталь мока. Общий Transport видит только isOpen, txSpace, transmit,
+ * pollTx, receive и onTick. transmit не завершает передачу: итог задаёт complete(),
+ * таймаут слота или close. Ok — Sent; Failed, таймаут и закрытие — NotSent.
+ * txSpace — свободные слоты открытого порта, иначе 0.
+ * receive на закрытом порту не читает очередь.
+ * После создания порт открыт. close и open — методы мока, не общего Transport.
+ * close во время обслуживания отказывается. Иначе всем занятым слотам без итога
+ * ставится NotSent, затем Transport::abort доставляет итоги.
+ * Деструктор закрывает порт.
  */
 
 #pragma once
@@ -32,34 +31,31 @@ namespace comm {
 template <uint8_t Slots = 1>
 class MockTransport : public Transport<MockTransport<Slots>> {
     static_assert(Slots >= 1u && Slots < 255u, "MockTransport: slots");
-    friend class Transport<MockTransport<Slots>>;
+    using Base = Transport<MockTransport<Slots>>;
+    friend Base;
 
 public:
     static constexpr uint8_t kCap = 16;
     static constexpr uint8_t kRxDepth = 8;
     static constexpr uint8_t kRxPerTick = 2;
+    static constexpr std::size_t kPayloadBits = kCap * 8u;
 
     MockTransport() = default;
 
-    /**
-     * Закрыть порт и доставить итоги, пока владельцы ещё живы.
-     * Уничтожение во время обслуживания запрещено.
-     */
     ~MockTransport()
     {
-        assert(!isServicing());
+        assert(!this->isServicing());
         (void)close();
     }
 
     [[nodiscard]] bool isOpen() const noexcept { return _open; }
 
-    /** Свободные слоты открытого порта. Закрытый порт не принимает передачи. */
-    [[nodiscard]] size_t txSpace() const noexcept
+    [[nodiscard]] std::size_t txSpace() const noexcept
     {
         if (!_open) {
             return 0;
         }
-        size_t free = 0;
+        std::size_t free = 0;
         for (uint8_t i = 0; i < Slots; ++i) {
             if (!_slots[i].isBusy()) {
                 ++free;
@@ -68,13 +64,9 @@ public:
         return free;
     }
 
-    using Transport<MockTransport<Slots>>::isServicing;
+    using Base::isServicing;
 
-    /**
-     * false — вызов из обслуживания, порт не меняется.
-     * true — приём прекращён, abort уже доставил итоги.
-     * Повторный close снаружи обслуживания безопасен.
-     */
+    /** false — вызов из обслуживания. true — порт закрыт, итоги доставлены. */
     [[nodiscard]] bool close() noexcept
     {
         if (this->isServicing()) {
@@ -86,15 +78,16 @@ public:
         _open = false;
         for (uint8_t i = 0; i < Slots; ++i) {
             Slot& s = _slots[i];
-            if (!s.isBusy() || s.pending) {
-                continue;
+            if (s.isBusy() && !s.pending) {
+                s.pending = true;
+                s.result = TxResult::NotSent;
             }
-            s.pending = true;
-            s.result = s.timer.timedOut(_now) ? Job::Status::Timeout : Job::Status::Aborted;
         }
         this->abort();
         return true;
     }
+
+    void open() noexcept { _open = true; }
 
     void setTimeout(MISC::time_t ms) noexcept { _timeoutMs = ms; }
     void refuseNext() noexcept { _refuse = true; }
@@ -109,11 +102,19 @@ public:
             return false;
         }
         s.pending = true;
-        s.result = ok ? Job::Status::Ok : Job::Status::Failed;
+        s.result = ok ? TxResult::Sent : TxResult::NotSent;
         return true;
     }
 
-    [[nodiscard]] bool inject(const uint8_t* data, size_t len) noexcept
+    /** Завершить все занятые слоты одним итогом. */
+    void completeAll(bool ok) noexcept
+    {
+        for (uint8_t i = 0; i < Slots; ++i) {
+            (void)complete(i, ok);
+        }
+    }
+
+    [[nodiscard]] bool inject(const uint8_t* data, std::size_t len) noexcept
     {
         if (data == nullptr || len > kCap || _rxCount == kRxDepth) {
             return false;
@@ -129,31 +130,45 @@ public:
     }
 
     [[nodiscard]] uint8_t rxPending() const noexcept { return _rxCount; }
-    [[nodiscard]] size_t size(uint8_t slot) const noexcept { return _slots[slot].buffer.len; }
-    [[nodiscard]] size_t bits(uint8_t slot) const noexcept { return _slots[slot].buffer.bits; }
+    [[nodiscard]] std::size_t size(uint8_t slot) const noexcept { return _slots[slot].buffer.len; }
+    [[nodiscard]] std::size_t bits(uint8_t slot) const noexcept { return _slots[slot].buffer.bits; }
     [[nodiscard]] const uint8_t* data(uint8_t slot) const noexcept { return _slots[slot].buffer.data; }
-    [[nodiscard]] TxJob* slotJob(uint8_t slot) const noexcept { return _slots[slot].job; }
+    [[nodiscard]] TxChannel* slotChannel(uint8_t slot) const noexcept { return _slots[slot].channel; }
 
-    [[nodiscard]] bool holds(const TxJob& job) const noexcept
+    /** Кадров, принятых transmit за всё время. */
+    [[nodiscard]] std::size_t transmitted() const noexcept { return _transmitted; }
+
+    [[nodiscard]] bool holds(const TxChannel& ch) const noexcept
     {
         for (uint8_t i = 0; i < Slots; ++i) {
-            if (_slots[i].job == &job) {
+            if (_slots[i].channel == &ch) {
                 return true;
             }
         }
         return false;
     }
 
+    /** Слот, в котором лежит канал; Slots — нет такого. */
+    [[nodiscard]] uint8_t slotOf(const TxChannel& ch) const noexcept
+    {
+        for (uint8_t i = 0; i < Slots; ++i) {
+            if (_slots[i].channel == &ch) {
+                return i;
+            }
+        }
+        return Slots;
+    }
+
 private:
     struct Buffer {
         uint8_t data[kCap]{};
-        size_t len = 0;
-        size_t bits = 0;
+        std::size_t len = 0;
+        std::size_t bits = 0;
     };
 
     struct Slot : TxSlot<Buffer> {
         bool pending = false;
-        Job::Status result = Job::Status::Failed;
+        TxResult result = TxResult::NotSent;
         MISC::MsTimer timer{};
     };
 
@@ -165,7 +180,7 @@ private:
     void onTick(MISC::time_t now) noexcept { _now = now; }
 
     template <typename Frame>
-    bool transmit(TxJob& job, const Frame& frame) noexcept
+    bool transmit(TxChannel& ch, const Frame& frame) noexcept
     {
         if (!_open) {
             return false;
@@ -186,10 +201,9 @@ private:
         }
         Slot& dst = _slots[slot];
         dst.pending = false;
-        dst.result = Job::Status::Failed;
+        dst.result = TxResult::NotSent;
         dst.timer.stop();
-        dst.buffer.len = 0;
-        dst.buffer.bits = 0;
+        dst.buffer = Buffer{};
         bitsery::custom::Writer writer{bitsery::custom::msb::OutputAdapter<>{dst.buffer.data, kCap}};
         writer.object(frame);
         const auto& out = writer.adapter();
@@ -198,14 +212,15 @@ private:
         }
         dst.buffer.len = out.writtenBytesCount();
         dst.buffer.bits = out.bitPos();
-        dst.job = &job;
+        dst.channel = &ch;
         if (_timeoutMs != 0u) {
             dst.timer.start(_now, _timeoutMs);
         }
+        ++_transmitted;
         return true;
     }
 
-    bool pollTx(TxJob*& job, Job::Status& result) noexcept
+    bool pollTx(TxChannel*& ch, TxResult& result) noexcept
     {
         for (uint8_t i = 0; i < Slots; ++i) {
             Slot& s = _slots[i];
@@ -216,11 +231,10 @@ private:
             if (!s.pending && !timed) {
                 continue;
             }
-            result = s.pending ? s.result : Job::Status::Timeout;
+            result = s.pending ? s.result : TxResult::NotSent;
             s.pending = false;
-            s.result = Job::Status::Failed;
             s.timer.stop();
-            job = s.release();
+            ch = s.release();
             return true;
         }
         return false;
@@ -250,6 +264,7 @@ private:
     uint8_t _rxCount = 0;
     MISC::time_t _now = 0;
     MISC::time_t _timeoutMs = 0;
+    std::size_t _transmitted = 0;
     bool _open = true;
     bool _refuse = false;
 };

@@ -1,228 +1,253 @@
 /**
  * @file new_smcp/proto/arp/protocol.hpp
- * @brief ArpProtocol — формат ARP и один поиск имени.
+ * @brief ArpProtocol — лист над Base: поиск имени (Resolve) и ответ своим именем.
  *
- * Локальный адрес читается из Base. Имя задаёт владелец и живёт дольше протокола.
- * Resolve и Reply — внутренние операции со своими TxJob, не службы.
- * Любой корректный Rep завершает поиск с тем же именем и отдельно уведомляет Upper:
- * запрошенный и незапрошенный Rep на проводе не различаются.
- * Повторный Req своего имени не добавляет кадр, пока Rep ещё Queued.
- * Если Rep уже Active, один повтор ставится после onTxDone.
- * Поиск принимается только когда Req поставлен в транспорт.
+ * Зависит от контракта Base (R5): порт Port<Proto::Arp>, base::Meta, события Up / Down.
+ * Имя узла хранится ссылкой: им владеет узел, оно живёт дольше протокола.
+ * Оба канала — Low (README); итог кадра состояние не меняет (R12), Done не привязан.
+ *
+ * Поиск — операция инициатора (R22), поисков сколько угодно. Канал Req за одну запись
+ * пишет Req головного незапрошенного поиска и тем же кадром запрашивает остальные
+ * незапрошенные поиски этого имени. Остались другие — канал запрашивается снова.
+ * Срок идёт от записи Req (TxGrant::now): очередь Low может задержать кадр,
+ * а ждать ответа на неотправленный запрос бессмысленно. Повторов Req нет.
+ * Base отказал в записи Req — поиск Failed(NoAddress), разрешение получает следующий.
+ *
+ * Принимаются только широковещательные кадры с unicast-отправителем; Op 2–255,
+ * битые кадры и пустое имя (все нули) отбрасываются. Rep завершает все ждущие
+ * поиски имени, запрошенные и нет, и отдельно сообщается Listener-у.
+ * Req своего имени запрашивает канал Rep; повторы склеивает канал (R21).
+ * Пустое локальное имя — узел без имени: на Req не отвечает.
+ *
+ * Итоги поисков — только из tick (R2, R23). Base Down: поиски Failed(NoAddress),
+ * незаписанные кадры снимаются. stop: поиски Failed(Stopped), каналы сняты,
+ * приём и команды больше не действуют; кадр у транспорта доотправляется.
+ * Порядок tick узла: транспорт, Base, ARP (R28). Разборка — сначала закрыть транспорт.
  */
 
 #pragma once
 
 #include <cassert>
 #include <cstring>
+#include <type_traits>
 
-#include "bitsery/custom/serializer.hpp"
-#include "comm/iservice.hpp"
-#include "comm/protocol.hpp"
+#include "comm/contract.hpp"
+#include "comm/timed_job.hpp"
+#include "comm/tx_channel.hpp"
 #include "ms_timer.hpp"
 #include "smcp/new_smcp/proto/arp/header.hpp"
+#include "smcp/new_smcp/proto/arp/resolve.hpp"
+#include "smcp/new_smcp/proto/base/service.hpp"
 
 namespace smcp::proto::arp {
 
-template <typename Lower, typename Upper>
-class ArpProtocol : public comm::Protocol<Lower, Upper>, public comm::IService {
-    using Link = comm::Protocol<Lower, Upper>;
+template <typename Base>
+class ArpProtocol : private base::IUpper {
+    static_assert(comm::IsService<Base>::value, "ArpProtocol: Base is not a service");
+    static_assert(std::is_same_v<typename Base::Meta, base::Meta>, "ArpProtocol: Base meta");
+    static_assert(std::is_same_v<typename Base::Upper, base::IUpper>, "ArpProtocol: Base upper");
+    static_assert(Base::kPayloadBits >= kBits, "ArpProtocol: ARP PDU does not fit");
 
 public:
-    ArpProtocol(comm::ServiceManager& manager, Lower& lower, Upper& upper, const Name& localName) noexcept
-        : Link(lower, upper)
-        , comm::IService(&manager)
+    /** timeoutMs — срок ожидания Rep от записи Req, общий для всех поисков; не 0. */
+    ArpProtocol(Base& base, const Name& localName, IArpListener& listener, MISC::time_t timeoutMs) noexcept
+        : _port(base, *this)
         , _name(localName)
-        , _resolve(*this)
-        , _reply(*this)
-    {}
-
-    ~ArpProtocol() override { assert(!_resolve.job.isBusy() && !_reply.job.isBusy()); }
-
-    const char* name() const noexcept override { return "arp"; }
-
-    [[nodiscard]] bool isResolving() const noexcept { return _resolve.active; }
-
-    /**
-     * Ждать Rep не дольше timeout мс.
-     * Второй поиск, нулевой срок, не-unicast адрес и занятый Req отклоняются.
-     */
-    bool resolve(const Name& query, MISC::time_t now, MISC::time_t timeout) noexcept
+        , _listener(listener)
+        , _ops(timeoutMs)
     {
-        return _resolve.start(query, now, timeout);
+        assert(timeoutMs != 0u);
+        _reqCh.bind<ArpProtocol, &ArpProtocol::writeReq>(*this, comm::Priority::Low);
+        _repCh.bind<ArpProtocol, &ArpProtocol::writeRep>(*this, comm::Priority::Low);
     }
 
-    void tick(MISC::time_t now) noexcept override { _resolve.tick(now); }
+    ArpProtocol(const ArpProtocol&) = delete;
+    ArpProtocol& operator=(const ArpProtocol&) = delete;
 
-    void stop() noexcept override
+    /** Найти op.name. Итог — op.owner->onDone, не раньше tick. Занятая операция — assert. */
+    void resolve(Resolve& op) noexcept
     {
-        comm::IService::stop();
-        _resolve.stop();
-        _reply.stop();
+        assert(!op.isBusy());
+        if (!_ops.submit(op)) {
+            return;
+        }
+        op._address = base::addr_t::kNone;
+        op._error = Resolve::Error::None;
+        if (_stopped) {
+            fail(op, Resolve::Error::Stopped);
+            return;
+        }
+        if (!_port.isReady()) {
+            fail(op, Resolve::Error::NoAddress);
+            return;
+        }
+        _port.request(_reqCh);
     }
 
-    void onReceive(const base::Header& header, bitsery::custom::Reader& reader, MISC::time_t)
+    /** Снять поиск: Aborted на ближайшем tick. Свободная или чужая операция — ничего. */
+    void cancel(Resolve& op) noexcept { (void)_ops.cancel(op); }
+
+    /** Rep своим именем без запроса (например, когда NCP перешёл в Ready). */
+    void announce() noexcept
     {
-        if (!header.route.isBroadcast()) {
-            return;
+        if (!_stopped) {
+            _port.request(_repCh);
         }
-        Header arp{};
-        reader.object(arp);
-        if (reader.adapter().error() != bitsery::ReaderError::NoError || !known(arp.op)) {
-            return;
-        }
-        if (!this->isRunning()) {
-            return;
-        }
-        if (arp.op == Op::Req) {
-            _reply.onRequest(arp.name);
-            return;
-        }
-        _resolve.onReply(arp.name);
-        this->upper().onResolved(header.route.src, arp.name);
+    }
+
+    /** Таймауты поисков и доставка итогов. После tick Base (R28). */
+    void tick(MISC::time_t now) noexcept { _ops.tick(now); }
+
+    /** Окончательно: поиски Failed(Stopped) на tick, каналы сняты. */
+    void stop() noexcept
+    {
+        _stopped = true;
+        failAll(Resolve::Error::Stopped);
+        _port.cancel(_reqCh);
+        _port.cancel(_repCh);
     }
 
 private:
-    struct Resolve : comm::ITxJobOwner {
-        ArpProtocol& host;
-        comm::TxJob job;
-        Name query{};
-        Name pending{};
-        MISC::MsTimer timer{};
-        bool active = false;
+    using Port = typename Base::template Port<base::Proto::Arp>;
 
-        explicit Resolve(ArpProtocol& owner) noexcept
-            : host(owner)
-            , job(*this)
-        {}
-
-        bool start(const Name& name, MISC::time_t now, MISC::time_t timeout) noexcept
-        {
-            if (!host.isRunning() || active || timeout == 0u || !host.selfAddress().isUnicast() || job.isBusy()) {
-                return false;
-            }
-            query = name;
-            pending = name;
-            active = true;
-            timer.start(now, timeout);
-            if (!host.requestTx(job)) {
-                active = false;
-                timer.stop();
-                return false;
-            }
-            return true;
-        }
-
-        void tick(MISC::time_t now) noexcept
-        {
-            if (!active || !timer.timedOut(now)) {
-                return;
-            }
-            active = false;
-            timer.stop();
-            cancel();
-            host.upper().onResolveTimeout(query);
-        }
-
-        void onReply(const Name& name) noexcept
-        {
-            if (!active || std::memcmp(name.text, query.text, kNodeNameLen) != 0) {
-                return;
-            }
-            active = false;
-            timer.stop();
-            cancel();
-        }
-
-        void stop() noexcept
-        {
-            active = false;
-            timer.stop();
-            cancel();
-        }
-
-        void onTxReady(comm::TxJob& tx) noexcept override { host.emit(tx, Op::Req, pending); }
-
-        void onTxDone(comm::TxJob&) noexcept override {}
-
-        void cancel() noexcept
-        {
-            if (job.status() == comm::Job::Status::Queued) {
-                (void)host.cancelTx(job);
-            }
-        }
+    struct Ops : comm::TimedJobList<Resolve> {
+        using comm::TimedJobList<Resolve>::TimedJobList;
+        using comm::TimedJobList<Resolve>::start;
+        using comm::JobList<Resolve>::finish;
+        using comm::JobList<Resolve>::nextQueued;
+        using comm::JobList<Resolve>::forEachQueued;
+        using comm::JobList<Resolve>::forEachActive;
     };
 
-    struct Reply : comm::ITxJobOwner {
-        ArpProtocol& host;
-        comm::TxJob job;
-        Name pending{};
-        bool again = false;
+    [[nodiscard]] static bool sameName(const Name& a, const Name& b) noexcept
+    {
+        return std::memcmp(a.text, b.text, kNodeNameLen) == 0;
+    }
 
-        explicit Reply(ArpProtocol& owner) noexcept
-            : host(owner)
-            , job(*this)
-        {}
+    [[nodiscard]] static bool isEmpty(const Name& name) noexcept
+    {
+        static const Name kEmpty{};
+        return sameName(name, kEmpty);
+    }
 
-        void onRequest(const Name& name) noexcept
-        {
-            if (!host.selfAddress().isUnicast() || std::memcmp(name.text, host._name.text, kNodeNameLen) != 0) {
-                return;
-            }
-            if (job.isBusy()) {
-                if (job.status() == comm::Job::Status::Active) {
-                    again = true;
-                }
-                return;
-            }
-            arm();
+    void fail(Resolve& op, Resolve::Error error) noexcept
+    {
+        op._error = error;
+        _ops.finish(op, Resolve::Status::Failed);
+    }
+
+    void failAll(Resolve::Error error) noexcept
+    {
+        while (Resolve* op = _ops.nextQueued()) {
+            fail(*op, error);
         }
+        _ops.forEachActive([&](Resolve& op) {
+            fail(op, error);
+            return false;
+        });
+    }
 
-        void stop() noexcept
-        {
-            again = false;
-            if (job.status() == comm::Job::Status::Queued) {
-                (void)host.cancelTx(job);
-            }
-        }
-
-        void onTxReady(comm::TxJob& tx) noexcept override { host.emit(tx, Op::Rep, pending); }
-
-        void onTxDone(comm::TxJob&) noexcept override
-        {
-            if (again && host.isRunning()) {
-                again = false;
-                arm();
-            }
-        }
-
-        void arm() noexcept
-        {
-            if (!host.isRunning()) {
-                return;
-            }
-            pending = host._name;
-            if (!host.requestTx(job)) {
-                again = false;
-            }
-        }
-    };
-
-    void emit(comm::TxJob& job, Op op, const Name& name)
+    void send(comm::TxGrant& grant, Op op, const Name& name) noexcept
     {
         Header pdu{};
         pdu.op = op;
         pdu.name = name;
-        (void)this->lower().send(job, pdu, base::Params{base::addr_t::kBroadcast, base::Priority::Low});
+        _port.send(grant, base::Meta{base::addr_t::kBroadcast}, pdu);
     }
 
-    [[nodiscard]] base::addr_t selfAddress() noexcept { return this->lower().address(); }
+    void writeReq(comm::TxGrant& grant) noexcept
+    {
+        while (Resolve* op = _ops.nextQueued()) {
+            send(grant, Op::Req, op->name);
+            if (!grant.used()) {
+                fail(*op, Resolve::Error::NoAddress);
+                continue;
+            }
+            _ops.start(*op, grant.now());
+            const Name& name = op->name;
+            _ops.forEachQueued([&](Resolve& same) {
+                if (sameName(same.name, name)) {
+                    _ops.start(same, grant.now());
+                }
+                return false;
+            });
+            break;
+        }
+        if (_ops.nextQueued() != nullptr) {
+            _port.request(_reqCh);
+        }
+    }
 
-    static bool known(Op op) noexcept { return op == Op::Req || op == Op::Rep; }
+    void writeRep(comm::TxGrant& grant) noexcept
+    {
+        if (!isEmpty(_name)) {
+            send(grant, Op::Rep, _name);
+        }
+    }
 
+    void onReceive(const base::Meta& meta, comm::Reader& reader, MISC::time_t) override
+    {
+        if (_stopped || !meta.broadcast || !meta.peer.isUnicast()) {
+            return;
+        }
+        Header pdu{};
+        reader.object(pdu);
+        if (reader.adapter().error() != bitsery::ReaderError::NoError || isEmpty(pdu.name)) {
+            return;
+        }
+        switch (pdu.op) {
+        case Op::Req:
+            if (sameName(pdu.name, _name) && _port.isReady()) {
+                _port.request(_repCh);
+            }
+            break;
+        case Op::Rep:
+            onRep(pdu.name, meta.peer);
+            break;
+        default:
+            break;
+        }
+    }
+
+    void onRep(const Name& name, base::addr_t peer) noexcept
+    {
+        const auto match = [&](const Resolve& op) { return sameName(op.name, name); };
+        const auto found = [&](Resolve& op) {
+            op._address = peer;
+            _ops.finish(op, Resolve::Status::Ok);
+        };
+        _ops.forEachQueued([&](Resolve& op) {
+            if (match(op)) {
+                found(op);
+            }
+            return false;
+        });
+        _ops.forEachActive([&](Resolve& op) {
+            if (match(op)) {
+                found(op);
+            }
+            return false;
+        });
+        _listener.onRep(name, peer);
+    }
+
+    void onEvent(base::Event event) override
+    {
+        if (event != base::Event::Down) {
+            return;
+        }
+        failAll(Resolve::Error::NoAddress);
+        _port.cancel(_reqCh);
+        _port.cancel(_repCh);
+    }
+
+    Port _port;
     const Name& _name;
-    Resolve _resolve;
-    Reply _reply;
+    IArpListener& _listener;
+    Ops _ops;
+    comm::TxChannel _reqCh;
+    comm::TxChannel _repCh;
+    bool _stopped = false;
 };
 
 } // namespace smcp::proto::arp

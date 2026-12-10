@@ -1,29 +1,29 @@
 /**
  * @file comm/tx_slot.hpp
- * @brief comm::TxSlot — физический кадр и ссылка на TxJob.
+ * @brief comm::TxSlot — аппаратный слот драйвера: буфер кадра и ссылка на канал.
  *
- * Buffer принадлежит слоту. TxJob не принадлежит: его хранит инициатор до onTxDone.
- * release снимает только связь с задачей, не аппаратный ресурс.
- * Занятость слота — это job != nullptr.
+ * Buffer принадлежит слоту. Канал не принадлежит: его хранит отправитель.
+ * release снимает только связь с каналом, не аппаратный ресурс.
+ * Занятость слота — это channel != nullptr.
  */
 
 #pragma once
 
 namespace comm {
 
-class TxJob;
+class TxChannel;
 
 template <typename Buffer>
 struct TxSlot {
-    TxJob* job = nullptr;
+    TxChannel* channel = nullptr;
     Buffer buffer{};
 
-    [[nodiscard]] bool isBusy() const noexcept { return job != nullptr; }
+    [[nodiscard]] bool isBusy() const noexcept { return channel != nullptr; }
 
-    TxJob* release() noexcept
+    TxChannel* release() noexcept
     {
-        TxJob * result = job;
-        job = nullptr;
+        TxChannel* result = channel;
+        channel = nullptr;
         return result;
     }
 };

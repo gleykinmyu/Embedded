@@ -13,7 +13,6 @@
 #include "comm/job.hpp"
 #include "comm/job_net.hpp"
 #include "comm/timed_job.hpp"
-#include "comm/tx_job.hpp"
 
 namespace {
 
@@ -72,8 +71,6 @@ static_assert(static_cast<uint8_t>(St::Aborted) == 6u, "Aborted");
 static_assert(!std::is_polymorphic<comm::Job>::value, "Job");
 static_assert(!std::is_polymorphic<comm::TimedJob>::value, "TimedJob");
 static_assert(!std::is_polymorphic<comm::JobNet>::value, "JobNet");
-static_assert(!std::is_polymorphic<comm::TxJob>::value, "TxJob");
-static_assert(sizeof(comm::TxJob) == sizeof(comm::Job), "TxJob");
 static_assert(sizeof(OpenJobs<comm::Job>) == 3u * sizeof(mem::List<comm::Job>), "JobList");
 
 struct Owner : comm::IJobOwner {
@@ -578,10 +575,10 @@ void test_two_active_window()
 
 int main()
 {
-    std::printf("sizeof host ListNode=%zu Job=%zu TimedJob=%zu JobNet=%zu TxJob=%zu "
+    std::printf("sizeof host ListNode=%zu Job=%zu TimedJob=%zu JobNet=%zu "
                 "JobList=%zu TimedJobList=%zu JobListNet=%zu\n",
                 sizeof(mem::ListNode), sizeof(comm::Job), sizeof(comm::TimedJob), sizeof(comm::JobNet),
-                sizeof(comm::TxJob), sizeof(OpenJobs<comm::Job>), sizeof(TimedList), sizeof(NetList));
+                sizeof(OpenJobs<comm::Job>), sizeof(TimedList), sizeof(NetList));
     std::puts("comm::JobList / TimedJobList / JobListNet");
     test_submit_and_fifo();
     test_foreign_and_fsm();

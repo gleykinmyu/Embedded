@@ -244,6 +244,13 @@ protected:
         _active.forEach(fn);
     }
 
+    /** Обход Queued. Текущий элемент можно снять внутри @a fn. */
+    template <typename Fn>
+    void forEachQueued(Fn&& fn) noexcept
+    {
+        _queued.forEach(fn);
+    }
+
 private:
     [[nodiscard]] static Job& base(T& job) noexcept { return job; }
 

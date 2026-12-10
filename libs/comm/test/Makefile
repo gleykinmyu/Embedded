@@ -9,9 +9,9 @@ STRICT   := -std=c++17 -Wall -Wextra -Werror -fno-exceptions -fno-rtti \
 
 BUILD := build
 
-.PHONY: all job-check wire-check stack-check clean
+.PHONY: all job-check wire-check transport-check layers-check clean
 
-all: job-check wire-check stack-check
+all: job-check wire-check transport-check layers-check
 
 job-check: | $(BUILD)
 	$(CXX) $(STRICT) -O0 -g -o $(BUILD)/job_check job_check.cpp
@@ -29,13 +29,21 @@ wire-check: | $(BUILD)
 	$(CXX) $(STRICT) -O0 -g -fsanitize=address,undefined -fno-omit-frame-pointer -o $(BUILD)/frame_check_san frame_check.cpp
 	$(BUILD)/frame_check_san
 
-stack-check: | $(BUILD)
-	$(CXX) $(STRICT) -O0 -g -o $(BUILD)/stack_check stack_check.cpp
-	$(BUILD)/stack_check
-	$(CXX) $(STRICT) -O2 -DNDEBUG -o $(BUILD)/stack_check_rel stack_check.cpp
-	$(BUILD)/stack_check_rel
-	$(CXX) $(STRICT) -O0 -g -fsanitize=address,undefined -fno-omit-frame-pointer -o $(BUILD)/stack_check_san stack_check.cpp
-	$(BUILD)/stack_check_san
+transport-check: | $(BUILD)
+	$(CXX) $(STRICT) -O0 -g -o $(BUILD)/transport_check transport_check.cpp
+	$(BUILD)/transport_check
+	$(CXX) $(STRICT) -O2 -DNDEBUG -o $(BUILD)/transport_check_rel transport_check.cpp
+	$(BUILD)/transport_check_rel
+	$(CXX) $(STRICT) -O0 -g -fsanitize=address,undefined -fno-omit-frame-pointer -o $(BUILD)/transport_check_san transport_check.cpp
+	$(BUILD)/transport_check_san
+
+layers-check: | $(BUILD)
+	$(CXX) $(STRICT) -O0 -g -o $(BUILD)/layers_check layers_check.cpp
+	$(BUILD)/layers_check
+	$(CXX) $(STRICT) -O2 -DNDEBUG -o $(BUILD)/layers_check_rel layers_check.cpp
+	$(BUILD)/layers_check_rel
+	$(CXX) $(STRICT) -O0 -g -fsanitize=address,undefined -fno-omit-frame-pointer -o $(BUILD)/layers_check_san layers_check.cpp
+	$(BUILD)/layers_check_san
 
 $(BUILD):
 	mkdir -p $(BUILD)

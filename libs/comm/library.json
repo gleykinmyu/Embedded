@@ -1,10 +1,11 @@
 {
   "name": "comm",
   "version": "1.0.0",
-  "description": "Job, frame, protocol and transport",
+  "description": "Network stack framework: channels, ports, jobs, transport",
   "dependencies": {
     "mem": "*",
-    "Interfaces": "*"
+    "Interfaces": "*",
+    "bitsery": "*"
   },
   "build": {
     "libArchive": false,

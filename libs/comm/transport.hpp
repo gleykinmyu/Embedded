@@ -1,112 +1,107 @@
 /**
  * @file comm/transport.hpp
- * @brief comm::Transport — исполнитель физических TxJob.
+ * @brief comm::Transport — корень стека: очередь каналов над драйвером среды.
  *
- * Private-наследник JobList<TxJob>: start, finish и nextQueued доступны
- * исполнителю и не видны снаружи. Собственных полей два: одноразовое
- * разрешение _granted и FlagGuard _servicing. Повторный вход держит
- * std::lock_guard. Это не межпоточная блокировка.
+ * CRTP: Derived — драйвер. Он владеет оборудованием, открывает и закрывает его
+ * и объявляет kPayloadBits — бюджет кадра среды (R14). Derived даёт:
+ *   bool isOpen() const;
+ *   size_t txSpace() const;                     свободные слоты; 0 — передач нет
+ *   bool transmit(TxChannel&, const Frame&);    сериализовать кадр в слот
+ *   bool pollTx(TxChannel*&, TxResult&);        один итог слота или false
+ *   void receive(fn);                           fn(Reader&) на каждый принятый кадр
+ *   void onTick(MISC::time_t now);
  *
- * Оборудование принадлежит Derived: открытие, закрытие и остановка.
- * Общий слой не вызывает shutdown и не хранит открытость.
- *
- * Успешный transmit расходует разрешение и не завершает задачу:
- * итог приходит из pollTx как Job::Status. Неуспешный transmit разрешение
- * сохраняет до выхода из onTxReady. После onTxReady без send задача — Failed.
- * Готовность оборудования проверяет transmit, не send.
- *
- * cancelTx снимает только Queued. onTxDone приходит на следующем tick,
- * не из cancelTx. Active, в том числе задача внутри onTxReady, не отменяется.
+ * Транспорт — сервис датаграмм (R12): Meta = LinkMeta, Upper = ILinkUpper.
+ * Верхний один, ключа нет; подключается портом Transport::Port (R24).
  *
  * Порядок tick:
- *   1. onTick(now) и serviceTxDone() — итоги уже принятых передач.
- *   2. onTxDone этих завершений — до приёма.
- *   3. receive() — можно ли принимать, решает Derived.
- *   4. serviceTxReady() — новые передачи в пределах txSpace().
- *   5. onTxDone задач, завершённых на этом шаге без передачи.
- * txSpace() == 0 означает, что новых передач нет: порт закрыт или ресурс занят.
- * Накопленные итоги tick доставляет и в этом случае.
- * Повторный вход в tick ничего не делает.
+ *   1. onTick(now), итоги драйвера → finish.
+ *   2. Done этих итогов.
+ *   3. Событие линка, если isOpen() изменилось с прошлого сообщения (R15).
+ *   4. Приём: ILinkUpper::onReceive на каждый кадр.
+ *   5. Выдача слотов по приоритету, пока есть txSpace (R11).
+ *   6. Done кадров, не принятых драйвером на шаге 5.
+ * Повторный вход в tick ничего не делает. Ответы, поставленные из приёма, уходят
+ * в том же tick. Каналы закрытого порта ждут в очереди: запрос не может не удаться (R21).
  *
- * abort забирает готовые физические итоги, остальным задачам ставит Aborted
- * и тем же захватом доставляет onTxDone. Отдельной доставки больше нет.
+ * Выдача слотов: каждый взятый канал расходует единицу бюджета txSpace() начала шага,
+ * даже если владелец ничего не отправил. Отказавшийся получит слот на следующем tick.
+ *
+ * abort доставляет итоги кадров, которые драйвер вернул при закрытии, вне tick.
+ * Событие Down приходит на следующем tick.
  */
 
 #pragma once
 
 #include <cassert>
 #include <cstddef>
+#include <cstdint>
 #include <mutex>
-#include <type_traits>
-#include <utility>
 
 #include "comm/flag_guard.hpp"
-#include "comm/tx_job.hpp"
+#include "comm/tx_channel.hpp"
+#include "comm/upper.hpp"
 #include "ms_timer.hpp"
 
 namespace comm {
 
-/** true, если Upper::onReceive принимает Reader и момент tick. */
-template <typename Upper, typename Reader>
-struct RxAcceptsTime {
-    template <typename U>
-    static auto probe(int)
-        -> decltype(std::declval<U&>().onReceive(std::declval<Reader&>(), MISC::time_t{}), std::true_type{});
+enum class LinkEvent : uint8_t {
+    Up,
+    Down,
+};
 
-    template <typename>
-    static auto probe(...) -> std::false_type;
+/** Транспорт метаданных не добавляет: адресация, если есть, — в кадре. */
+struct LinkMeta {};
 
-    static constexpr bool value = decltype(probe<Upper>(0))::value;
+/** Интерфейс вверх транспорта: приём и состояние линка. */
+class ILinkUpper : public IUpper<LinkMeta> {
+public:
+    virtual void onLink(LinkEvent event) = 0;
+
+protected:
+    ~ILinkUpper() = default;
 };
 
 template <typename Derived>
-class Transport : private JobList<TxJob> {
+class Transport : private TxQueue {
 public:
+    using Meta = LinkMeta;
+    using Upper = ILinkUpper;
+
     Transport(const Transport&) = delete;
     Transport& operator=(const Transport&) = delete;
 
-    [[nodiscard]] bool requestTx(TxJob& job) noexcept
-    {
-        if (!self().isOpen()) {
-            return false;
+    /** Точка подключения единственного верхнего. Член верхнего; живёт меньше транспорта. */
+    class Port {
+    public:
+        Port(Transport& transport, ILinkUpper& upper) noexcept
+            : _transport(transport)
+        {
+            _transport.attach(upper);
         }
-        return this->submit(job);
-    }
 
-    /** Только Queued этого транспорта. onTxDone не вызывается. */
-    bool cancelTx(TxJob& job) noexcept
-    {
-        if (job.status() != Job::Status::Queued) {
-            return false;
-        }
-        return this->cancel(job);
-    }
+        ~Port() { _transport.detach(); }
 
-    /**
-     * Один кадр в рамках текущего разрешения этой же задачи.
-     * @return false — нет разрешения или transmit не принял кадр.
-     */
-    template <typename Frame>
-    bool send(TxJob& job, const Frame& frame)
-    {
-        if (_granted != &job) {
-            return false;
-        }
-        if (!self().transmit(job, frame)) {
-            return false;
-        }
-        _granted = nullptr;
-        return true;
-    }
+        Port(const Port&) = delete;
+        Port& operator=(const Port&) = delete;
 
-    /**
-     * Один проход обслуживания. Верхний уровень — аргумент, транспорт его не хранит.
-     * @a Upper предоставляет onReceive(Reader&) либо onReceive(Reader&, time).
-     * Второй аргумент — now этого tick. Старый обработчик с одним аргументом остаётся.
-     * Закрытое оборудование не останавливает доставку уже лежащих в _done итогов.
-     */
-    template <typename Upper>
-    void tick(Upper& upper, MISC::time_t now)
+        void request(TxChannel& ch) noexcept { _transport.TxQueue::request(ch); }
+        void cancel(TxChannel& ch) noexcept { _transport.TxQueue::cancel(ch); }
+
+        /** Только внутри Write канала по выданному им разрешению (R27). */
+        template <typename Frame>
+        void send(TxGrant& grant, const Frame& frame) noexcept
+        {
+            _transport.sendFrame(grant, frame);
+        }
+
+        [[nodiscard]] bool isUp() const noexcept { return _transport.self().isOpen(); }
+
+    private:
+        Transport& _transport;
+    };
+
+    void tick(MISC::time_t now)
     {
         if (_servicing.locked()) {
             return;
@@ -114,89 +109,99 @@ public:
         std::lock_guard<FlagGuard> guard(_servicing);
         self().onTick(now);
         serviceTxDone();
-        JobList<TxJob>::tick();
-        self().receive([&](auto& reader) { deliverRx(upper, reader, now); });
-        serviceTxReady();
-        JobList<TxJob>::tick();
+        this->deliver();
+        reportLink();
+        self().receive([&](Reader& reader) {
+            if (_upper != nullptr) {
+                _upper->onReceive(LinkMeta{}, reader, now);
+            }
+        });
+        serviceTxReady(now);
+        this->deliver();
     }
+
+    using TxQueue::idle;
 
 protected:
     Transport() = default;
-    ~Transport() = default;
-
-    template <typename Upper, typename Reader>
-    static void deliverRx(Upper& upper, Reader& reader, MISC::time_t now)
-    {
-        if constexpr (RxAcceptsTime<Upper, Reader>::value) {
-            upper.onReceive(reader, now);
-        } else {
-            upper.onReceive(reader);
-        }
-    }
+    ~Transport() { assert(_upper == nullptr); }
 
     [[nodiscard]] Derived& self() noexcept { return static_cast<Derived&>(*this); }
     [[nodiscard]] const Derived& self() const noexcept { return static_cast<const Derived&>(*this); }
 
-    /** Идёт tick, abort или пользовательский callback. */
+    /** Идёт tick, abort или callback изнутри них. */
     [[nodiscard]] bool isServicing() const noexcept { return _servicing.locked(); }
 
     /**
-     * Закончить обслуживание задач и доставить терминальные итоги.
-     * Предусловие: обслуживание не идёт, разрешения нет, isOpen() == false,
-     * оборудование остановлено и новые задачи не принимаются.
-     * После pollTx слоты не держат TxJob. Владельцы живы до возврата.
-     * Повторное открытие и уничтожение транспорта из callback запрещены.
+     * Забрать итоги, которые драйвер вернул при закрытии, и доставить их.
+     * Предусловие: обслуживания нет, isOpen() == false, pollTx вернёт все занятые слоты.
      */
     void abort() noexcept
     {
         assert(!_servicing.locked());
-        assert(_granted == nullptr);
         assert(!self().isOpen());
         std::lock_guard<FlagGuard> guard(_servicing);
         serviceTxDone();
-        this->abortAll();
-        JobList<TxJob>::tick();
+        assert(this->inFlight() == 0u);
+        this->deliver();
     }
 
 private:
-    /** pollTx → finish. Callback ещё не вызывается. */
+    void attach(ILinkUpper& upper) noexcept
+    {
+        assert(_upper == nullptr);
+        _upper = &upper;
+    }
+
+    void detach() noexcept { _upper = nullptr; }
+
+    template <typename Frame>
+    void sendFrame(TxGrant& grant, const Frame& frame) noexcept
+    {
+        if (!this->consume(grant)) {
+            return;
+        }
+        if (!self().transmit(channelOf(grant), frame)) {
+            reject(grant);
+        }
+    }
+
     void serviceTxDone() noexcept
     {
-        TxJob* job = nullptr;
-        Job::Status result{};
-        while (self().pollTx(job, result)) {
-            assert(job != nullptr);
-            assert(job->status() == Job::Status::Active);
-            this->finish(*job, result);
+        TxChannel* ch = nullptr;
+        TxResult result{};
+        while (self().pollTx(ch, result)) {
+            assert(ch != nullptr);
+            this->finish(*ch, result);
         }
     }
 
-    /** nextQueued → start → onTxReady. Кадр без send завершается Failed. */
-    void serviceTxReady()
+    void serviceTxReady(MISC::time_t now) noexcept
     {
-        auto budget = self().txSpace();
-        while (budget != 0u) {
+        std::size_t budget = self().txSpace();
+        while (budget != 0u && self().txSpace() != 0u) {
             --budget;
-            if (self().txSpace() == 0u) {
+            if (this->serveNext(now) == Served::Empty) {
                 break;
-            }
-            auto* job = this->nextQueued();
-            if (job == nullptr) {
-                break;
-            }
-            this->start(*job);
-            _granted = job;
-            job->txOwner().onTxReady(*job);
-            assert(job->status() == Job::Status::Active);
-            if (_granted != nullptr) {
-                _granted = nullptr;
-                this->finish(*job, Job::Status::Failed);
             }
         }
     }
 
-    TxJob* _granted = nullptr;
+    void reportLink()
+    {
+        const bool up = self().isOpen();
+        if (up == _reportedUp) {
+            return;
+        }
+        _reportedUp = up;
+        if (_upper != nullptr) {
+            _upper->onLink(up ? LinkEvent::Up : LinkEvent::Down);
+        }
+    }
+
+    ILinkUpper* _upper = nullptr;
     FlagGuard _servicing;
+    bool _reportedUp = false;
 };
 
 } // namespace comm

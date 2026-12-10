@@ -47,7 +47,8 @@ COMM_TEST := $(EMBEDDED)/libs/comm/test
 SMCP_TEST := $(EMBEDDED)/libs/smcp/test
 
 .PHONY: all clean dirs bus node check pool-check mem-check job-check \
-	wire-check stack-check segment-check frame-check proto-check msb-check
+	wire-check transport-check layers-check segment-check frame-check proto-check base-check \
+	arp-check hb-check msb-check
 
 all: dirs bus node $(CHECK) $(SEGMENT)
 
@@ -69,13 +70,13 @@ $(NODE): $(SMCP_OBJS) $(BUILD)/socket_can.o $(BUILD)/debug_trace.o $(BUILD)/node
 $(CHECK): $(SMCP_OBJS) $(BUILD)/check_main.o
 	$(CXX) $(CXXFLAGS) -o $@ $^
 
-check: $(CHECK)
+check: $(CHECK) base-check
 	$(CHECK)
 
 pool-check mem-check:
 	$(MAKE) -C $(MEM_TEST) $@
 
-job-check wire-check stack-check:
+job-check wire-check transport-check layers-check:
 	$(MAKE) -C $(COMM_TEST) $@
 
 FRAME_CHECK := $(BUILD)/frame_bitsery_check
@@ -108,12 +109,10 @@ msb-check:
 	$(MAKE) -C $(EMBEDDED)/libs/bitsery/test check
 
 PROTO_CHECK := $(BUILD)/proto_check
-PROTO_IMPL := \
-	$(ROOT)/src/smcp/new_smcp/proto/base/protocol.hpp \
-	$(ROOT)/src/smcp/new_smcp/proto/arp/protocol.hpp \
-	$(ROOT)/src/smcp/new_smcp/proto/hb/protocol.hpp \
-	$(ROOT)/src/smcp/new_smcp/proto/hb/handler.hpp \
-	$(EMBEDDED)/libs/comm/protocol.hpp
+PROTO_IMPL := $(BASE_IMPL) \
+	$(ROOT)/src/smcp/new_smcp/node.hpp \
+	$(wildcard $(ROOT)/src/smcp/new_smcp/proto/arp/*.hpp) \
+	$(wildcard $(ROOT)/src/smcp/new_smcp/proto/hb/*.hpp)
 
 $(PROTO_CHECK): proto_check.cpp $(SER_HDRS) $(PROTO_HDRS) $(PROTO_IMPL) | dirs
 	$(CXX) $(CXXFLAGS) -Werror -fno-exceptions -fno-rtti -I$(COMM_TEST) -o $@ proto_check.cpp
@@ -124,6 +123,53 @@ proto-check: $(PROTO_CHECK)
 	$(BUILD)/proto_check_rel
 	$(CXX) $(CXXFLAGS) -Werror -fno-exceptions -fno-rtti -fsanitize=address,undefined -fno-omit-frame-pointer -I$(COMM_TEST) -o $(BUILD)/proto_check_san proto_check.cpp
 	$(BUILD)/proto_check_san
+
+BASE_CHECK := $(BUILD)/base_check
+BASE_IMPL := \
+	$(ROOT)/src/smcp/new_smcp/proto/base/protocol.hpp \
+	$(ROOT)/src/smcp/new_smcp/proto/base/service.hpp \
+	$(EMBEDDED)/libs/comm/transport.hpp \
+	$(EMBEDDED)/libs/comm/tx_channel.hpp \
+	$(EMBEDDED)/libs/comm/contract.hpp \
+	$(EMBEDDED)/libs/comm/frame.hpp \
+	$(COMM_TEST)/mock_transport.hpp
+
+$(BASE_CHECK): base_check.cpp $(SER_HDRS) $(PROTO_HDRS) $(BASE_IMPL) | dirs
+	$(CXX) $(CXXFLAGS) -Werror -fno-exceptions -fno-rtti -I$(COMM_TEST) -o $@ base_check.cpp
+
+base-check: $(BASE_CHECK)
+	$(BASE_CHECK)
+	$(CXX) $(CXXFLAGS) -O2 -DNDEBUG -Werror -fno-exceptions -fno-rtti -I$(COMM_TEST) -o $(BUILD)/base_check_rel base_check.cpp
+	$(BUILD)/base_check_rel
+	$(CXX) $(CXXFLAGS) -Werror -fno-exceptions -fno-rtti -fsanitize=address,undefined -fno-omit-frame-pointer -I$(COMM_TEST) -o $(BUILD)/base_check_san base_check.cpp
+	$(BUILD)/base_check_san
+
+ARP_CHECK := $(BUILD)/arp_check
+ARP_IMPL := $(BASE_IMPL) $(wildcard $(ROOT)/src/smcp/new_smcp/proto/arp/*.hpp) \
+	$(EMBEDDED)/libs/comm/job.hpp $(EMBEDDED)/libs/comm/timed_job.hpp
+
+$(ARP_CHECK): arp_check.cpp $(SER_HDRS) $(PROTO_HDRS) $(ARP_IMPL) | dirs
+	$(CXX) $(CXXFLAGS) -Werror -fno-exceptions -fno-rtti -I$(COMM_TEST) -o $@ arp_check.cpp
+
+arp-check: $(ARP_CHECK)
+	$(ARP_CHECK)
+	$(CXX) $(CXXFLAGS) -O2 -DNDEBUG -Werror -fno-exceptions -fno-rtti -I$(COMM_TEST) -o $(BUILD)/arp_check_rel arp_check.cpp
+	$(BUILD)/arp_check_rel
+	$(CXX) $(CXXFLAGS) -Werror -fno-exceptions -fno-rtti -fsanitize=address,undefined -fno-omit-frame-pointer -I$(COMM_TEST) -o $(BUILD)/arp_check_san arp_check.cpp
+	$(BUILD)/arp_check_san
+
+HB_CHECK := $(BUILD)/hb_check
+HB_IMPL := $(BASE_IMPL) $(wildcard $(ROOT)/src/smcp/new_smcp/proto/hb/*.hpp)
+
+$(HB_CHECK): hb_check.cpp $(SER_HDRS) $(PROTO_HDRS) $(HB_IMPL) | dirs
+	$(CXX) $(CXXFLAGS) -Werror -fno-exceptions -fno-rtti -I$(COMM_TEST) -o $@ hb_check.cpp
+
+hb-check: $(HB_CHECK)
+	$(HB_CHECK)
+	$(CXX) $(CXXFLAGS) -O2 -DNDEBUG -Werror -fno-exceptions -fno-rtti -I$(COMM_TEST) -o $(BUILD)/hb_check_rel hb_check.cpp
+	$(BUILD)/hb_check_rel
+	$(CXX) $(CXXFLAGS) -Werror -fno-exceptions -fno-rtti -fsanitize=address,undefined -fno-omit-frame-pointer -I$(COMM_TEST) -o $(BUILD)/hb_check_san hb_check.cpp
+	$(BUILD)/hb_check_san
 
 SEGMENT_OBJS := \
 	$(BUILD)/console.o \
