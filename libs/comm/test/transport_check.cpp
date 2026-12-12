@@ -91,8 +91,8 @@ struct Sender : TxChannel {
     }
 
     Root<T>& root;
-    TxChannel& ch = *this;
     uint8_t value;
+    bool accepted = false;
     bool decline = false;
     bool keepSending = false;
     bool requestInWrite = false;
@@ -106,22 +106,23 @@ struct Sender : TxChannel {
     int dones = 0;
     TxResult last = TxResult::NotSent;
 
-    void request() { root.scheduler().require(ch, priority); }
-
+    void request() { root.scheduler().require(*this, priority); }
 
     void onWrite(MISC::time_t) override
     {
         ++writes;
         if (foreign) check(!root.push(*foreign, 0, {}), "foreign channel rejected");
         if (requestInWrite) {
-            root.scheduler().require(ch, priority);
+            const auto current = root.scheduler().priority();
+            root.scheduler().require(*this, Priority::High);
+            check(root.scheduler().priority() == current, "current priority is immutable");
         }
         if (decline) {
             return;
         }
-        root.push(ch, writes, Pdu8{value});
+        accepted = root.push(*this, writes, Pdu8{value});
         if (sendTwice) {
-            root.push(ch, 0, Pdu8{static_cast<uint8_t>(value + 1u)});
+            check(!root.push(*this, 0, Pdu8{static_cast<uint8_t>(value + 1u)}), "second send rejected");
         }
     }
 
@@ -131,7 +132,7 @@ struct Sender : TxChannel {
         ++dones;
         last = result;
         if (keepSending) {
-            root.scheduler().require(ch, priority);
+            root.scheduler().require(*this, priority);
         }
         if (tickInDone && transport != nullptr) {
             transport->tick(0);
@@ -139,27 +140,27 @@ struct Sender : TxChannel {
     }
 };
 
-using Port1 = comm::MockTransport<1>;
-using Port2 = comm::MockTransport<2>;
+using Wire1 = comm::MockTransport<1>;
+using Wire2 = comm::MockTransport<2>;
 
-static_assert(comm::IsService<Port1>::value, "mock transport is a service");
+static_assert(comm::IsService<Wire1>::value, "mock transport is a service");
 static_assert(!comm::IsService<int>::value, "int is not a service");
-static_assert(std::is_same<Port1::Meta, comm::LinkMeta>::value, "transport meta");
+static_assert(std::is_same<Wire1::Meta, comm::LinkMeta>::value, "transport meta");
 
 void testCoalesce()
 {
-    Port1 t;
-    Root<Port1> root(t);
-    Sender<Port1> s(root, 0x11);
+    Wire1 t;
+    Root<Wire1> root(t);
+    Sender<Wire1> s(root, 0x11);
     s.request();
     s.request();
     s.request();
-    check(s.ch.queued(), "queued after requests");
+    check(s.queued(), "queued after requests");
     t.tick(0);
     check(t.transmitted() == 1u && t.holds(s), "one frame for three requests");
     check(t.data(0)[0] == 0x11, "frame value");
     s.request();
-    check(s.ch.queued(), "request while active marks repeat");
+    check(s.queued(), "request while active marks repeat");
     t.tick(1);
     check(t.transmitted() == 1u && s.dones == 0, "no second frame while active");
     check(t.complete(0, true), "complete");
@@ -174,17 +175,17 @@ void testCoalesce()
 
 void testDecline()
 {
-    Port1 t;
-    Root<Port1> root(t);
-    Sender<Port1> a(root, 0xA1);
-    Sender<Port1> b(root, 0xB2);
+    Wire1 t;
+    Root<Wire1> root(t);
+    Sender<Wire1> a(root, 0xA1);
+    Sender<Wire1> b(root, 0xB2);
     a.decline = true;
     a.request();
     b.request();
     t.tick(0);
     check(a.writes == 1 && a.dones == 0 && !a.queued(), "declined channel idle without done");
     check(t.transmitted() == 0u && t.txSpace() == 1u, "decline keeps slot");
-    check(b.ch.queued(), "decline spends tick budget");
+    check(b.queued(), "decline spends tick budget");
     t.tick(1);
     check(t.transmitted() == 1u && t.data(0)[0] == 0xB2, "next channel served next tick");
     check(t.complete(0, true), "complete b");
@@ -194,14 +195,14 @@ void testDecline()
 
 void testRequestInWriteDeclined()
 {
-    Port1 t;
-    Root<Port1> root(t);
-    Sender<Port1> s(root, 1);
+    Wire1 t;
+    Root<Wire1> root(t);
+    Sender<Wire1> s(root, 1);
     s.decline = true;
     s.requestInWrite = true;
     s.request();
     t.tick(0);
-    check(s.writes == 1 && s.ch.queued(), "self request in declined write requeues once");
+    check(s.writes == 1 && s.queued(), "self request in declined write requeues once");
     t.tick(1);
     check(s.writes == 2, "served again next tick");
     s.requestInWrite = false;
@@ -211,11 +212,11 @@ void testRequestInWriteDeclined()
 
 void testPriority()
 {
-    Port1 t;
-    Root<Port1> root(t);
-    Sender<Port1> low(root, 3, Priority::Low);
-    Sender<Port1> max(root, 0, Priority::Max);
-    Sender<Port1> mid(root, 2, Priority::Mid);
+    Wire1 t;
+    Root<Wire1> root(t);
+    Sender<Wire1> low(root, 3, Priority::Low);
+    Sender<Wire1> max(root, 0, Priority::Max);
+    Sender<Wire1> mid(root, 2, Priority::Mid);
     low.request();
     max.request();
     mid.request();
@@ -234,11 +235,11 @@ void testPriority()
 
 void testRoundRobin()
 {
-    Port1 t;
-    Root<Port1> root(t);
-    Sender<Port1> a(root, 0xA0, Priority::Max);
-    Sender<Port1> b(root, 0xB0, Priority::Max);
-    Sender<Port1> low(root, 0x10, Priority::Low);
+    Wire1 t;
+    Root<Wire1> root(t);
+    Sender<Wire1> a(root, 0xA0, Priority::Max);
+    Sender<Wire1> b(root, 0xB0, Priority::Max);
+    Sender<Wire1> low(root, 0x10, Priority::Low);
     a.keepSending = true;
     b.keepSending = true;
     a.request();
@@ -251,7 +252,7 @@ void testRoundRobin()
         check(t.complete(0, true), "rr complete");
     }
     check(seen[0] == 0xA0 && seen[1] == 0xB0 && seen[2] == 0xA0 && seen[3] == 0xB0, "round robin inside level");
-    check(low.ch.queued(), "low starves behind busy max level");
+    check(low.queued(), "low starves behind busy max level");
     a.keepSending = false;
     b.keepSending = false;
     for (int i = 0; i < 4; ++i) {
@@ -264,9 +265,9 @@ void testRoundRobin()
 
 void testDoneOnlyFromTick()
 {
-    Port1 t;
-    Root<Port1> root(t);
-    Sender<Port1> s(root, 5);
+    Wire1 t;
+    Root<Wire1> root(t);
+    Sender<Wire1> s(root, 5);
     s.request();
     t.tick(0);
     check(t.complete(0, false), "complete failed");
@@ -277,21 +278,21 @@ void testDoneOnlyFromTick()
 
 void testTransmitRefused()
 {
-    Port1 t;
-    Root<Port1> root(t);
-    Sender<Port1> s(root, 5);
+    Wire1 t;
+    Root<Wire1> root(t);
+    Sender<Wire1> s(root, 5);
     t.refuseNext();
     s.request();
     t.tick(0);
-    check(t.transmitted() == 0u && s.dones == 0, "refusal has no callback");
+    check(!s.accepted && t.transmitted() == 0u && s.dones == 0, "refusal has no callback");
     check(!s.queued() && t.idle(), "refused channel idle");
 }
 
 void testTimeout()
 {
-    Port1 t;
-    Root<Port1> root(t);
-    Sender<Port1> s(root, 5);
+    Wire1 t;
+    Root<Wire1> root(t);
+    Sender<Wire1> s(root, 5);
     t.setTimeout(5);
     s.request();
     t.tick(0);
@@ -303,19 +304,19 @@ void testTimeout()
 
 void testTwoSlots()
 {
-    Port2 t;
-    Root<Port2> root(t);
-    Sender<Port2> a(root, 1);
-    Sender<Port2> b(root, 2);
-    Sender<Port2> c(root, 3);
+    Wire2 t;
+    Root<Wire2> root(t);
+    Sender<Wire2> a(root, 1);
+    Sender<Wire2> b(root, 2);
+    Sender<Wire2> c(root, 3);
     a.request();
     b.request();
     c.request();
     t.tick(0);
-    check(t.transmitted() == 2u && c.ch.queued(), "two slots two frames");
-    check(t.complete(t.slotOf(a.ch), true), "complete a");
+    check(t.transmitted() == 2u && c.queued(), "two slots two frames");
+    check(t.complete(t.slotOf(a), true), "complete a");
     t.tick(1);
-    check(a.dones == 1 && t.holds(c.ch), "freed slot reused in same tick");
+    check(a.dones == 1 && t.holds(c), "freed slot reused in same tick");
     t.completeAll(true);
     t.tick(2);
     check(t.idle() && b.dones == 1 && c.dones == 1, "two slots drained");
@@ -323,9 +324,9 @@ void testTwoSlots()
 
 void testLinkEvents()
 {
-    Port1 t;
-    Root<Port1> root(t);
-    Sender<Port1> s(root, 7);
+    Wire1 t;
+    Root<Wire1> root(t);
+    Sender<Wire1> s(root, 7);
     check(root.ups == 0, "no event before tick");
     t.tick(0);
     check(root.ups == 1 && root.downs == 0, "up on first tick");
@@ -337,7 +338,7 @@ void testLinkEvents()
     check(root.downs == 1, "down on next tick");
     s.request();
     t.tick(3);
-    check(s.ch.queued() && t.transmitted() == 0u, "closed port keeps channel queued");
+    check(s.queued() && t.transmitted() == 0u, "closed port keeps channel queued");
     t.open();
     t.tick(4);
     check(root.ups == 2 && t.transmitted() == 1u, "reopen reports up and sends in same tick");
@@ -347,26 +348,26 @@ void testLinkEvents()
 
 void testAbortOnClose()
 {
-    Port1 t;
-    Root<Port1> root(t);
-    Sender<Port1> a(root, 1);
-    Sender<Port1> b(root, 2);
+    Wire1 t;
+    Root<Wire1> root(t);
+    Sender<Wire1> a(root, 1);
+    Sender<Wire1> b(root, 2);
     a.request();
     b.request();
     t.tick(0);
-    check(t.holds(a) && b.ch.queued(), "a active b queued");
+    check(t.holds(a) && b.queued(), "a active b queued");
     check(t.close(), "close");
     check(a.dones == 1 && a.last == TxResult::NotSent, "abort delivers not sent");
-    check(b.ch.queued() && b.dones == 0, "queued survives close");
+    check(b.queued() && b.dones == 0, "queued survives close");
     check(t.close(), "second close ok");
 }
 
 void testRx()
 {
-    Port1 t;
-    Root<Port1> root(t);
-    Sender<Port1> reply(root, 0x77);
-    root.replyOnRx = &reply.ch;
+    Wire1 t;
+    Root<Wire1> root(t);
+    Sender<Wire1> reply(root, 0x77);
+    root.replyOnRx = &reply;
     const uint8_t frame[] = {0x5A};
     check(t.inject(frame, sizeof frame), "inject");
     t.tick(77);
@@ -381,9 +382,9 @@ void testRx()
 
 void testReentrantTick()
 {
-    Port1 t;
-    Root<Port1> root(t);
-    Sender<Port1> s(root, 1);
+    Wire1 t;
+    Root<Wire1> root(t);
+    Sender<Wire1> s(root, 1);
     s.transport = &t;
     s.tickInDone = true;
     s.request();
@@ -395,9 +396,9 @@ void testReentrantTick()
 
 void testCancel()
 {
-    Port1 t;
-    Root<Port1> root(t);
-    Sender<Port1> s(root, 1);
+    Wire1 t;
+    Root<Wire1> root(t);
+    Sender<Wire1> s(root, 1);
     s.request();
     s.cancel();
     check(!s.queued(), "cancel queued");
@@ -407,7 +408,7 @@ void testCancel()
     t.tick(1);
     s.request();
     s.cancel();
-    check(t.holds(s) && !s.ch.queued(), "cancel active drops repeat only");
+    check(t.holds(s) && !s.queued(), "cancel active drops repeat only");
     check(t.complete(0, true), "complete");
     t.tick(2);
     check(s.dones == 1 && !s.queued() && t.transmitted() == 1u, "no repeat after cancel");
@@ -415,10 +416,10 @@ void testCancel()
 
 void testDestroyQueued()
 {
-    Port1 t;
-    Root<Port1> root(t);
+    Wire1 t;
+    Root<Wire1> root(t);
     {
-        Sender<Port1> s(root, 1);
+        Sender<Wire1> s(root, 1);
         s.request();
     }
     check(t.idle(), "destroyed queued channel leaves queue");
@@ -428,9 +429,9 @@ void testDestroyQueued()
 
 void testTokens()
 {
-    Port2 t;
-    Root<Port2> root(t);
-    Sender<Port2> low(root, 1), urgent(root, 2);
+    Wire2 t;
+    Root<Wire2> root(t);
+    Sender<Wire2> low(root, 1), urgent(root, 2);
     low.foreign = &urgent;
     low.requestInWrite = true;
     low.request();
@@ -452,17 +453,17 @@ void testTokens()
 void testSendContract()
 {
 
-    Port1 t;
-    Root<Port1> root(t);
-    Sender<Port1> s(root, 0x40);
+    Wire1 t;
+    Root<Wire1> root(t);
+    Sender<Wire1> s(root, 0x40);
     s.sendTwice = true;
     s.request();
     t.tick(0);
-    check(t.transmitted() == 1u && t.data(0)[0] == 0x40, "second send by one grant dropped");
+    check(t.transmitted() == 1u && t.data(0)[0] == 0x40, "second send by one write dropped");
     check(t.complete(0, true), "complete");
     t.tick(1);
-    Sender<Port1> other(root, 0x50);
-    root.push(s, 0, Pdu8{0x99});
+    Sender<Wire1> other(root, 0x50);
+    check(!root.push(s, 0, Pdu8{0x99}), "outside send rejected");
     check(t.transmitted() == 1u, "send outside write dropped");
 
 }
@@ -470,21 +471,19 @@ void testSendContract()
 void testUnboundDone()
 {
     struct Quiet : TxChannel {
-        Root<Port1>& root;
-        TxChannel& ch = *this;
+        Root<Wire1>& root;
         int writes = 0;
-        explicit Quiet(Root<Port1>& r)
+        explicit Quiet(Root<Wire1>& r)
             : root(r)
-        {
-        }
+        {}
         void onWrite(MISC::time_t) override
         {
             ++writes;
-            root.push(ch, 0, Pdu8{0x33});
+            root.push(*this, 0, Pdu8{0x33});
         }
     };
-    Port1 t;
-    Root<Port1> root(t);
+    Wire1 t;
+    Root<Wire1> root(t);
     Quiet q(root);
     root.scheduler().require(q, Priority::High);
     t.tick(0);
@@ -515,7 +514,7 @@ int main()
     testTokens();
     testSendContract();
     testUnboundDone();
-    std::cout << "sizeof host TxChannel=" << sizeof(TxChannel) << " MockTransport<1>=" << sizeof(Port1) << '\n';
+    std::cout << "sizeof host TxChannel=" << sizeof(TxChannel) << " MockTransport<1>=" << sizeof(Wire1) << '\n';
     if (g_fail != 0) {
         std::cerr << g_fail << " failure(s)\n";
         return 1;

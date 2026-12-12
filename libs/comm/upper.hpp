@@ -12,7 +12,7 @@ template<class Lower>
 class IProto : public TxChannel {
 public:
     using ProtoId = typename Lower::ProtoId;
-    virtual ProtoId protoId() const noexcept { return {}; }
+    virtual ProtoId protoId() const noexcept = 0;
     virtual void onReceive(const typename Lower::Meta&, Reader&, MISC::time_t) = 0;
     virtual void onEvent(typename Lower::Event) {}
 
@@ -35,6 +35,9 @@ public:
 protected:
     explicit Proto(Lower& lower) noexcept : IProto<Lower>(lower)
     {
+        if constexpr (!std::is_same_v<decltype(Id), std::nullptr_t>) {
+            static_assert(static_cast<std::size_t>(Id) < Lower::kKeys, "invalid protocol key");
+        }
         lower.attach(kId, *this);
     }
     ~Proto() { this->_lower.detach(kId); }
@@ -48,7 +51,9 @@ protected:
     template<class Pdu>
     bool forward(TxToken token, const typename Lower::Meta& meta, const Pdu& pdu) noexcept
     {
-        static_assert(pduFitsKey<Pdu, Id>(), "wrong PDU protocol");
+        if constexpr (!std::is_same_v<decltype(Id), std::nullptr_t>) {
+            static_assert(pduFitsKey<Pdu, Id>(), "wrong PDU protocol");
+        }
         return this->_lower.template transmitPdu<Id>(token, meta, pdu);
     }
 };

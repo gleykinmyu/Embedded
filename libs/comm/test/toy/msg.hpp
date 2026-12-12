@@ -5,7 +5,7 @@
  * Заголовок 8 бит: type:2, key:2, seq:4.
  *   Dgram — датаграмма верхнего: его канал проходит слой насквозь, как сквозной.
  *   Data  — попытка операции Send; seq = txn операции.
- *   Ack   — подтверждение Data, пишет свой канал слоя.
+ *   Ack   — подтверждение Data, имеет приоритет над Data.
  *
  * Операция Send принадлежит инициатору (R22). Слой держит очередь операций и свой канал
  * данных в нижнем. Получив разрешение, слой вызывает ISendSource::onWrite головной операции;
@@ -61,14 +61,14 @@ struct Empty {
     {}
 };
 
-using IMsgUpper = comm::IUpper<MsgMeta>;
+
 
 class Send;
 
 /** Источник данных операции: пишет PDU попытки по разрешению слоя. */
 class ISendSource {
 public:
-    virtual void onWrite(Send& op, comm::TxGrant& grant) = 0;
+    virtual void onWrite(Send& op) = 0;
 
 protected:
     ~ISendSource() = default;
@@ -97,21 +97,22 @@ private:
 };
 
 template <typename Lower>
-class Msg : private IPassUpper {
+class Msg : private comm::Proto<Lower, PassKey::Msg> {
 public:
     using Meta = MsgMeta;
-    using Upper = IMsgUpper;
+    using Upper = comm::IProto<Msg>;
+    using ProtoId = uint8_t;
+    using Event = comm::LinkEvent;
+    using comm::Proto<Lower, PassKey::Msg>::scheduler;
     static constexpr std::size_t kHeaderBits = 8;
     static_assert(Lower::kPayloadBits > kHeaderBits, "Msg: lower frame too small");
     static constexpr std::size_t kPayloadBits = Lower::kPayloadBits - kHeaderBits;
     static constexpr uint8_t kKeys = 4;
 
     Msg(Lower& lower, MISC::time_t ackTimeoutMs) noexcept
-        : _lower(lower, *this)
+        : comm::Proto<Lower, PassKey::Msg>(lower)
         , _ops(ackTimeoutMs)
     {
-        _dataCh.bind<Msg, &Msg::writeData>(*this, comm::Priority::Mid);
-        _ackCh.bind<Msg, &Msg::writeAck>(*this, comm::Priority::High);
     }
 
     Msg(const Msg&) = delete;
@@ -124,53 +125,18 @@ public:
         kick();
     }
 
-    template <uint8_t Key>
-    class Port {
-        static_assert(Key < kKeys, "Msg::Port: key");
-
-    public:
-        Port(Msg& msg, IMsgUpper& upper) noexcept
-            : _msg(msg)
-        {
-            _msg.attach(Key, upper);
-        }
-
-        ~Port() { _msg.detach(Key); }
-
-        Port(const Port&) = delete;
-        Port& operator=(const Port&) = delete;
-
-        /** Канал датаграмм верхнего: насквозь в нижний (R9). */
-        void request(comm::TxChannel& ch) noexcept { _msg._lower.request(ch); }
-        void cancel(comm::TxChannel& ch) noexcept { _msg._lower.cancel(ch); }
-
-        /** Датаграмма: только внутри Write своего канала (R27). */
-        template <typename Pdu>
-        void send(comm::TxGrant& grant, const MsgMeta& meta, const Pdu& pdu) noexcept
-        {
-            const MsgHeader hdr{MsgType::Dgram, Key, 0};
-            const comm::Frame frame{hdr, pdu};
-            _msg._lower.send(grant, PassMeta{meta.peer, meta.broadcast}, frame);
-        }
-
-        /** Поставить операцию. Ничего не возвращает: итог — onDone, не раньше tick (R2). */
-        void submit(Send& op) noexcept { _msg.submit(Key, op); }
-
-        /** Снять операцию: Aborted на ближайшем tick. */
-        void cancel(Send& op) noexcept { (void)_msg._ops.cancel(op); }
-
-        /** Попытка операции: только внутри ISendSource::onWrite этой операции. */
-        template <typename Pdu>
-        void send(comm::TxGrant& grant, Send& op, const Pdu& pdu) noexcept
-        {
-            _msg.sendAttempt(grant, op, pdu);
-        }
-
-    private:
-        Msg& _msg;
-    };
+    void cancel(Send& op) noexcept { (void)_ops.cancel(op); }
 
 private:
+    template<class, auto> friend class comm::Proto;
+    template<uint8_t Key, class Pdu>
+    bool transmitPdu(comm::TxToken token, const Meta& meta, const Pdu& pdu) noexcept
+    {
+        static_assert(Key < kKeys);
+        const MsgHeader hdr{MsgType::Dgram, Key, 0};
+        return this->forward(token, {meta.peer, meta.broadcast}, comm::Frame{hdr, pdu});
+    }
+
     struct Ops : comm::JobListNet<Send> {
         using comm::JobListNet<Send>::JobListNet;
         using comm::JobListNet<Send>::start;
@@ -184,7 +150,7 @@ private:
         }
     };
 
-    void attach(uint8_t key, IMsgUpper& upper) noexcept
+    void attach(uint8_t key, Upper& upper) noexcept
     {
         assert(_uppers[key] == nullptr);
         _uppers[key] = &upper;
@@ -192,6 +158,7 @@ private:
 
     void detach(uint8_t key) noexcept { _uppers[key] = nullptr; }
 
+public:
     void submit(uint8_t key, Send& op) noexcept
     {
         assert(!op.isBusy());
@@ -204,7 +171,7 @@ private:
         if (!_ops.submit(op)) {
             return;
         }
-        if (!_lower.isUp()) {
+        if (!this->_lower.isUp()) {
             op._error = Send::Error::LinkDown;
             _ops.finish(op, Send::Status::Failed);
             return;
@@ -212,26 +179,34 @@ private:
         kick();
     }
 
+private:
     void kick() noexcept
     {
-        if (_ops.nextQueued() != nullptr && !_ops.hasActive()) {
-            _lower.request(_dataCh);
-        }
+        if (_ackDue) this->require(comm::Priority::High);
+        else if (_ops.nextQueued() && !_ops.hasActive()) this->require(comm::Priority::Mid);
+        else comm::TxChannel::cancel();
     }
 
-    void writeData(comm::TxGrant& grant) noexcept
+    void onWrite(MISC::time_t now) override
+    {
+        if (scheduler().priority() == comm::Priority::High) writeAck();
+        else writeData(now);
+        kick();
+    }
+
+    void writeData(MISC::time_t now) noexcept
     {
         if (_ops.hasActive()) {
             return;
         }
         while (Send* op = _ops.nextQueued()) {
             _attempt = op;
-            _attemptGrant = &grant;
-            op->source->onWrite(*op, grant);
+            _written = false;
+            _accepted = false;
+            op->source->onWrite(*op);
             _attempt = nullptr;
-            _attemptGrant = nullptr;
-            if (grant.used()) {
-                _ops.start(*op, grant.now());
+            if (_written) {
+                if (_accepted) _ops.start(*op, now);
                 return;
             }
             op->_error = Send::Error::NoData;
@@ -239,29 +214,31 @@ private:
         }
     }
 
+public:
     template <typename Pdu>
-    void sendAttempt(comm::TxGrant& grant, Send& op, const Pdu& pdu) noexcept
+    void sendAttempt(Send& op, const Pdu& pdu) noexcept
     {
-        const bool valid = &op == _attempt && &grant == _attemptGrant;
+        const bool valid = &op == _attempt && !_written;
         assert(valid);
         if (!valid) {
             return;
         }
         const MsgHeader hdr{MsgType::Data, op._key, op.txn};
         const comm::Frame frame{hdr, pdu};
-        _lower.send(grant, PassMeta{op.peer, false}, frame);
+        _written = true;
+        _accepted = this->send({op.peer, false}, frame);
     }
 
-    void writeAck(comm::TxGrant& grant) noexcept
+private:
+    void writeAck() noexcept
     {
         if (!_ackDue) {
             return;
         }
-        _ackDue = false;
         static const Empty kEmpty{};
         const MsgHeader hdr{MsgType::Ack, _ackKey, _ackSeq};
         const comm::Frame frame{hdr, kEmpty};
-        _lower.send(grant, PassMeta{_ackPeer, false}, frame);
+        _ackDue = !this->send({_ackPeer, false}, frame);
     }
 
     void onReceive(const PassMeta& meta, comm::Reader& reader, MISC::time_t now) override
@@ -289,7 +266,7 @@ private:
             _ackKey = hdr.key;
             _ackSeq = hdr.seq;
             _ackDue = true;
-            _lower.request(_ackCh);
+            kick();
             break;
         case MsgType::Ack:
             if (Send* op = _ops.findTxn(hdr.seq)) {
@@ -304,27 +281,26 @@ private:
 
     void deliver(uint8_t key, const MsgMeta& meta, comm::Reader& reader, MISC::time_t now)
     {
-        if (IMsgUpper* upper = _uppers[key]) {
+        if (Upper* upper = _uppers[key]) {
             upper->onReceive(meta, reader, now);
         }
     }
 
-    void onLink(comm::LinkEvent event) override
+    void onEvent(comm::LinkEvent event) override
     {
         if (event == comm::LinkEvent::Down) {
             _ops.abortAll();
+            comm::TxChannel::cancel();
             _ackDue = false;
             _haveLast = false;
         }
     }
 
-    typename Lower::template Port<PassKey::Msg> _lower;
     Ops _ops;
-    comm::TxChannel _dataCh;
-    comm::TxChannel _ackCh;
-    IMsgUpper* _uppers[kKeys]{};
+    Upper* _uppers[kKeys]{};
     Send* _attempt = nullptr;
-    comm::TxGrant* _attemptGrant = nullptr;
+    bool _written = false;
+    bool _accepted = false;
     uint8_t _nextSeq = 0;
     addr_t _ackPeer = 0;
     uint8_t _ackKey = 0;

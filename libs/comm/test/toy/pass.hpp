@@ -3,7 +3,7 @@
  * @brief Игрушечный сквозной слой адресации поверх транспорта (модель Base, R24).
  *
  * Заголовок 16 бит: key:4, dst:4, src:4, резерв:4. dst = 0xF — широковещательный.
- * Своей очереди нет: канал верхнего уходит в порт транспорта (R9).
+ * Своей очереди нет: канал верхнего уходит планировщику транспорта (R9).
  * Принятое раздаётся верхнему по ключу; кадр не мне отбрасывается.
  * Событие линка передаётся всем верхним (R15).
  */
@@ -48,28 +48,23 @@ struct PassHeader {
     }
 };
 
-class IPassUpper : public comm::IUpper<PassMeta> {
-public:
-    virtual void onLink(comm::LinkEvent event) = 0;
-
-protected:
-    ~IPassUpper() = default;
-};
-
 template <typename Lower>
-class Pass : private comm::ILinkUpper {
+class Pass : private comm::Proto<Lower> {
     static_assert(comm::IsService<Lower>::value, "Pass: lower is not a service");
 
 public:
     using Meta = PassMeta;
-    using Upper = IPassUpper;
+    using Upper = comm::IProto<Pass>;
+    using ProtoId = PassKey;
+    using Event = comm::LinkEvent;
+    using comm::Proto<Lower>::scheduler;
     static constexpr std::size_t kHeaderBits = 16;
     static_assert(Lower::kPayloadBits > kHeaderBits, "Pass: lower frame too small");
     static constexpr std::size_t kPayloadBits = Lower::kPayloadBits - kHeaderBits;
     static constexpr uint8_t kKeys = 16;
 
     Pass(Lower& lower, addr_t addr) noexcept
-        : _lower(lower, *this)
+        : comm::Proto<Lower>(lower)
         , _addr(addr)
     {
         assert(addr < kBroadcast);
@@ -80,51 +75,27 @@ public:
 
     [[nodiscard]] addr_t address() const noexcept { return _addr; }
 
-    template <PassKey Key>
-    class Port {
-        static constexpr uint8_t kIndex = static_cast<uint8_t>(Key);
-        static_assert(kIndex < kKeys, "Pass::Port: key");
-
-    public:
-        Port(Pass& pass, IPassUpper& upper) noexcept
-            : _pass(pass)
-        {
-            _pass.attach(kIndex, upper);
-        }
-
-        ~Port() { _pass.detach(kIndex); }
-
-        Port(const Port&) = delete;
-        Port& operator=(const Port&) = delete;
-
-        void request(comm::TxChannel& ch) noexcept { _pass._lower.request(ch); }
-        void cancel(comm::TxChannel& ch) noexcept { _pass._lower.cancel(ch); }
-
-        /** Только внутри Write по выданному разрешению (R27). */
-        template <typename Pdu>
-        void send(comm::TxGrant& grant, const PassMeta& meta, const Pdu& pdu) noexcept
-        {
-            static_assert(comm::pduFitsKey<Pdu, Key>(), "Pass::Port: PDU belongs to another key");
-            const PassHeader hdr{Key, meta.broadcast ? kBroadcast : meta.peer, _pass._addr};
-            const comm::Frame frame{hdr, pdu};
-            _pass._lower.send(grant, frame);
-        }
-
-        [[nodiscard]] bool isUp() const noexcept { return _pass._lower.isUp(); }
-        [[nodiscard]] addr_t address() const noexcept { return _pass._addr; }
-
-    private:
-        Pass& _pass;
-    };
+    bool isUp() const noexcept { return this->_lower.isUp(); }
 
 private:
-    void attach(uint8_t index, IPassUpper& upper) noexcept
+    template<class, auto> friend class comm::Proto;
+    template<ProtoId Key, class Pdu>
+    bool transmitPdu(comm::TxToken token, const Meta& meta, const Pdu& pdu) noexcept
     {
+        static_assert(static_cast<uint8_t>(Key) < kKeys);
+        const PassHeader hdr{Key, meta.broadcast ? kBroadcast : meta.peer, _addr};
+        return this->forward(token, {}, comm::Frame{hdr, pdu});
+    }
+
+    void attach(ProtoId id, Upper& upper) noexcept
+    {
+        const auto index = static_cast<uint8_t>(id);
+        assert(index < kKeys);
         assert(_uppers[index] == nullptr);
         _uppers[index] = &upper;
     }
 
-    void detach(uint8_t index) noexcept { _uppers[index] = nullptr; }
+    void detach(ProtoId id) noexcept { _uppers[static_cast<uint8_t>(id)] = nullptr; }
 
     void onReceive(const comm::LinkMeta&, comm::Reader& reader, MISC::time_t now) override
     {
@@ -136,25 +107,24 @@ private:
         if (hdr.dst != _addr && hdr.dst != kBroadcast) {
             return;
         }
-        IPassUpper* upper = _uppers[static_cast<uint8_t>(hdr.key)];
+        Upper* upper = _uppers[static_cast<uint8_t>(hdr.key)];
         if (upper == nullptr) {
             return;
         }
         upper->onReceive(PassMeta{hdr.src, hdr.dst == kBroadcast}, reader, now);
     }
 
-    void onLink(comm::LinkEvent event) override
+    void onEvent(comm::LinkEvent event) override
     {
-        for (IPassUpper* upper : _uppers) {
+        for (Upper* upper : _uppers) {
             if (upper != nullptr) {
-                upper->onLink(event);
+                upper->onEvent(event);
             }
         }
     }
 
-    typename Lower::Port _lower;
     addr_t _addr;
-    IPassUpper* _uppers[kKeys]{};
+    Upper* _uppers[kKeys]{};
 };
 
 } // namespace toy

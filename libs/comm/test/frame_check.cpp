@@ -145,8 +145,6 @@ void testCompose()
     base.v = 5;
     Bits5 upper{};
     upper.v = 0x13;
-    Byte pdu{};
-    pdu.v = 0xA5;
 
     int copies = 0;
     Track tracked{};
