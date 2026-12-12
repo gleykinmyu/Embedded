@@ -459,6 +459,31 @@ void lateCompletion()
     CHECK(next.isOk());
 }
 
+void saturation()
+{
+    Send jobs[3];
+    Link l;
+    auto& m = l.a.node.message;
+    for (auto& job : jobs) CHECK(m.sendBlock(job,{2,m.open(2)},input,30));
+    l.step(Mode::Hold);
+    CHECK(l.a.wire.txSpace() == 0);
+    l.a.node.heart.connect(2);
+    const auto sent = l.a.wire.transmitted();
+    for (unsigned i = 0; i < 10; ++i) l.step(Mode::Hold);
+    CHECK(l.a.wire.transmitted() == sent);
+    CHECK(l.a.wire.complete(1,false));
+    l.step(Mode::Hold);
+    CHECK(l.a.wire.transmitted() == sent + 1);
+    comm::Reader reader{bitsery::custom::msb::InputAdapter<>{l.a.wire.data(1),l.a.wire.size(1)}};
+    base::Header hdr{};
+    reader.object(hdr);
+    CHECK(hdr.proto == base::Proto::HeartBeat && hdr.prio == base::Priority::Max);
+    move(l.a,l.b);
+    l.run(100);
+    CHECK(l.a.ups == 1 && l.b.ups == 1 && !l.a.downs && !l.b.downs);
+    for (const auto& job : jobs) CHECK(job.isOk());
+}
+
 int main()
 {
     for (size_t i=0; i<sizeof input; ++i) input[i] = static_cast<uint8_t>(i*31+1);
@@ -466,7 +491,8 @@ int main()
     CHECK(MISC::Crc32::compute(reinterpret_cast<const uint8_t*>("123456789"),9) == 0xcbf43926);
     address();
     shortJobs();
-    for (uint32_t size : {0u,1u,5u,6u,7u,24u,msg::seg::kMessageSizeMax}) block(size);
+    constexpr uint32_t sizes[] = {0, 1, 5, 6, 7, 24, msg::seg::kMessageSizeMax};
+    for (auto size : sizes) block(size);
     block(41,true);
     recovery();
     failures();
@@ -477,5 +503,6 @@ int main()
     busy();
     recipients();
     lateCompletion();
+    saturation();
     std::puts("OK network");
 }
