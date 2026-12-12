@@ -90,7 +90,7 @@ public:
     {
         static_assert(static_cast<size_t>(Id) < kKeys && comm::pduFitsKey<Pdu, Id>());
         auto* d = find(to.peer, to.txn);
-        if (!to.txn || !d || d->sentShort || d->sentBlock || !start(*d, job)) return false;
+        if (to.broadcast || !to.txn || !d || d->sentShort || d->sentBlock || !start(*d, job)) return false;
         job.data = &pdu;
         job.app = static_cast<uint8_t>(Id);
         job.write = [](MessageProtocol& self, const void* data, Header header, Address peer, uintptr_t token) {
@@ -102,7 +102,7 @@ public:
 
     [[nodiscard]] bool sendBlock(Send& job, Meta key, const uint8_t* data, uint32_t size) noexcept
     {
-        if (!ready() || job.isBusy() || !seg::fits(size) || (size && !data)) return false;
+        if ((key.broadcast && !key.peer.isBroadcast()) || !ready() || job.isBusy() || !seg::fits(size) || (size && !data)) return false;
         const bool broadcast = key.peer.isBroadcast() && !key.txn;
         auto* d = find(key.peer, key.txn);
         if (broadcast && !d) d = allocate({Address::kBroadcast, 0, true});
@@ -128,7 +128,7 @@ public:
     bool close(Address peer, txn_t txn) noexcept
     {
         auto* d = find(peer, txn);
-        if (!d || d->job || d->closed || d->rx.active) return false;
+        if (!txn || !d || d->job || d->closed || d->rx.active) return false;
         retire(*d);
         return true;
     }
@@ -146,7 +146,7 @@ public:
     {
         _now = now;
         for (auto& d : _pool) {
-            if (!d.key.peer.isUnicast() && !d.key.peer.isBroadcast()) continue;
+            if (d.key.peer == Address::kNone) continue;
             if (d.guard.timedOut(now)) {
                 d.guard.stop();
                 if (d.job) d.pending = true;
@@ -280,6 +280,7 @@ private:
         d.reply = d.key.txn && notify ? Reply::Reject : Reply::None;
         retire(d);
         if (d.rx.active) release(d, error);
+        if (!d.key.txn) d = {};
     }
 
     void release(Dialog& d, Error error)
@@ -293,6 +294,8 @@ private:
     void clear() noexcept
     {
         comm::TxChannel::cancel();
+        for (auto* u : _uppers) if (u) u->cancel();
+        _busy = {};
         for (auto& d : _pool) {
             if (d.key.peer == Address::kNone) continue;
             fail(d, Error::Aborted, false);
@@ -329,7 +332,8 @@ private:
             }
             data |= d.pending && !d.token;
         }
-        if (data) this->require(Priority::Mid);
+        if (_busy.txn) this->require(Priority::High);
+        else if (data) this->require(Priority::Mid);
         else comm::TxChannel::cancel();
     }
 
@@ -337,6 +341,12 @@ private:
     {
         _now = now;
         const bool control = scheduler().priority() == Priority::High;
+        // A single reserved refusal never overwrites a dialog's pending response.
+        if (control && _busy.txn && _refusalTurn) {
+            writeBusy();
+            schedule();
+            return;
+        }
         auto& next = control ? _control : _data;
         for (size_t i = 0; i < Capacity; ++i) {
             auto& d = _pool[next];
@@ -344,6 +354,7 @@ private:
             if (control) {
                 if (d.reply == Reply::None) continue;
                 if (writeReply(d)) d.reply = Reply::None;
+                _refusalTurn = true;
             } else {
                 if (!d.pending || d.token) continue;
                 if (!++_serial) ++_serial;
@@ -354,9 +365,19 @@ private:
                     d.retry.start(now, kRetry);
                 }
             }
-            break;
+            schedule();
+            return;
         }
+        if (control && _busy.txn) writeBusy();
         schedule();
+    }
+
+    void writeBusy() noexcept
+    {
+        const Header h{_busy.txn, Type::CtrlMsg, static_cast<uint8_t>(CtrlId::Nack)};
+        const Nack nack{Error::Busy};
+        if (this->send({_busy.peer}, comm::Frame{h, nack})) _busy = {};
+        _refusalTurn = false;
     }
 
     template<class Body>
@@ -525,16 +546,38 @@ private:
         auto* d = find(meta.peer, h.txn);
         const auto id = static_cast<CtrlId>(h.id);
         const bool data = h.type == Type::AppMsg || id == CtrlId::Seg;
-        if (!d && data && (!h.txn || ownsTxn({this->_lower.address(), meta.peer}, h.txn)))
+        if (!d && data && (!h.txn || ownsTxn({this->_lower.address(), meta.peer}, h.txn))) {
             d = allocate(key);
-        if (!d || d->closed) return;
+            if (!d && h.txn && !_busy.txn) {
+                _busy = key;
+                schedule();
+            }
+        }
+        if (!d) return;
+        if (d->closed) {
+            if (data && d->reason == Error{}) {
+                if (h.type == Type::AppMsg && d->gotShort) d->reply = Reply::Ack;
+                if (h.type == Type::CtrlMsg && d->rx.delivered) {
+                    seg::Header segmentHeader{};
+                    if (read(reader, segmentHeader) && segmentHeader.seg == seg::Header::kEnd)
+                        d->reply = Reply::Ack;
+                }
+                schedule();
+            }
+            return;
+        }
         if (h.type == Type::AppMsg) {
             if (!_uppers[h.id]) fail(*d, Error::NotSupported);
             else {
                 const bool first = !d->gotShort;
                 d->gotShort = true;
                 if (!d->rx.active) d->reply = Reply::Ack;
-                if (first) _uppers[h.id]->onReceive(key, reader, now);
+                if (first) {
+                    d->life.start(now, kIdle);
+                    _uppers[h.id]->onReceive(key, reader, now);
+                    if (reader.adapter().error() != bitsery::ReaderError::NoError)
+                        fail(*d, Error::Protocol);
+                }
             }
         } else if (id == CtrlId::Seg) {
             segment(*d, reader);
@@ -558,6 +601,8 @@ private:
     Dialog _pool[Capacity]{};
     Jobs _jobs;
     Receiver* _receiver;
+    Meta _busy{};
+    bool _refusalTurn = false;
     uint16_t _window = 4;
     uintptr_t _serial = 0;
     Time _now = 0;

@@ -397,6 +397,68 @@ void dialog()
     CHECK(l.a.node.base.isReady() && l.a.node.base.address() == base::addr_t{5});
 }
 
+void busy()
+{
+    Send s;
+    Link l;
+    for (unsigned i=0; i<6; ++i) CHECK(l.b.node.message.open(3));
+    auto& m = l.a.node.message;
+    Byte command{8};
+    CHECK(m.sendShort<3>(s,{2,m.open(2)},command));
+    l.run(5);
+    CHECK(s.error == Error::Busy && !l.b.app.calls);
+}
+
+void recipients()
+{
+    Send first, second;
+    Station a(1), b(2), c(3);
+    auto step = [&](unsigned now) {
+        a.node.tick(now);
+        b.node.tick(now);
+        c.node.tick(now);
+        // Both peers see the same bus. Deliver the sender's slots in reverse order.
+        for (int i=2;i>=0;--i) {
+            if (!a.wire.slotChannel(i)) continue;
+            CHECK(c.wire.inject(a.wire.data(i),a.wire.size(i)));
+        }
+        move(a,b);
+        move(b,a);
+        move(c,a);
+    };
+    for (unsigned i=0;i<55;++i) step(i);
+    Byte left{18}, right{43};
+    auto& m = a.node.message;
+    CHECK(m.sendShort<3>(first,{2,m.open(2)},left));
+    CHECK(m.sendShort<3>(second,{3,m.open(3)},right));
+    for (unsigned i=55;i<62;++i) step(i);
+    CHECK(first.isOk() && second.isOk());
+    CHECK(b.app.calls == 1 && c.app.calls == 1);
+    CHECK(b.app.last.value == 18 && c.app.last.value == 43);
+}
+
+void lateCompletion()
+{
+    Send oldJob, next;
+    Link l;
+    auto& m = l.a.node.message;
+    const auto id = m.open(2);
+    CHECK(m.sendBlock(oldJob,{2,id},input,25));
+    l.step(Mode::Hold);
+    CHECK(m.cancel(2,id));
+    for (unsigned i=0;i<205;++i) l.step(Mode::Hold);
+    CHECK(!oldJob.isBusy() && oldJob.error == Error::Aborted);
+    Byte command{5};
+    CHECK(m.sendShort<3>(next,{2,m.open(2)},command));
+    l.step(Mode::Hold);
+    CHECK(l.a.wire.complete(0,false));
+    l.a.node.tick(l.now++);
+    CHECK(next.isBusy() && l.a.wire.slotChannel(0) == nullptr);
+    move(l.a,l.b);
+    l.run(5);
+    CHECK(next.isOk());
+}
+
 int main()
 {
     for (size_t i=0; i<sizeof input; ++i) input[i] = static_cast<uint8_t>(i*31+1);
@@ -412,5 +474,8 @@ int main()
     pools();
     loss();
     dialog();
+    busy();
+    recipients();
+    lateCompletion();
     std::puts("OK network");
 }

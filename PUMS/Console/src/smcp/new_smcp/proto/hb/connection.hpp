@@ -201,6 +201,11 @@ public:
             || (_phase != Phase::Connecting && _phase != Phase::Up)) {
             return;
         }
+        if (_phase == Phase::Up) {
+            const auto delta = static_cast<uint8_t>(body.seq - _echo);
+            if (!delta) _beat = true; // re-echo a duplicate without refreshing liveness
+            if (!delta || delta >= 128) return;
+        }
         _phase = Phase::Up;
         armWatch(now);
         _echo = body.seq;
