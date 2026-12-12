@@ -1,32 +1,56 @@
-/**
- * @file comm/upper.hpp
- * @brief comm::IUpper — общий минимум интерфейса вверх (ARCHITECTURE.md, R25).
- *
- * Сервис объявляет свой тип Meta и свой интерфейс вверх: наследник IUpper<Meta>
- * с событиями этого сервиса или сам IUpper<Meta>, если событий нет.
- * Reader стоит на первом бите заголовка верхнего; читать его можно только
- * до возврата из onReceive. Ошибку чтения слой проверяет сам и дальше не передаёт.
- */
-
 #pragma once
 
 #include "bitsery/custom/serializer.hpp"
-#include "ms_timer.hpp"
+#include "comm/contract.hpp"
+#include "comm/tx_channel.hpp"
 
 namespace comm {
 
 using Reader = bitsery::custom::Reader;
 
-template <class Meta>
-class IUpper {
+template<class Lower>
+class IProto : public TxChannel {
 public:
-    virtual void onReceive(const Meta& meta, Reader& reader, MISC::time_t now) = 0;
+    using ProtoId = typename Lower::ProtoId;
+    virtual ProtoId protoId() const noexcept { return {}; }
+    virtual void onReceive(const typename Lower::Meta&, Reader&, MISC::time_t) = 0;
+    virtual void onEvent(typename Lower::Event) {}
 
 protected:
-    IUpper() = default;
-    ~IUpper() = default;
-    IUpper(const IUpper&) = default;
-    IUpper& operator=(const IUpper&) = default;
+    explicit IProto(Lower& lower) noexcept : _lower(lower) {}
+    ~IProto() = default;
+
+    TxScheduler& scheduler() noexcept { return _lower.scheduler(); }
+    void require(Priority priority) noexcept { scheduler().require(*this, priority); }
+    Lower& _lower;
+};
+
+// nullptr denotes the single unkeyed transport endpoint.
+template<class Lower, auto Id = nullptr>
+class Proto : public IProto<Lower> {
+public:
+    static constexpr auto kId = Id;
+    typename Lower::ProtoId protoId() const noexcept final { return kId; }
+
+protected:
+    explicit Proto(Lower& lower) noexcept : IProto<Lower>(lower)
+    {
+        lower.attach(kId, *this);
+    }
+    ~Proto() { this->_lower.detach(kId); }
+
+    template<class Pdu>
+    bool send(const typename Lower::Meta& meta, const Pdu& pdu, uintptr_t id = 0) noexcept
+    {
+        return forward({this, id}, meta, pdu);
+    }
+
+    template<class Pdu>
+    bool forward(TxToken token, const typename Lower::Meta& meta, const Pdu& pdu) noexcept
+    {
+        static_assert(pduFitsKey<Pdu, Id>(), "wrong PDU protocol");
+        return this->_lower.template transmitPdu<Id>(token, meta, pdu);
+    }
 };
 
 } // namespace comm

@@ -1,29 +1,20 @@
-/**
- * @file comm/tx_slot.hpp
- * @brief comm::TxSlot — аппаратный слот драйвера: буфер кадра и ссылка на канал.
- *
- * Buffer принадлежит слоту. Канал не принадлежит: его хранит отправитель.
- * release снимает только связь с каналом, не аппаратный ресурс.
- * Занятость слота — это channel != nullptr.
- */
-
 #pragma once
+
+#include "comm/tx_channel.hpp"
 
 namespace comm {
 
-class TxChannel;
-
 template <typename Buffer>
 struct TxSlot {
-    TxChannel* channel = nullptr;
+    TxToken token{};
     Buffer buffer{};
 
-    [[nodiscard]] bool isBusy() const noexcept { return channel != nullptr; }
+    [[nodiscard]] bool isBusy() const noexcept { return token.channel != nullptr; }
 
-    TxChannel* release() noexcept
+    TxToken release() noexcept
     {
-        TxChannel* result = channel;
-        channel = nullptr;
+        TxToken result = token;
+        token = {};
         return result;
     }
 };

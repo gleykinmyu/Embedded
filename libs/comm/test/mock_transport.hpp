@@ -133,7 +133,7 @@ public:
     [[nodiscard]] std::size_t size(uint8_t slot) const noexcept { return _slots[slot].buffer.len; }
     [[nodiscard]] std::size_t bits(uint8_t slot) const noexcept { return _slots[slot].buffer.bits; }
     [[nodiscard]] const uint8_t* data(uint8_t slot) const noexcept { return _slots[slot].buffer.data; }
-    [[nodiscard]] TxChannel* slotChannel(uint8_t slot) const noexcept { return _slots[slot].channel; }
+    [[nodiscard]] TxChannel* slotChannel(uint8_t slot) const noexcept { return _slots[slot].token.channel; }
 
     /** Кадров, принятых transmit за всё время. */
     [[nodiscard]] std::size_t transmitted() const noexcept { return _transmitted; }
@@ -141,7 +141,7 @@ public:
     [[nodiscard]] bool holds(const TxChannel& ch) const noexcept
     {
         for (uint8_t i = 0; i < Slots; ++i) {
-            if (_slots[i].channel == &ch) {
+            if (_slots[i].token.channel == &ch) {
                 return true;
             }
         }
@@ -152,7 +152,7 @@ public:
     [[nodiscard]] uint8_t slotOf(const TxChannel& ch) const noexcept
     {
         for (uint8_t i = 0; i < Slots; ++i) {
-            if (_slots[i].channel == &ch) {
+            if (_slots[i].token.channel == &ch) {
                 return i;
             }
         }
@@ -180,7 +180,7 @@ private:
     void onTick(MISC::time_t now) noexcept { _now = now; }
 
     template <typename Frame>
-    bool transmit(TxChannel& ch, const Frame& frame) noexcept
+    bool transmit(TxToken token, const Frame& frame) noexcept
     {
         if (!_open) {
             return false;
@@ -212,7 +212,7 @@ private:
         }
         dst.buffer.len = out.writtenBytesCount();
         dst.buffer.bits = out.bitPos();
-        dst.channel = &ch;
+        dst.token = token;
         if (_timeoutMs != 0u) {
             dst.timer.start(_now, _timeoutMs);
         }
@@ -220,7 +220,7 @@ private:
         return true;
     }
 
-    bool pollTx(TxChannel*& ch, TxResult& result) noexcept
+    bool pollTx(TxToken& ch, TxResult& result) noexcept
     {
         for (uint8_t i = 0; i < Slots; ++i) {
             Slot& s = _slots[i];

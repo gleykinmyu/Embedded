@@ -1,5 +1,5 @@
 /**
- * Хостовая проверка TxChannel, TxQueue и Transport (ARCHITECTURE.md, R11, R12, R15, R21, R27).
+ * Хостовая проверка TxChannel, TxScheduler и Transport (ARCHITECTURE.md, R11, R12, R15, R21, R27).
  */
 
 #include <cstdint>
@@ -25,9 +25,7 @@ void check(bool ok, const char* what)
 using comm::LinkEvent;
 using comm::Priority;
 using comm::TxChannel;
-using comm::TxGrant;
 using comm::TxResult;
-using St = TxChannel::State;
 
 struct Pdu8 {
     uint8_t v = 0;
@@ -41,12 +39,15 @@ struct Pdu8 {
 
 /** Единственный верхний транспорта. */
 template <typename T>
-struct Root : comm::ILinkUpper {
+struct Root : comm::Proto<T> {
     explicit Root(T& transport)
-        : port(transport, *this)
+        : comm::Proto<T>(transport)
     {}
 
-    typename T::Port port;
+    using comm::Proto<T>::scheduler;
+    bool push(TxChannel& ch, uintptr_t id, Pdu8 data) {
+        return this->forward({&ch, id}, {}, data);
+    }
     int rx = 0;
     uint8_t last = 0;
     MISC::time_t lastNow = 0;
@@ -65,11 +66,11 @@ struct Root : comm::ILinkUpper {
         last = pdu.v;
         lastNow = now;
         if (replyOnRx != nullptr) {
-            port.request(*replyOnRx);
+            scheduler().require(*replyOnRx, Priority::Low);
         }
     }
 
-    void onLink(LinkEvent event) override
+    void onEvent(LinkEvent event) override
     {
         if (event == LinkEvent::Up) {
             ++ups;
@@ -81,16 +82,16 @@ struct Root : comm::ILinkUpper {
 
 /** Владелец одного канала. */
 template <typename T>
-struct Sender {
+struct Sender : TxChannel {
     Sender(Root<T>& r, uint8_t v, Priority prio = Priority::Low)
         : root(r)
         , value(v)
     {
-        ch.template bind<Sender, &Sender::write, &Sender::done>(*this, prio);
+        priority = prio;
     }
 
     Root<T>& root;
-    TxChannel ch;
+    TxChannel& ch = *this;
     uint8_t value;
     bool decline = false;
     bool keepSending = false;
@@ -98,36 +99,39 @@ struct Sender {
     bool sendTwice = false;
     bool tickInDone = false;
     T* transport = nullptr;
-    TxGrant* saved = nullptr;
+    Priority priority;
+    uintptr_t lastId = 0;
+    TxChannel* foreign = nullptr;
     int writes = 0;
     int dones = 0;
     TxResult last = TxResult::NotSent;
 
-    void request() { root.port.request(ch); }
-    void cancel() { root.port.cancel(ch); }
+    void request() { root.scheduler().require(ch, priority); }
 
-    void write(TxGrant& grant)
+
+    void onWrite(MISC::time_t) override
     {
         ++writes;
-        saved = &grant;
+        if (foreign) check(!root.push(*foreign, 0, {}), "foreign channel rejected");
         if (requestInWrite) {
-            root.port.request(ch);
+            root.scheduler().require(ch, priority);
         }
         if (decline) {
             return;
         }
-        root.port.send(grant, Pdu8{value});
+        root.push(ch, writes, Pdu8{value});
         if (sendTwice) {
-            root.port.send(grant, Pdu8{static_cast<uint8_t>(value + 1u)});
+            root.push(ch, 0, Pdu8{static_cast<uint8_t>(value + 1u)});
         }
     }
 
-    void done(TxResult result)
+    void onDone(uintptr_t id, TxResult result) override
     {
+        lastId = id;
         ++dones;
         last = result;
         if (keepSending) {
-            root.port.request(ch);
+            root.scheduler().require(ch, priority);
         }
         if (tickInDone && transport != nullptr) {
             transport->tick(0);
@@ -150,22 +154,22 @@ void testCoalesce()
     s.request();
     s.request();
     s.request();
-    check(s.ch.state() == St::Queued, "queued after requests");
+    check(s.ch.queued(), "queued after requests");
     t.tick(0);
-    check(t.transmitted() == 1u && s.ch.state() == St::Active, "one frame for three requests");
+    check(t.transmitted() == 1u && t.holds(s), "one frame for three requests");
     check(t.data(0)[0] == 0x11, "frame value");
     s.request();
-    check(s.ch.repeatPending(), "request while active marks repeat");
+    check(s.ch.queued(), "request while active marks repeat");
     t.tick(1);
     check(t.transmitted() == 1u && s.dones == 0, "no second frame while active");
     check(t.complete(0, true), "complete");
     s.request();
     t.tick(2);
     check(s.dones == 1 && s.last == TxResult::Sent, "done sent");
-    check(t.transmitted() == 2u && s.ch.state() == St::Active, "repeat goes in same tick");
+    check(t.transmitted() == 2u && t.holds(s), "repeat goes in same tick");
     check(t.complete(0, true), "complete repeat");
     t.tick(3);
-    check(s.dones == 2 && s.ch.isIdle() && t.idle(), "idle after repeat");
+    check(s.dones == 2 && !s.queued() && t.idle(), "idle after repeat");
 }
 
 void testDecline()
@@ -178,9 +182,9 @@ void testDecline()
     a.request();
     b.request();
     t.tick(0);
-    check(a.writes == 1 && a.dones == 0 && a.ch.isIdle(), "declined channel idle without done");
+    check(a.writes == 1 && a.dones == 0 && !a.queued(), "declined channel idle without done");
     check(t.transmitted() == 0u && t.txSpace() == 1u, "decline keeps slot");
-    check(b.ch.state() == St::Queued, "decline spends tick budget");
+    check(b.ch.queued(), "decline spends tick budget");
     t.tick(1);
     check(t.transmitted() == 1u && t.data(0)[0] == 0xB2, "next channel served next tick");
     check(t.complete(0, true), "complete b");
@@ -197,12 +201,12 @@ void testRequestInWriteDeclined()
     s.requestInWrite = true;
     s.request();
     t.tick(0);
-    check(s.writes == 1 && s.ch.state() == St::Queued, "self request in declined write requeues once");
+    check(s.writes == 1 && s.ch.queued(), "self request in declined write requeues once");
     t.tick(1);
     check(s.writes == 2, "served again next tick");
     s.requestInWrite = false;
     t.tick(2);
-    check(s.writes == 3 && s.ch.isIdle(), "settles when request stops");
+    check(s.writes == 3 && !s.queued(), "settles when request stops");
 }
 
 void testPriority()
@@ -247,7 +251,7 @@ void testRoundRobin()
         check(t.complete(0, true), "rr complete");
     }
     check(seen[0] == 0xA0 && seen[1] == 0xB0 && seen[2] == 0xA0 && seen[3] == 0xB0, "round robin inside level");
-    check(low.ch.state() == St::Queued, "low starves behind busy max level");
+    check(low.ch.queued(), "low starves behind busy max level");
     a.keepSending = false;
     b.keepSending = false;
     for (int i = 0; i < 4; ++i) {
@@ -266,7 +270,7 @@ void testDoneOnlyFromTick()
     s.request();
     t.tick(0);
     check(t.complete(0, false), "complete failed");
-    check(s.dones == 0 && s.ch.state() == St::Active, "no done before tick");
+    check(s.dones == 0 && t.holds(s), "no done before tick");
     t.tick(1);
     check(s.dones == 1 && s.last == TxResult::NotSent, "failed is not sent");
 }
@@ -279,8 +283,8 @@ void testTransmitRefused()
     t.refuseNext();
     s.request();
     t.tick(0);
-    check(t.transmitted() == 0u && s.dones == 1 && s.last == TxResult::NotSent, "refused frame done in same tick");
-    check(s.ch.isIdle() && t.idle(), "refused channel idle");
+    check(t.transmitted() == 0u && s.dones == 0, "refusal has no callback");
+    check(!s.queued() && t.idle(), "refused channel idle");
 }
 
 void testTimeout()
@@ -308,7 +312,7 @@ void testTwoSlots()
     b.request();
     c.request();
     t.tick(0);
-    check(t.transmitted() == 2u && c.ch.state() == St::Queued, "two slots two frames");
+    check(t.transmitted() == 2u && c.ch.queued(), "two slots two frames");
     check(t.complete(t.slotOf(a.ch), true), "complete a");
     t.tick(1);
     check(a.dones == 1 && t.holds(c.ch), "freed slot reused in same tick");
@@ -333,7 +337,7 @@ void testLinkEvents()
     check(root.downs == 1, "down on next tick");
     s.request();
     t.tick(3);
-    check(s.ch.state() == St::Queued && t.transmitted() == 0u, "closed port keeps channel queued");
+    check(s.ch.queued() && t.transmitted() == 0u, "closed port keeps channel queued");
     t.open();
     t.tick(4);
     check(root.ups == 2 && t.transmitted() == 1u, "reopen reports up and sends in same tick");
@@ -350,10 +354,10 @@ void testAbortOnClose()
     a.request();
     b.request();
     t.tick(0);
-    check(a.ch.state() == St::Active && b.ch.state() == St::Queued, "a active b queued");
+    check(t.holds(a) && b.ch.queued(), "a active b queued");
     check(t.close(), "close");
     check(a.dones == 1 && a.last == TxResult::NotSent, "abort delivers not sent");
-    check(b.ch.state() == St::Queued && b.dones == 0, "queued survives close");
+    check(b.ch.queued() && b.dones == 0, "queued survives close");
     check(t.close(), "second close ok");
 }
 
@@ -396,17 +400,17 @@ void testCancel()
     Sender<Port1> s(root, 1);
     s.request();
     s.cancel();
-    check(s.ch.isIdle(), "cancel queued");
+    check(!s.queued(), "cancel queued");
     t.tick(0);
     check(t.transmitted() == 0u && s.dones == 0, "cancelled channel not sent, no done");
     s.request();
     t.tick(1);
     s.request();
     s.cancel();
-    check(s.ch.state() == St::Active && !s.ch.repeatPending(), "cancel active drops repeat only");
+    check(t.holds(s) && !s.ch.queued(), "cancel active drops repeat only");
     check(t.complete(0, true), "complete");
     t.tick(2);
-    check(s.dones == 1 && s.ch.isIdle() && t.transmitted() == 1u, "no repeat after cancel");
+    check(s.dones == 1 && !s.queued() && t.transmitted() == 1u, "no repeat after cancel");
 }
 
 void testDestroyQueued()
@@ -422,9 +426,32 @@ void testDestroyQueued()
     check(t.transmitted() == 0u, "nothing sent");
 }
 
-void testGrantContract()
+void testTokens()
 {
-#ifdef NDEBUG
+    Port2 t;
+    Root<Port2> root(t);
+    Sender<Port2> low(root, 1), urgent(root, 2);
+    low.foreign = &urgent;
+    low.requestInWrite = true;
+    low.request();
+    t.tick(0);
+    check(t.slotChannel(0) == &low && t.slotChannel(1) == &low, "two outstanding frames");
+    urgent.request();
+    urgent.priority = Priority::Max;
+    urgent.request();
+    t.tick(1);
+    check(urgent.writes == 0, "no preemption");
+    check(t.complete(1, true), "complete second");
+    t.tick(2);
+    check(low.lastId == 2 && t.slotChannel(1) == &urgent, "reverse order and promotion");
+    low.cancel();
+    check(t.close(), "close outstanding");
+    check(low.dones == 2 && low.lastId == 1 && urgent.dones == 1 && t.idle(), "exactly once");
+}
+
+void testSendContract()
+{
+
     Port1 t;
     Root<Port1> root(t);
     Sender<Port1> s(root, 0x40);
@@ -435,36 +462,35 @@ void testGrantContract()
     check(t.complete(0, true), "complete");
     t.tick(1);
     Sender<Port1> other(root, 0x50);
-    root.port.send(*s.saved, Pdu8{0x99});
+    root.push(s, 0, Pdu8{0x99});
     check(t.transmitted() == 1u, "send outside write dropped");
-#endif
+
 }
 
 void testUnboundDone()
 {
-    struct Quiet {
+    struct Quiet : TxChannel {
         Root<Port1>& root;
-        TxChannel ch;
+        TxChannel& ch = *this;
         int writes = 0;
         explicit Quiet(Root<Port1>& r)
             : root(r)
         {
-            ch.bind<Quiet, &Quiet::write>(*this, Priority::High);
         }
-        void write(TxGrant& g)
+        void onWrite(MISC::time_t) override
         {
             ++writes;
-            root.port.send(g, Pdu8{0x33});
+            root.push(ch, 0, Pdu8{0x33});
         }
     };
     Port1 t;
     Root<Port1> root(t);
     Quiet q(root);
-    root.port.request(q.ch);
+    root.scheduler().require(q, Priority::High);
     t.tick(0);
     check(t.complete(0, true), "complete");
     t.tick(1);
-    check(q.writes == 1 && q.ch.isIdle(), "channel without done callback");
+    check(q.writes == 1 && !q.queued(), "channel without done callback");
 }
 
 } // namespace
@@ -486,7 +512,8 @@ int main()
     testReentrantTick();
     testCancel();
     testDestroyQueued();
-    testGrantContract();
+    testTokens();
+    testSendContract();
     testUnboundDone();
     std::cout << "sizeof host TxChannel=" << sizeof(TxChannel) << " MockTransport<1>=" << sizeof(Port1) << '\n';
     if (g_fail != 0) {
