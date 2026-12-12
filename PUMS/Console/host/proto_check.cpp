@@ -131,7 +131,12 @@ struct Station {
         : name(makeName(name))
         , node(wire, this->name, app, app, kArpTimeoutMs)
     {
-        check(node.control.setAddress(base::addr_t{address}), "station address");
+        check(node.ncp.assign(base::addr_t{address}), "station address");
+        node.tick(0);
+        check(wire.complete(0, true), "probe completed");
+        node.tick(1);
+        node.tick(51);
+        check(node.base.isReady(), "quiet interval");
     }
 
     ~Station()
@@ -140,7 +145,7 @@ struct Station {
         (void)wire.close();
     }
 
-    void tick(MISC::time_t now) { node.tick(now); }
+    void tick(MISC::time_t now) { node.tick(52 + now); }
 
     Wire wire;
     App app;
@@ -231,14 +236,14 @@ void testLinkLoss()
     now = run(a, b, now, 40);
     check(a.app.ups == 1 && b.app.ups == 1, "connected before loss");
 
-    a.node.control.disableTx();
+    a.node.ncp.stop();
     now = run(a, b, now, 2);
     check(a.app.downs == 1 && a.app.why == hb::Reason::LinkDown, "local tx disabled is link down");
     now = run(a, b, now, 100);
     check(b.app.downs == 1 && b.app.why == hb::Reason::Lost, "peer detects silence");
 
-    a.node.control.enableTx();
-    now = run(a, b, now, 2);
+    check(a.node.ncp.assign(1), "restart");
+    now = run(a, b, now, 55);
     b.node.heart.connect(base::addr_t{0x01});
     now = run(a, b, now, 40);
     check(a.app.ups == 2 && b.app.ups == 2, "reconnect after tx enabled");
@@ -283,7 +288,7 @@ void testSharedTransport()
 
     a.tick(1);
     a.tick(2);
-    check(a.wire.transmitted() == 2u, "unclaimed ncp dropped, arp and hb both answered");
+    check(a.wire.transmitted() == 3u, "malformed probe dropped after startup, arp and hb both answered");
     check(a.node.heart.hasConnection(base::addr_t{0x11}), "incoming connect accepted");
     bool maxFirst = false;
     for (uint8_t slot = 0; slot < 2; ++slot) {

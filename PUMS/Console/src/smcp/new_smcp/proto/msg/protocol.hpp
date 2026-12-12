@@ -292,7 +292,7 @@ private:
 
     void clear() noexcept
     {
-        this->cancel();
+        comm::TxChannel::cancel();
         for (auto& d : _pool) {
             if (d.key.peer == Address::kNone) continue;
             fail(d, Error::Aborted, false);
@@ -330,7 +330,7 @@ private:
             data |= d.pending && !d.token;
         }
         if (data) this->require(Priority::Mid);
-        else this->cancel();
+        else comm::TxChannel::cancel();
     }
 
     void onWrite(Time now) override
