@@ -8,7 +8,6 @@
 
 #include "comm/job.hpp"
 #include "comm/timed_job.hpp"
-#include "comm/job_net.hpp"
 
 #include "comm/frame.hpp"
 #include "comm/proto.hpp"
