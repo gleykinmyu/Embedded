@@ -514,6 +514,8 @@ void testSignedEnumFloat()
     des.value4b(f2);
     des.value8b(d2);
     check(n2 == n && w2 == w && code2 == code, "signed enum");
+    check(code2 == Code::B, "enum representation survives optimized scalar load");
+    check(f2 == 1.0f && d2 == -2.5, "IEEE scalar round trip");
     check(f2 == f && d2 == d, "float values");
 
     uint32_t fbits = 0;

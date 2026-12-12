@@ -23,6 +23,7 @@
 #ifndef BITSERY_DESERIALIZER_H
 #define BITSERY_DESERIALIZER_H
 
+#include <cstring>
 #include "details/serialization_common.h"
 
 namespace bitsery {
@@ -80,7 +81,10 @@ public:
     static_assert(details::IsFundamentalType<T>::value,
                   "Value must be integral, float or enum type.");
     using TValue = typename details::IntegralFromFundamental<T>::TValue;
-    this->_adapter.template readBytes<VSIZE>(reinterpret_cast<TValue&>(v));
+    static_assert(sizeof(TValue) == sizeof(T), "scalar representation");
+    TValue bits{};
+    this->_adapter.template readBytes<VSIZE>(bits);
+    std::memcpy(&v, &bits, sizeof(bits));
   }
 
   /*
