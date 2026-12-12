@@ -233,3 +233,13 @@ $(BUILD)/segment_check.o: $(SMCP_TEST)/segment_check.cpp hub_can.hpp \
 
 clean:
 	rm -rf $(BUILD)
+
+.PHONY: network-check
+NETWORK_FLAGS := -Werror -fno-exceptions -fno-rtti -I$(COMM_TEST)
+network-check: | dirs
+	$(CXX) $(CXXFLAGS) $(NETWORK_FLAGS) network_check.cpp -o $(BUILD)/network_check
+	$(BUILD)/network_check
+	$(CXX) $(CXXFLAGS) $(NETWORK_FLAGS) -O2 -DNDEBUG network_check.cpp -o $(BUILD)/network_rel
+	$(BUILD)/network_rel
+	$(CXX) $(CXXFLAGS) $(NETWORK_FLAGS) -fsanitize=address,undefined -fno-omit-frame-pointer network_check.cpp -o $(BUILD)/network_san
+	$(BUILD)/network_san

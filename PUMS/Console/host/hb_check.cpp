@@ -436,10 +436,10 @@ void testBeatAndLoss()
     Raw ping;
     Raw pong;
     MISC::time_t t = 0;
-    for (uint8_t i = 0; i < 10; ++i) {
+    for (unsigned i = 0; i < 260; ++i) {
         t += 25;
         beat(a, b, t, &ping, &pong);
-        check(ping.view().extra == i && pong.view().extra == i, "seq advances and echoes");
+        check(ping.view().extra == uint8_t(i) && pong.view().extra == uint8_t(i), "seq advances and echoes");
     }
     check(a.ev.ups == 1 && b.ev.ups == 1 && a.ev.downs == 0 && b.ev.downs == 0, "link holds");
 
