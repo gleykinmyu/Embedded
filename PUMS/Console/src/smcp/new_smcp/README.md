@@ -21,15 +21,15 @@ proto/
     can.hpp
     name.hpp              Name, 64 бита, общее имя узла
     base/header.hpp       19 бит: prio 2, route 14, proto 3
-    base/service.hpp      контракт Base: Meta, IUpper, Event
-    base/protocol.hpp     BaseProtocol: порты по Proto, Control, события Up/Down
+    base/service.hpp      контракт Base: Meta, Event
+    base/protocol.hpp     BaseProtocol: регистрация по Proto, Control, события Up/Down
     ncp/header.hpp        Op 3: Probe, Occupied; kId
     arp/header.hpp        полный ARP PDU: Op 8, резерв 2, Name; kId
     arp/resolve.hpp       операция Resolve, IArpListener
-    arp/protocol.hpp      ArpProtocol: очередь поисков, каналы Req и Rep
+    arp/protocol.hpp      ArpProtocol: очередь поисков, общий канал Req и Rep
     fault/header.hpp      detail 8, резерв 2; имя — Name; kId
     hb/pdu.hpp            Header, тела и семь типизированных PDU
-    hb/connection.hpp     соединение HeartBeat: фаза, каналы Ctrl и Beat, сроки
+    hb/connection.hpp     соединение HeartBeat: фаза, ожидающие операции, сроки
     hb/protocol.hpp       HbProtocol: пул соединений, ответы Busy и DisconnectAck
     msg/header.hpp        txn 6, type 1, id 3
     msg/pdu.hpp           Ack, SegAck, Nack, Begin, Data, End
@@ -45,28 +45,28 @@ proto/
 Приложение / службы
    |  команды, операции (Job), Listener
 ArpProtocol                 HbProtocol            листья
-   |  Base::Port<Arp>          |  Base::Port<HeartBeat>
+   |  Proto<Base, Arp>          |  Proto<Base, HeartBeat>
 BaseProtocol                                       сквозной: адрес, Base Header, выбор по Proto
-   |  Transport::Port
+   |  Proto<Driver>
 Transport<Driver>                                  CAN; в тестах MockTransport
 ```
 
-- Base — сквозной сервис датаграмм. `base::Meta`: при передаче — peer (unicast или Broadcast), приоритет берётся из канала (R11); при приёме — peer-отправитель, `broadcast` и `forMe` (dst — свой адрес или Broadcast). `kPayloadBits` = 74. Ключ порта — `base::Proto`, задаётся при компиляции.
+- Base — сквозной сервис датаграмм. `base::Meta`: при передаче — peer (unicast или Broadcast), приоритет фиксирует планировщик до onWrite (R11); при приёме — peer-отправитель, `broadcast` и `forMe` (dst — свой адрес или Broadcast). `kPayloadBits` = 74. Ключ регистрации — `base::Proto`, задаётся при компиляции.
 - Base не фильтрует адрес: кадр, адресованный не этому узлу, тоже уходит верхнему с `forMe = false`. Это место для пассивного контроля конфликта адреса (NCP).
 - Управление Base — отдельный тип `BaseProtocol::Control`: `setAddress` (None или unicast, иначе false), `enableTx` / `disableTx`. Сборщик узла отдаёт его владельцу адреса (позже NCP).
 - События Base — `Up` / `Down` из `base.tick`, никогда изнутри `Control`. Up — линк поднят, адрес unicast, передача разрешена. Смена unicast-адреса при готовности — Down, затем Up.
-- Передача, которую Base не может выполнить (нет адреса, передача запрещена, недопустимый peer), до транспорта не доходит: для канала это «нечего отправлять» (R27).
+- Передача, которую Base не может выполнить (нет адреса, передача запрещена, недопустимый peer), до транспорта не доходит: send возвращает false без onDone (R27).
 - `comm::Priority` совпадает с полем Prio Base Header: `Max` = 0 выигрывает арбитраж. HeartBeat — `Max`, ARP — `Low`.
 - Обычный ARP и HeartBeat уходят только с unicast-адреса. Будущий Probe с `src = None` этим путём не пользуется.
 - Протоколы не регистрируются в `ServiceManager`: у каждого `tick(now)` и `stop()`, их вызывает `Node`. Шаг узла — `transport.tick`, `base.tick`, `arp.tick`, `heart.tick` (R28). Ответы, поставленные из приёма, уходят в том же шаге; передача, поставленная таймером протокола, — на следующем.
-- Остановка узла: `stop` протоколов, `close` транспорта (итоги кадров в полёте доставляются), затем уничтожение.
+- Остановка узла: `stop` протоколов, `close` транспорта (итоги кадров в полёте доставляются), затем доставка оставшихся итогов из tick протоколов и уничтожение сверху вниз.
 
 ### ARP
 
 - Локальное имя принадлежит владельцу узла; протокол хранит ссылку и не копирует имя.
-- Поиск — операция инициатора `arp::Resolve` (наследник `TimedJob`, R22). Итог: Ok с адресом, Timeout или Failed с причиной `NoAddress` (Base не готов при постановке, ушёл в Down или отказал в записи Req) / `Stopped`. Rep с искомым именем завершает все ждущие поиски этого имени, в том числе те, чей Req ещё не записан.
+- Поиск — операция инициатора `arp::Resolve` (наследник `TimedJob`, R22). Итог: Ok с адресом, Timeout или Failed с причиной `NoAddress` (Base не готов при постановке, ушёл в Down или потерял готовность до записи Req) / `Stopped`. Rep с искомым именем завершает все ждущие поиски этого имени, в том числе те, чей Req ещё не записан.
 - Срок — параметр протокола (один на все поиски) и считается от записи Req. Повторов Req нет. Один Req закрывает все незапрошенные поиски одного имени.
-- Req своего имени запрашивает канал Rep; повторные Req склеиваются каналом (R21). `announce()` — Rep без запроса.
+- Один источник Low чередует Rep и Req, если нужны оба. Повторные запросы своего имени объединяются в один Rep. `announce()` ставит такой же ответ. При временном отказе драйвера работа остаётся в очереди. Таймер поиска начинается после принятия Req транспортом.
 - Каждый корректный Rep сообщается Listener-у (`onRep`) прямо из приёма, независимо от операций: таблицы имён ведёт уровень выше. Итог операции приходит позже, из `arp.tick` того же шага; порядок не гарантирован (R22).
 - Отбрасываются: не broadcast, отправитель не unicast, пустое имя, Op вне Req/Rep, обрезанный кадр. Узел с пустым именем не отвечает. `stop` окончательный: дальнейшие `resolve` — Failed(Stopped).
 
@@ -76,7 +76,8 @@ Transport<Driver>                                  CAN; в тестах MockTran
 - `connect(peer, periodMs)` и `close(peer)` ничего не возвращают. Итог — `onConnected(peer, role)` / `onDisconnected(peer, why)` Listener-а из `heart.tick`, никогда изнутри команды. Каждый `connect` и каждый принятый входящий Connect получают ровно один `onDisconnected`. Повторный `connect` к peer с живым соединением ничего не делает.
 - Причины `hb::Reason`: Closed (закрыли сами), PeerClosed, Lost (тишина), Busy (собеседник отказал), Invalid (`periodMs = 0`, peer не unicast или свой), NoSlot, LinkDown (Base не готов или Down), Stopped.
 - Входящий Connect — `onAccept(peer)` прямо из приёма; false или нет свободного слота — ответ Busy.
-- У соединения два канала. Ctrl передаёт Connect, ConnectAck и Disconnect: что писать, решает фаза в момент записи. Beat передаёт Ping у Master и Pong у Slave с последним принятым seq. Busy и DisconnectAck пишет канал протокола из очереди ответов (`kReplies`): соединение завершается по приёму Disconnect и не держит слот до отдачи ответа. Переполненная очередь ответов теряет новый ответ — собеседник завершит соединение по сроку.
+- У HeartBeat один канал Max. Курсор обходит соединения и FIFO ответов Busy/DisconnectAck по кругу. При одновременной потребности в управлении и Ping/Pong соединение чередует их. HbProtocol выбирает PDU по фазе и роли. При отказе драйвера операция остаётся ожидающей. При заполнении FIFO из kReplies ответов новый ответ теряется.
+- Слот соединения можно использовать повторно сразу после завершения автомата. В транспортном токене хранится указатель на HeartBeat. Физический итог старого кадра не меняет новое соединение.
 - Отложенные отказы `connect` ждут `tick` в очереди глубины `Refusals` (параметр шаблона, по умолчанию 4); её переполнение между двумя tick — ошибка вызывающего (assert).
 - Срок тишины взводит ближайший `tick` после команды. Повторов Connect и Disconnect по таймеру нет: потерю закрывает срок.
 - Одновременный `connect` с двух сторон: Master остаётся у меньшего адреса. Сторона с большим адресом, получив Connect, пока свой без ответа, становится Slave с conn собеседника и отвечает ConnectAck; `onAccept` не вызывается, Listener получает `onConnected` с ролью Slave.
@@ -215,7 +216,7 @@ End несёт CRC32 полезного блока. Поля длины нет: 
 
 ## Службы
 
-ConnectionService и DistributionService не добавляют бинарный заголовок и не являются протоколами. Протоколы между собой связаны портами (вложение), службы — ссылками на протоколы и их Listener-ами (использование).
+ConnectionService и DistributionService не добавляют бинарный заголовок и не являются протоколами. Протоколы между собой связаны через `Proto<Lower, Id>` (вложение), службы — ссылками на протоколы и их Listener-ами (использование).
 
 `comm::IService` регистрируется в `ServiceManager` и получает общий `tick(now)`. Это механизм служб, а не протоколов: протоколы тикает `Node` в порядке дерева (R28). Входящие кадры по списку служб не расходятся.
 
