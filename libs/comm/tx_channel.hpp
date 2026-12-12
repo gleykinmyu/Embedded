@@ -28,6 +28,9 @@ enum class TxResult : uint8_t {
 class TxChannel : private mem::ListNode {
     friend class TxScheduler;
     friend class mem::List<TxChannel>;
+#ifndef NDEBUG
+    uint16_t _outstanding = 0;
+#endif
     Priority _queued = Priority::Low;
 
 public:
@@ -38,7 +41,7 @@ public:
     void cancel() noexcept { unlink(); }
 
 protected:
-    ~TxChannel() = default;
+    ~TxChannel() { assert(_outstanding == 0); }
     virtual void onWrite(MISC::time_t) {}
     virtual void onDone(uintptr_t, TxResult) {}
 };
@@ -84,6 +87,7 @@ protected:
         for (auto& queue : _levels) {
             if (auto* ch = queue.popFront()) {
                 _current = ch;
+                _consumed = false;
                 _priority = ch->_queued;
                 ch->onWrite(now);
                 _current = nullptr;
@@ -95,16 +99,28 @@ protected:
 
     bool consume(TxToken token) noexcept
     {
-        if (!_current || token.channel != _current) return false;
+        if (!_current || _consumed || token.channel != _current) return false;
         // Consume before calling the driver, including on refusal.
-        _current = nullptr;
+        _consumed = true;
         return true;
+    }
+
+    void acceptedTx([[maybe_unused]] TxToken token) noexcept
+    {
+        ++_inFlight;
+#ifndef NDEBUG
+        ++token.channel->_outstanding;
+#endif
     }
 
     void completeTx(TxToken token, TxResult result) noexcept
     {
         assert(token.channel && _inFlight);
         --_inFlight;
+#ifndef NDEBUG
+        assert(token.channel->_outstanding);
+        --token.channel->_outstanding;
+#endif
         token.channel->onDone(token.id, result);
     }
 
@@ -113,6 +129,7 @@ protected:
 private:
     mem::List<TxChannel> _levels[kPriorityLevels];
     TxChannel* _current = nullptr;
+    bool _consumed = false;
     Priority _priority = Priority::Low;
 };
 

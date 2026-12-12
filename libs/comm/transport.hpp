@@ -89,7 +89,7 @@ private:
     bool transmitPdu(TxToken token, LinkMeta, const Frame& frame) noexcept
     {
         if (!consume(token) || !self().transmit(token, frame)) return false;
-        ++_inFlight;
+        acceptedTx(token);
         return true;
     }
 

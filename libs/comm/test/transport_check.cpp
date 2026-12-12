@@ -121,6 +121,7 @@ struct Sender : TxChannel {
             return;
         }
         accepted = root.push(*this, writes, Pdu8{value});
+        check(!root.scheduler().idle(), "source active until onWrite returns");
         if (sendTwice) {
             check(!root.push(*this, 0, Pdu8{static_cast<uint8_t>(value + 1u)}), "second send rejected");
         }
@@ -281,6 +282,7 @@ void testTransmitRefused()
     Wire1 t;
     Root<Wire1> root(t);
     Sender<Wire1> s(root, 5);
+    s.sendTwice = true;
     t.refuseNext();
     s.request();
     t.tick(0);

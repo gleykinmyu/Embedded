@@ -44,6 +44,11 @@ public:
     [[nodiscard]] uint16_t conn() const noexcept { return _conn; }
     [[nodiscard]] Reason why() const noexcept { return _why; }
 
+    void pingDone(uint8_t seq) noexcept
+    {
+        if (_expectSeq == seq) _inFlight = false;
+    }
+
     bool pending() const noexcept { return _ctrl || _beat; }
     bool beatDue() const noexcept { return _beat && (!_ctrl || _preferBeat); }
     uint8_t period() const noexcept { return _period; }
@@ -54,6 +59,7 @@ public:
     {
         if (op == Op::Ping) {
             _expectSeq = _seq++;
+            _inFlight = true;
             _expecting = true;
         }
         if (op == Op::Ping || op == Op::Pong) {
@@ -74,6 +80,7 @@ public:
         _period = periodMs;
         _preferBeat = false;
         _seq = 0;
+        _inFlight = false;
         _expectSeq = 0;
         _echo = 0;
         _expecting = false;
@@ -144,7 +151,7 @@ public:
         }
         if (_phase == Phase::Up && _role == Role::Master && _nextPing.timedOut(now)) {
             _nextPing.start(now, _period);
-            _beat = true;
+            _beat = !_inFlight;
         }
     }
 
@@ -249,6 +256,7 @@ private:
     Phase _phase = Phase::Free;
     Role _role = Role::Slave;
     Reason _why = Reason::Closed;
+    bool _inFlight = false;
     bool _expecting = false;
     bool _reportedUp = false;
 };

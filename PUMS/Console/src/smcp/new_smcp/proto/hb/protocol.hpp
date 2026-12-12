@@ -244,11 +244,22 @@ private:
         schedule();
     }
 
+    void onDone(uintptr_t id, comm::TxResult) override
+    {
+        if (!id) return;
+        auto* slot = findLive(base::addr_t{static_cast<uint8_t>(id)});
+        if (slot && slot->role() == Role::Master && slot->conn() == static_cast<uint16_t>(id >> 8))
+            slot->pingDone(static_cast<uint8_t>(id >> 24));
+    }
+
     void writeConnection(Slot& slot) noexcept
     {
         const Conn conn{slot.conn()};
         const auto write = [&](const auto& pdu) {
-            if (this->send({slot.peer()}, pdu)) slot.accepted(pdu.kOp);
+            const uintptr_t id = pdu.kOp == Op::Ping
+                ? (uintptr_t(slot.sequence()) << 24) | (uintptr_t(slot.conn()) << 8) | slot.peer().v
+                : 0;
+            if (this->send({slot.peer()}, pdu, id)) slot.accepted(pdu.kOp);
         };
         if (slot.beatDue()) {
             const Ping beat{conn, slot.sequence()};

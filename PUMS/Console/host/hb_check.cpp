@@ -458,6 +458,25 @@ void testBeatAndLoss()
     check(a.occupied() == 0 && a.hb.available() == 2 && b.hb.available() == 2, "slots free");
 }
 
+void testDelayedPing()
+{
+    Node<> a(kA), b(kB);
+    a.tick(0);
+    b.tick(0);
+    handshake(a, b, 0);
+    a.tick(25);
+    a.tick(26);
+    a.tick(50);
+    a.tick(51);
+    check(a.occupied() == 1, "one physical ping per connection");
+    check(pump(a, &b) == 1, "delayed ping");
+    b.tick(52);
+    check(pump(b, &a) == 1, "delayed pong");
+    a.tick(53);
+    a.tick(76);
+    check(a.hb.isUp(kB), "delayed physical ping did not supersede itself");
+}
+
 void testStalePong()
 {
     Node<> a(kA);
@@ -1005,6 +1024,7 @@ int main()
     testFrames();
     testEstablish();
     testBeatAndLoss();
+    testDelayedPing();
     testStalePong();
     testClose();
     testRefusals();
