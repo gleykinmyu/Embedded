@@ -3,7 +3,6 @@
 #include <cassert>
 #include <cstdint>
 
-#include "comm/tx_channel.hpp"
 #include "ms_timer.hpp"
 #include "smcp/new_smcp/proto/base/service.hpp"
 #include "smcp/new_smcp/proto/hb/pdu.hpp"
@@ -45,6 +44,27 @@ public:
     [[nodiscard]] uint16_t conn() const noexcept { return _conn; }
     [[nodiscard]] Reason why() const noexcept { return _why; }
 
+    bool pending() const noexcept { return _ctrl || _beat; }
+    bool beatDue() const noexcept { return _beat && (!_ctrl || _preferBeat); }
+    uint8_t period() const noexcept { return _period; }
+    uint8_t sequence() const noexcept { return _role == Role::Master ? _seq : _echo; }
+
+    // Only advance the ping sequence once the driver has accepted the frame.
+    void accepted(Op op) noexcept
+    {
+        if (op == Op::Ping) {
+            _expectSeq = _seq++;
+            _expecting = true;
+        }
+        if (op == Op::Ping || op == Op::Pong) {
+            _beat = false;
+            _preferBeat = false;
+        } else {
+            _ctrl = false;
+            _preferBeat = true;
+        }
+    }
+
     void open(Role role, base::addr_t peer, uint16_t conn, uint8_t periodMs) noexcept
     {
         assert(_phase == Phase::Free && periodMs != 0u);
@@ -52,6 +72,7 @@ public:
         _peer = peer;
         _conn = conn;
         _period = periodMs;
+        _preferBeat = false;
         _seq = 0;
         _expectSeq = 0;
         _echo = 0;
@@ -154,6 +175,7 @@ public:
         if (_phase != Phase::Connecting || _role != Role::Master || conn != _conn) {
             return;
         }
+        _ctrl = false;
         _phase = Phase::Up;
         armWatch(now);
         _nextPing.start(now, _period);
@@ -211,75 +233,6 @@ private:
     void armWatch(MISC::time_t now) noexcept
     {
         _deadline.start(now, static_cast<MISC::time_t>(_period) * static_cast<MISC::time_t>(kMissLimit));
-    }
-
-public:
-    bool pending() const noexcept { return _ctrl || _beat; }
-
-    template<class Send>
-    void write(Send send) noexcept
-    {
-        if (_beat && (!_ctrl || _preferBeat)) {
-            _beat = !writeBeat(send);
-            _preferBeat = false;
-        } else {
-            _ctrl = !writeCtrl(send);
-            _preferBeat = true;
-        }
-    }
-
-private:
-    template<class Send>
-    bool writeCtrl(Send send) noexcept
-    {
-        switch (_phase) {
-        case Phase::Connecting:
-            if (_role == Role::Master) {
-                ConnectPdu pdu{};
-                pdu.body.conn.conn = _conn;
-                pdu.body.periodMs = _period;
-                return send(pdu);
-            }
-            [[fallthrough]];
-        case Phase::Up:
-            if (_role == Role::Slave) {
-                ConnectAckPdu pdu{};
-                pdu.body.conn = _conn;
-                return send(pdu);
-            }
-            return true;
-        case Phase::Closing: {
-            DisconnectPdu pdu{};
-            pdu.body.conn = _conn;
-            return send(pdu);
-        }
-        case Phase::Free:
-        case Phase::Ended:
-            return true;
-        }
-        return true;
-    }
-
-    template<class Send>
-    bool writeBeat(Send send) noexcept
-    {
-        if (_phase != Phase::Up) {
-            return true;
-        }
-        if (_role == Role::Slave) {
-            PongPdu pdu{};
-            pdu.body.conn.conn = _conn;
-            pdu.body.seq = _echo;
-            return send(pdu);
-        }
-        PingPdu pdu{};
-        pdu.body.conn.conn = _conn;
-        pdu.body.seq = _seq;
-        if (!send(pdu)) return false;
-        _expectSeq = _seq;
-        _expecting = true;
-        _seq = static_cast<uint8_t>(_seq + 1u);
-        return true;
     }
 
     bool _ctrl = false;

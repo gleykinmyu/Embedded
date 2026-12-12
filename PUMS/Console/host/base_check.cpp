@@ -77,11 +77,11 @@ struct Upper : comm::Proto<BaseT, Key> {
     Upper(BaseT& b, Priority prio)
         : comm::Proto<BaseT, Key>(b)
     {
-        bindChannel(prio);
+        setPriority(prio);
     }
 
     Priority priority;
-    void bindChannel(Priority prio) { priority = prio; }
+    void setPriority(Priority prio) { priority = prio; }
     void request() { this->require(priority); }
     BaseT& baseService() { return this->_lower; }
 
@@ -182,6 +182,27 @@ bool inject(Node& n, base::Route route, base::Proto proto, const Pdu& pdu)
     return n.wire.inject(raw, writer.adapter().writtenBytesCount());
 }
 
+void testRegistration()
+{
+    Wire wire;
+    BaseT baseLayer(wire);
+    HbUpper heartbeat(baseLayer, Priority::Max);
+    {
+        ArpUpper arp(baseLayer, Priority::Low);
+        BaseT::Upper* endpoints[] = {&arp, &heartbeat};
+        check(endpoints[0]->protoId() == base::Proto::Arp &&
+              endpoints[1]->protoId() == base::Proto::HeartBeat, "shared typed endpoints");
+        arp.request();
+    }
+    check(wire.idle(), "detach unlinks pending request");
+    ArpUpper replacement(baseLayer, Priority::Low);
+    BaseT::Control control(baseLayer);
+    check(control.setAddress(kSelf), "address for replacement");
+    wire.tick(0);
+    baseLayer.tick(0);
+    check(replacement.ups == 1 && heartbeat.ups == 1, "registration reused");
+}
+
 void testFrameImage()
 {
     Node n;
@@ -198,7 +219,7 @@ void testFrameImage()
     n.tick(2);
     check(n.arpUp.dones == 1 && n.arpUp.last == TxResult::Sent, "arp done from transport");
 
-    n.arpUp.bindChannel(Priority::Max);
+    n.arpUp.setPriority(Priority::Max);
     n.arpUp.request();
     n.tick(3);
     check(n.wire.data(0)[0] == 0x3F && n.wire.data(0)[1] == 0x81, "arp prio Max from channel");
@@ -365,6 +386,7 @@ void testEvents()
 
 int main()
 {
+    testRegistration();
     testFrameImage();
     testReceive();
     testRefusedTx();

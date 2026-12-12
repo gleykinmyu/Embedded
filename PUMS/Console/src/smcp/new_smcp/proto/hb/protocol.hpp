@@ -237,28 +237,38 @@ private:
             } else {
                 auto& slot = *_slots.at(i);
                 if (!slot.pending()) continue;
-                slot.write([&](const auto& pdu) { return this->send({slot.peer()}, pdu); });
+                writeConnection(slot);
             }
             break;
         }
         schedule();
     }
 
+    void writeConnection(Slot& slot) noexcept
+    {
+        const Conn conn{slot.conn()};
+        const auto write = [&](const auto& pdu) {
+            if (this->send({slot.peer()}, pdu)) slot.accepted(pdu.kOp);
+        };
+        if (slot.beatDue()) {
+            const Ping beat{conn, slot.sequence()};
+            if (slot.role() == Role::Master) write(PingPdu{beat});
+            else write(PongPdu{beat});
+        } else if (slot.phase() == Phase::Closing) {
+            write(DisconnectPdu{conn});
+        } else if (slot.role() == Role::Slave) {
+            write(ConnectAckPdu{conn});
+        } else {
+            write(ConnectPdu{{conn, slot.period()}});
+        }
+    }
+
     bool writeReply() noexcept
     {
-        const Reply head = _replies[0];
-        Conn body{};
-        body.conn = head.conn;
-        const base::Meta meta{head.peer};
-        if (head.op == Op::Busy) {
-            BusyPdu pdu{};
-            pdu.body = body;
-            return this->send(meta, pdu);
-        } else {
-            DisconnectAckPdu pdu{};
-            pdu.body = body;
-            return this->send(meta, pdu);
-        }
+        const Reply& head = _replies[0];
+        const Conn body{head.conn};
+        if (head.op == Op::Busy) return this->send({head.peer}, BusyPdu{body});
+        return this->send({head.peer}, DisconnectAckPdu{body});
     }
 
     void onEvent(base::Event event) override
