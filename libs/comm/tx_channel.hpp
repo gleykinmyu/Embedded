@@ -3,7 +3,6 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
-#include <type_traits>
 
 #include "mem/list.hpp"
 #include "ms_timer.hpp"
@@ -30,12 +29,14 @@ class TxChannel : private mem::ListNode {
     friend class TxScheduler;
     friend class mem::List<TxChannel>;
     Priority _queued = Priority::Low;
+
 public:
     TxChannel() = default;
     TxChannel(const TxChannel&) = delete;
     TxChannel& operator=(const TxChannel&) = delete;
     bool queued() const noexcept { return linked(); }
     void cancel() noexcept { unlink(); }
+
 protected:
     ~TxChannel() = default;
     virtual void onWrite(MISC::time_t) {}
@@ -46,6 +47,11 @@ struct TxToken {
     TxChannel* channel = nullptr;
     uintptr_t id = 0;
 };
+
+#if UINTPTR_MAX == UINT32_MAX
+static_assert(sizeof(TxChannel) <= 16);
+static_assert(sizeof(TxToken) == 8);
+#endif
 
 class TxScheduler {
 public:
@@ -90,6 +96,7 @@ protected:
     bool consume(TxToken token) noexcept
     {
         if (!_current || token.channel != _current) return false;
+        // Consume before calling the driver, including on refusal.
         _current = nullptr;
         return true;
     }

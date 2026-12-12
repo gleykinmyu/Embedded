@@ -3,15 +3,16 @@
 #include <cstddef>
 #include <type_traits>
 
-namespace comm { template<class Lower> class IProto; }
-
 namespace comm {
+
+template<class Lower> class IProto;
 
 template <class S, class = void>
 struct IsService : std::false_type {};
 
 template <class S>
-struct IsService<S, std::void_t<typename S::Meta, typename S::Upper, decltype(S::kPayloadBits)>>
+struct IsService<S, std::void_t<typename S::Meta, typename S::Upper, typename S::Event,
+                                typename S::ProtoId, decltype(S::kPayloadBits)>>
     : std::bool_constant<std::is_same_v<IProto<S>, typename S::Upper>
                          && std::is_convertible_v<decltype(S::kPayloadBits), std::size_t>> {};
 

@@ -7,7 +7,7 @@
 
 #include "comm/flag_guard.hpp"
 #include "comm/tx_channel.hpp"
-#include "comm/upper.hpp"
+#include "comm/proto.hpp"
 #include "ms_timer.hpp"
 
 namespace comm {
@@ -68,7 +68,7 @@ protected:
      */
     void abort() noexcept
     {
-        assert(!_servicing.locked());
+        if (_servicing.locked()) return;
         assert(!self().isOpen());
         std::lock_guard<FlagGuard> guard(_servicing);
         serviceTxDone();

@@ -1,6 +1,6 @@
 /**
  * @file new_smcp/proto/base/service.hpp
- * @brief Контракт сервиса Base: метаданные, события  (R5, R13, R25).
+ * @brief Контракт сервиса Base: метаданные, события (R5, R13, R25).
  *
  * Протоколы над Base зависят от этого контракта, а не от BaseProtocol.
  * Бюджет кадра — base::kPayloadBits из header.hpp.
@@ -10,7 +10,7 @@
 
 #include <cstdint>
 
-#include "comm/upper.hpp"
+#include "comm/proto.hpp"
 #include "smcp/new_smcp/proto/base/header.hpp"
 
 namespace smcp::proto::base {

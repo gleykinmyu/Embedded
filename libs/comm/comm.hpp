@@ -11,7 +11,7 @@
 #include "comm/job_net.hpp"
 
 #include "comm/frame.hpp"
-#include "comm/upper.hpp"
+#include "comm/proto.hpp"
 #include "comm/contract.hpp"
 #include "comm/iservice.hpp"
 

@@ -55,7 +55,11 @@ public:
     }
 
     /** Снять поиск: Aborted на ближайшем tick. Свободная или чужая операция — ничего. */
-    void cancel(Resolve& op) noexcept { (void)_ops.cancel(op); }
+    void cancel(Resolve& op) noexcept
+    {
+        (void)_ops.cancel(op);
+        schedule();
+    }
 
     /** Rep своим именем без запроса (например, когда NCP перешёл в Ready). */
     void announce() noexcept
@@ -69,7 +73,7 @@ public:
     /** Таймауты поисков и доставка итогов. После tick Base (R28). */
     void tick(MISC::time_t now) noexcept { _ops.tick(now); }
 
-    /** Окончательно: поиски Failed(Stopped) на tick, каналы сняты. */
+    /** Окончательно: поиски Failed(Stopped) на tick, запрос передачи снят. */
     void stop() noexcept
     {
         _stopped = true;
@@ -79,7 +83,6 @@ public:
     }
 
 private:
-
     struct Ops : comm::TimedJobList<Resolve> {
         using comm::TimedJobList<Resolve>::TimedJobList;
         using comm::TimedJobList<Resolve>::start;
@@ -125,8 +128,11 @@ private:
         return this->send(base::Meta{base::addr_t::kBroadcast}, pdu);
     }
 
-    bool _reply = false;
-    bool _preferReply = true;
+    void schedule() noexcept
+    {
+        if (_reply || _ops.nextQueued()) this->require(comm::Priority::Low);
+        else comm::TxChannel::cancel();
+    }
 
     void onWrite(MISC::time_t now) noexcept override
     {
@@ -137,7 +143,7 @@ private:
             writeReq(now);
             _preferReply = true;
         }
-        if (_reply || _ops.nextQueued()) this->require(comm::Priority::Low);
+        schedule();
     }
 
     void writeReq(MISC::time_t now) noexcept
@@ -204,6 +210,7 @@ private:
             }
             return false;
         });
+        schedule();
         _listener.onRep(name, peer);
     }
 
@@ -220,6 +227,8 @@ private:
     const Name& _name;
     IArpListener& _listener;
     Ops _ops;
+    bool _reply = false;
+    bool _preferReply = true;
     bool _stopped = false;
 };
 

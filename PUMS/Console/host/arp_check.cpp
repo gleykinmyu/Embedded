@@ -404,6 +404,26 @@ void testManySearches()
     }
 }
 
+void testSharedSource()
+{
+    Node n;
+    n.ready();
+    n.resolve(n.app.op1, "ABCDEFGH");
+    n.arp.announce();
+    n.wire.refuseNext();
+    n.tick(1);
+    check(n.wire.transmitted() == 0 && n.app.done1 == 0, "driver refusal keeps work pending");
+    n.tick(2);
+    check(n.slotOp(arp::Op::Req, n.app.op1.name), "request gets next turn");
+    check(pump(n, nullptr), "request sent");
+    n.tick(3);
+    check(n.slotOp(arp::Op::Rep, n.name), "refused reply retried");
+    check(pump(n, nullptr), "reply sent");
+    n.arp.cancel(n.app.op1);
+    n.tick(4);
+    check(n.wire.idle() && n.app.done1 == 1, "no duplicate after retry");
+}
+
 void testReply()
 {
     Node n;
@@ -560,6 +580,7 @@ int main()
     testTimeoutFromWrite();
     testRefusals();
     testManySearches();
+    testSharedSource();
     testReply();
     testNoName();
     testListener();

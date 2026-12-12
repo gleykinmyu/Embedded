@@ -128,6 +128,8 @@ BASE_CHECK := $(BUILD)/base_check
 BASE_IMPL := \
 	$(ROOT)/src/smcp/new_smcp/proto/base/protocol.hpp \
 	$(ROOT)/src/smcp/new_smcp/proto/base/service.hpp \
+	$(EMBEDDED)/libs/comm/proto.hpp \
+	$(EMBEDDED)/libs/comm/tx_slot.hpp \
 	$(EMBEDDED)/libs/comm/transport.hpp \
 	$(EMBEDDED)/libs/comm/tx_channel.hpp \
 	$(EMBEDDED)/libs/comm/contract.hpp \
