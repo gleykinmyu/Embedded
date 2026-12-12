@@ -22,6 +22,7 @@
 #include <type_traits>
 
 #include "comm/contract.hpp"
+#include "smcp/new_smcp/proto/ncp/header.hpp"
 #include "comm/frame.hpp"
 #include "comm/transport.hpp"
 #include "comm/tx_channel.hpp"
@@ -85,6 +86,7 @@ public:
     }
 
     base::addr_t address() const noexcept { return _address; }
+    bool linkUp() const noexcept { return _linkUp; }
     bool isReady() const noexcept { return _linkUp && _address.isUnicast() && _txEnabled; }
 
 private:
@@ -93,12 +95,21 @@ private:
     bool transmitPdu(comm::TxToken token, const Meta& meta, const Pdu& pdu) noexcept
     {
         static_assert(static_cast<uint8_t>(Key) < kKeys);
-        if (!admits(meta.peer)) return false;
+
         base::Header hdr{};
         hdr.prio = static_cast<base::Priority>(scheduler().priority());
         hdr.route.dst = meta.peer;
         hdr.route.src = _address;
         hdr.proto = Key;
+        if constexpr (Key == ProtoId::Ncp) {
+            static_assert(std::is_same_v<Pdu, ncp::Header>);
+            if (!_linkUp || !_address.isUnicast()) return false;
+            if (pdu.op == ncp::Op::Probe && !_txEnabled) {
+                hdr.route = {_address, base::addr_t::kNone};
+            } else if (pdu.op == ncp::Op::Occupied && _txEnabled) {
+                hdr.route.dst = base::addr_t::kBroadcast;
+            } else return false;
+        } else if (!admits(meta.peer)) return false;
         return this->forward(token, {}, comm::Frame{hdr, pdu});
     }
 
@@ -169,6 +180,12 @@ private:
         if (reader.adapter().error() != bitsery::ReaderError::NoError) {
             return;
         }
+        auto* ncp = _uppers[static_cast<uint8_t>(ProtoId::Ncp)];
+        if (ncp && _address.isUnicast() && hdr.route.src == _address) {
+            ncp->onEvent(Event::OwnSource);
+            return;
+        }
+        if (ncp && hdr.proto != ProtoId::Ncp && !isReady()) return;
         Upper* upper = _uppers[static_cast<uint8_t>(hdr.proto)];
         if (upper == nullptr) {
             return;

@@ -30,6 +30,7 @@ struct Meta {
 enum class Event : uint8_t {
     Up,
     Down,
+    OwnSource, // only delivered to NCP
 };
 
 } // namespace smcp::proto::base
