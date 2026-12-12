@@ -2,15 +2,6 @@
  * @file new_smcp/proto/base/protocol.hpp
  * @brief BaseProtocol — сквозной сервис датаграмм SMCP: адрес, Base Header, выбор по Proto.
  *
- * Сервис: Meta = base::Meta, Upper = base::IUpper, kPayloadBits = 74 (R14).
- * Верхний подключается портом Port<Proto> (R24). Своей очереди нет: канал
- * верхнего уходит в порт транспорта (R9), приоритет Base Header — приоритет канала (R11).
- *
- * Недопустимая передача — свой адрес не unicast, передача запрещена, peer не unicast
- * и не Broadcast, peer равен своему адресу — до транспорта не доходит: по R27 это
- * «нечего отправлять», канал возвращается в Idle без Done. Состояние могло смениться
- * между request и Write, поэтому это не нарушение контракта.
- *
  * Приём: Base Header, затем верхний по Proto с тем же Reader. Фильтра по адресу нет:
  * будущий пассивный контроль конфликта адреса (NCP) видит и чужие кадры.
  *
@@ -47,24 +38,26 @@ static_assert(static_cast<uint8_t>(comm::Priority::Mid)  == static_cast<uint8_t>
 static_assert(static_cast<uint8_t>(comm::Priority::Low)  == static_cast<uint8_t>(base::Priority::Low));
 
 template <typename Lower>
-class BaseProtocol : private comm::ILinkUpper {
+class BaseProtocol : private comm::Proto<Lower> {
     static_assert(comm::IsService<Lower>::value, "BaseProtocol: lower is not a service");
-    static_assert(std::is_same_v<typename Lower::Upper, comm::ILinkUpper>, "BaseProtocol: lower is not a transport");
     static_assert(Lower::kPayloadBits >= CanLimits::kFrameBits, "BaseProtocol: SMCP frame needs a CAN-sized frame");
 
 public:
     using Meta = base::Meta;
-    using Upper = base::IUpper;
+    using Upper = comm::IProto<BaseProtocol>;
+    using ProtoId = base::Proto;
+    using Event = base::Event;
+    using comm::Proto<Lower>::scheduler;
     static constexpr std::size_t kPayloadBits = base::kPayloadBits;
     static constexpr uint8_t kKeys = base::Header::kProtoMax + 1u;
 
     explicit BaseProtocol(Lower& lower) noexcept
-        : _lower(lower, *this)
+        : comm::Proto<Lower>(lower)
     {}
 
     ~BaseProtocol()
     {
-        for (const base::IUpper* upper : _uppers) {
+        for (const Upper* upper : _uppers) {
             assert(upper == nullptr);
             (void)upper;
         }
@@ -91,52 +84,25 @@ public:
         }
     }
 
-    template <base::Proto Key>
-    class Port {
-        static constexpr uint8_t kIndex = static_cast<uint8_t>(Key);
-        static_assert(kIndex <= base::Header::kProtoMax, "BaseProtocol::Port: proto");
+    base::addr_t address() const noexcept { return _address; }
+    bool isReady() const noexcept { return _linkUp && _address.isUnicast() && _txEnabled; }
 
-    public:
-        Port(BaseProtocol& base, base::IUpper& upper) noexcept
-            : _base(base)
-        {
-            _base.attach(kIndex, upper);
-        }
+private:
+    template<class, auto> friend class comm::Proto;
+    template<ProtoId Key, class Pdu>
+    bool transmitPdu(comm::TxToken token, const Meta& meta, const Pdu& pdu) noexcept
+    {
+        static_assert(static_cast<uint8_t>(Key) < kKeys);
+        if (!admits(meta.peer)) return false;
+        base::Header hdr{};
+        hdr.prio = static_cast<base::Priority>(scheduler().priority());
+        hdr.route.dst = meta.peer;
+        hdr.route.src = _address;
+        hdr.proto = Key;
+        return this->forward(token, {}, comm::Frame{hdr, pdu});
+    }
 
-        ~Port() { _base.detach(kIndex); }
-
-        Port(const Port&) = delete;
-        Port& operator=(const Port&) = delete;
-
-        void request(comm::TxChannel& ch) noexcept { _base._lower.request(ch); }
-        void cancel(comm::TxChannel& ch) noexcept { _base._lower.cancel(ch); }
-
-        /** Только внутри Write по выданному разрешению (R27). Недопустимый peer — кадр не уходит. */
-        template <typename Pdu>
-        void send(comm::TxGrant& grant, const base::Meta& meta, const Pdu& pdu) noexcept
-        {
-            static_assert(comm::pduFitsKey<Pdu, Key>(), "BaseProtocol::Port: PDU belongs to another proto");
-            if (!_base.admits(meta.peer)) {
-                return;
-            }
-            base::Header hdr{};
-            hdr.prio = static_cast<base::Priority>(static_cast<uint8_t>(grant.priority()));
-            hdr.route.dst = meta.peer;
-            hdr.route.src = _base._address;
-            hdr.proto = Key;
-            const comm::Frame frame{hdr, pdu};
-            _base._lower.send(grant, frame);
-        }
-
-        [[nodiscard]] base::addr_t address() const noexcept { return _base._address; }
-
-        /** Текущий признак готовности; событие о его смене придёт из tick. */
-        [[nodiscard]] bool isReady() const noexcept { return _base.isReady(); }
-
-    private:
-        BaseProtocol& _base;
-    };
-
+public:
     /** Часть управления (R17). Команды меняют состояние; события — из следующего tick. */
     class Control {
     public:
@@ -165,7 +131,6 @@ public:
     };
 
 private:
-    [[nodiscard]] bool isReady() const noexcept { return _linkUp && _address.isUnicast() && _txEnabled; }
 
     [[nodiscard]] bool admits(base::addr_t peer) const noexcept
     {
@@ -178,17 +143,19 @@ private:
         return peer.isUnicast() && peer != _address;
     }
 
-    void attach(uint8_t index, base::IUpper& upper) noexcept
+    void attach(ProtoId id, Upper& upper) noexcept
     {
+        const auto index = static_cast<uint8_t>(id);
+        assert(index < kKeys);
         assert(_uppers[index] == nullptr);
         _uppers[index] = &upper;
     }
 
-    void detach(uint8_t index) noexcept { _uppers[index] = nullptr; }
+    void detach(ProtoId id) noexcept { _uppers[static_cast<uint8_t>(id)] = nullptr; }
 
     void report(base::Event event)
     {
-        for (base::IUpper* upper : _uppers) {
+        for (Upper* upper : _uppers) {
             if (upper != nullptr) {
                 upper->onEvent(event);
             }
@@ -202,7 +169,7 @@ private:
         if (reader.adapter().error() != bitsery::ReaderError::NoError) {
             return;
         }
-        base::IUpper* upper = _uppers[static_cast<uint8_t>(hdr.proto)];
+        Upper* upper = _uppers[static_cast<uint8_t>(hdr.proto)];
         if (upper == nullptr) {
             return;
         }
@@ -213,10 +180,9 @@ private:
     }
 
     /** Приходит изнутри tick транспорта; верхним сообщает только tick Base. */
-    void onLink(comm::LinkEvent event) override { _linkUp = event == comm::LinkEvent::Up; }
+    void onEvent(comm::LinkEvent event) override { _linkUp = event == comm::LinkEvent::Up; }
 
-    typename Lower::Port _lower;
-    base::IUpper* _uppers[kKeys]{};
+    Upper* _uppers[kKeys]{};
     base::addr_t _address = base::addr_t::kNone;
     bool _txEnabled = true;
     bool _linkUp = false;

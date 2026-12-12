@@ -1,45 +1,3 @@
-/**
- * @file new_smcp/proto/hb/connection.hpp
- * @brief Connection — контекст одного соединения HeartBeat в пуле HbProtocol.
- *
- * Внутренний тип протокола: наружу не отдаётся, соединение адресуется по peer.
- * Listener-у ничего не сообщает: HbProtocol::tick читает takeUp() и фазу Ended.
- *
- * Два канала, оба Priority::Max, привязаны один раз в конструкторе и живут в слоте
- * постоянно: слот можно отдать новому соединению, пока кадр старого ещё у драйвера.
- * Что писать, решают фаза и роль в момент Write; свободный или завершённый слот
- * ничего не пишет (R27). Повторная потребность — request, запросы склеиваются (R21).
- *   Ctrl: Connect (Master, Connecting), ConnectAck (Slave, Connecting и Up),
- *         Disconnect (Closing).
- *   Beat: Ping (Master, Up) — seq ожидаемого Pong запоминается здесь;
- *         Pong (Slave, Up) — последний принятый seq.
- * Busy и DisconnectAck пишет канал протокола: ответ не занимает слот.
- *
- * Итог кадра (Sent / NotSent) автомат не двигает (R12): Done каналам не нужен.
- * Повтора Connect и Disconnect по таймеру нет: их потерю закрывает срок.
- *
- * Срок тишины — kMissLimit периодов. После open и close он не взведён: команды
- * не знают времени, срок взводит ближайший tick.
- *
- * Phase       | Role   | Событие        | Условие              | Дальше
- * Free        | —      | open           |                      | Connecting
- * Connecting  | Master | Connect        | peer < свой адрес    | Slave с conn собеседника, ConnectAck
- * Connecting  | Master | ConnectAck     | тот же conn          | Up, срок и период Ping от приёма
- * Connecting  | Master | Busy           | тот же conn          | Ended(Busy)
- * Connecting  | Slave  | Ping           | тот же conn          | Up (S1), срок от приёма, Pong
- * Up          | Slave  | Ping           | тот же conn          | срок от приёма, Pong
- * Up          | Master | Pong           | seq последнего Ping  | срок от приёма
- * Up          | Slave  | Connect        | тот же conn          | ConnectAck ещё раз, срок не двигать
- * Connecting, Up | —   | close          |                      | Closing, Beat снят
- * Connecting, Up | —   | Disconnect     | тот же conn          | Ended(PeerClosed)
- * Closing     | —      | Disconnect     | тот же conn          | Ended(Closed): закрывают обе стороны
- * Closing     | —      | DisconnectAck  | тот же conn          | Ended(Closed)
- * Closing     | —      | срок           |                      | Ended(Closed)
- * Connecting, Up | —   | срок           |                      | Ended(Lost)
- * живая       | —      | end            | Down Base, stop      | Ended(why)
- * Ended       | —      | release        | итог сообщён         | Free
- */
-
 #pragma once
 
 #include <cassert>
@@ -67,17 +25,11 @@ enum class Reason : uint8_t {
     Stopped,    ///< протокол остановлен
 };
 
-template <typename Port>
 class Connection {
 public:
     enum class Phase : uint8_t { Free, Connecting, Up, Closing, Ended };
 
-    explicit Connection(Port& port) noexcept
-        : _port(port)
-    {
-        _ctrl.bind<Connection, &Connection::writeCtrl>(*this, comm::Priority::Max);
-        _beat.bind<Connection, &Connection::writeBeat>(*this, comm::Priority::Max);
-    }
+    Connection() = default;
 
     Connection(const Connection&) = delete;
     Connection& operator=(const Connection&) = delete;
@@ -108,7 +60,7 @@ public:
         _deadline.stop();
         _nextPing.stop();
         _phase = Phase::Connecting;
-        _port.request(_ctrl);
+        _ctrl = true;
     }
 
     void close() noexcept
@@ -120,8 +72,8 @@ public:
         _expecting = false;
         _nextPing.stop();
         _deadline.stop();
-        _port.cancel(_beat);
-        _port.request(_ctrl);
+        _beat = false;
+        _ctrl = true;
     }
 
     /** Завершить без кадров. Кадр, уже отданный драйверу, доотправляется. */
@@ -134,8 +86,8 @@ public:
         _why = why;
         _deadline.stop();
         _nextPing.stop();
-        _port.cancel(_ctrl);
-        _port.cancel(_beat);
+        _ctrl = false;
+        _beat = false;
     }
 
     void release() noexcept
@@ -171,7 +123,7 @@ public:
         }
         if (_phase == Phase::Up && _role == Role::Master && _nextPing.timedOut(now)) {
             _nextPing.start(now, _period);
-            _port.request(_beat);
+            _beat = true;
         }
     }
 
@@ -186,14 +138,14 @@ public:
         _conn = conn;
         _period = periodMs;
         _deadline.stop();
-        _port.request(_ctrl);
+        _ctrl = true;
     }
 
     /** Повторный Connect с тем же conn. Срок не двигается. */
     void onConnect() noexcept
     {
         if (_role == Role::Slave && (_phase == Phase::Connecting || _phase == Phase::Up)) {
-            _port.request(_ctrl);
+            _ctrl = true;
         }
     }
 
@@ -223,7 +175,7 @@ public:
         _phase = Phase::Up;
         armWatch(now);
         _echo = body.seq;
-        _port.request(_beat);
+        _beat = true;
     }
 
     void onPong(const Ping& body, MISC::time_t now) noexcept
@@ -261,13 +213,24 @@ private:
         _deadline.start(now, static_cast<MISC::time_t>(_period) * static_cast<MISC::time_t>(kMissLimit));
     }
 
-    template <typename Pdu>
-    void send(comm::TxGrant& grant, const Pdu& pdu) noexcept
+public:
+    bool pending() const noexcept { return _ctrl || _beat; }
+
+    template<class Send>
+    void write(Send send) noexcept
     {
-        _port.send(grant, base::Meta{_peer}, pdu);
+        if (_beat && (!_ctrl || _preferBeat)) {
+            _beat = !writeBeat(send);
+            _preferBeat = false;
+        } else {
+            _ctrl = !writeCtrl(send);
+            _preferBeat = true;
+        }
     }
 
-    void writeCtrl(comm::TxGrant& grant) noexcept
+private:
+    template<class Send>
+    bool writeCtrl(Send send) noexcept
     {
         switch (_phase) {
         case Phase::Connecting:
@@ -275,53 +238,53 @@ private:
                 ConnectPdu pdu{};
                 pdu.body.conn.conn = _conn;
                 pdu.body.periodMs = _period;
-                send(grant, pdu);
-                return;
+                return send(pdu);
             }
             [[fallthrough]];
         case Phase::Up:
             if (_role == Role::Slave) {
                 ConnectAckPdu pdu{};
                 pdu.body.conn = _conn;
-                send(grant, pdu);
+                return send(pdu);
             }
-            return;
+            return true;
         case Phase::Closing: {
             DisconnectPdu pdu{};
             pdu.body.conn = _conn;
-            send(grant, pdu);
-            return;
+            return send(pdu);
         }
         case Phase::Free:
         case Phase::Ended:
-            return;
+            return true;
         }
+        return true;
     }
 
-    void writeBeat(comm::TxGrant& grant) noexcept
+    template<class Send>
+    bool writeBeat(Send send) noexcept
     {
         if (_phase != Phase::Up) {
-            return;
+            return true;
         }
         if (_role == Role::Slave) {
             PongPdu pdu{};
             pdu.body.conn.conn = _conn;
             pdu.body.seq = _echo;
-            send(grant, pdu);
-            return;
+            return send(pdu);
         }
         PingPdu pdu{};
         pdu.body.conn.conn = _conn;
         pdu.body.seq = _seq;
+        if (!send(pdu)) return false;
         _expectSeq = _seq;
         _expecting = true;
         _seq = static_cast<uint8_t>(_seq + 1u);
-        send(grant, pdu);
+        return true;
     }
 
-    Port& _port;
-    comm::TxChannel _ctrl;
-    comm::TxChannel _beat;
+    bool _ctrl = false;
+    bool _beat = false;
+    bool _preferBeat = false;
     MISC::MsTimer _deadline{};
     MISC::MsTimer _nextPing{};
     base::addr_t _peer{};

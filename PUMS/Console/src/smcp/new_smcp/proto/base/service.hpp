@@ -1,6 +1,6 @@
 /**
  * @file new_smcp/proto/base/service.hpp
- * @brief Контракт сервиса Base: метаданные, события и интерфейс вверх (R5, R13, R25).
+ * @brief Контракт сервиса Base: метаданные, события  (R5, R13, R25).
  *
  * Протоколы над Base зависят от этого контракта, а не от BaseProtocol.
  * Бюджет кадра — base::kPayloadBits из header.hpp.
@@ -30,15 +30,6 @@ struct Meta {
 enum class Event : uint8_t {
     Up,
     Down,
-};
-
-class IUpper : public comm::IUpper<Meta> {
-public:
-    /** Только смена признака готовности и только из BaseProtocol::tick. */
-    virtual void onEvent(Event event) = 0;
-
-protected:
-    ~IUpper() = default;
 };
 
 } // namespace smcp::proto::base

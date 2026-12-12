@@ -60,20 +60,11 @@ struct addr_t {
     [[nodiscard]] constexpr bool isBroadcast() const noexcept { return *this == kBroadcast; }
 
     /** 0x01…0x7E. 0x00, 0x7F и значения вне семи бит — не unicast. */
-    [[nodiscard]] constexpr bool isUnicast() const noexcept
-    {
-        return v > kNone.v && v < kBroadcast.v;
-    }
+    [[nodiscard]] constexpr bool isUnicast() const noexcept;
 
-    [[nodiscard]] constexpr bool isConsole() const noexcept
-    {
-        return v >= kConsoleMin.v && v <= kConsoleMax.v;
-    }
+    [[nodiscard]] constexpr bool isConsole() const noexcept;
 
-    [[nodiscard]] constexpr bool isServer() const noexcept
-    {
-        return v >= kServerMin.v && v <= kServerMax.v;
-    }
+    [[nodiscard]] constexpr bool isServer() const noexcept;
 
     friend constexpr bool operator==(const addr_t& a, const addr_t& b) noexcept { return a.v == b.v; }
     friend constexpr bool operator!=(const addr_t& a, const addr_t& b) noexcept { return a.v != b.v; }
@@ -92,6 +83,21 @@ inline constexpr addr_t addr_t::kConsoleMin{0x01u};
 inline constexpr addr_t addr_t::kConsoleMax{0x0Fu};
 inline constexpr addr_t addr_t::kServerMin{0x10u};
 inline constexpr addr_t addr_t::kServerMax{static_cast<uint8_t>(addr_t::kMax - 1u)};
+
+constexpr bool addr_t::isUnicast() const noexcept
+{
+    return v > kNone.v && v < kBroadcast.v;
+}
+
+constexpr bool addr_t::isConsole() const noexcept
+{
+    return v >= kConsoleMin.v && v <= kConsoleMax.v;
+}
+
+constexpr bool addr_t::isServer() const noexcept
+{
+    return v >= kServerMin.v && v <= kServerMax.v;
+}
 
 static_assert(addr_t::kMax == 0x7Fu);
 static_assert(addr_t::kServerMax.v == 0x7Eu);

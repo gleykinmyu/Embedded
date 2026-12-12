@@ -21,7 +21,7 @@ namespace arp = smcp::proto::arp;
 namespace hb = smcp::proto::hb;
 using comm::Priority;
 using comm::TxChannel;
-using comm::TxGrant;
+
 using comm::TxResult;
 using smcp::proto::Name;
 
@@ -43,7 +43,7 @@ using BaseT = smcp::proto::BaseProtocol<Wire>;
 static_assert(comm::IsService<BaseT>::value, "Base is a service");
 static_assert(BaseT::kPayloadBits == 74u, "Base budget");
 static_assert(std::is_same_v<BaseT::Meta, base::Meta>, "Base meta");
-static_assert(std::is_same_v<BaseT::Upper, base::IUpper>, "Base upper");
+static_assert(std::is_same_v<BaseT::Upper, comm::IProto<BaseT>>, "Base upper");
 
 constexpr base::addr_t kSelf{0x01};
 constexpr base::addr_t kPeer{0x10};
@@ -73,17 +73,18 @@ void checkBytes(const uint8_t* got, std::size_t n, const uint8_t* exp, std::size
 
 /** Верхний протокол с одним каналом: пишет pdu по txMeta, считает приём и события. */
 template <base::Proto Key, class Pdu>
-struct Upper : base::IUpper {
+struct Upper : comm::Proto<BaseT, Key> {
     Upper(BaseT& b, Priority prio)
-        : port(b, *this)
+        : comm::Proto<BaseT, Key>(b)
     {
         bindChannel(prio);
     }
 
-    void bindChannel(Priority prio) { ch.bind<Upper, &Upper::write, &Upper::done>(*this, prio); }
+    Priority priority;
+    void bindChannel(Priority prio) { priority = prio; }
+    void request() { this->require(priority); }
+    BaseT& baseService() { return this->_lower; }
 
-    BaseT::Port<Key> port;
-    TxChannel ch;
     Pdu pdu{};
     base::Meta txMeta{};
     int writes = 0;
@@ -98,13 +99,13 @@ struct Upper : base::IUpper {
     int ups = 0;
     int downs = 0;
 
-    void write(TxGrant& grant)
+    void onWrite(MISC::time_t) override
     {
         ++writes;
-        port.send(grant, txMeta, pdu);
+        this->send(txMeta, pdu);
     }
 
-    void done(TxResult result)
+    void onDone(uintptr_t, TxResult result) override
     {
         ++dones;
         last = result;
@@ -154,7 +155,7 @@ struct Node {
     {
         check(ctl.setAddress(addr), "set address");
         tick(0);
-        check(arpUp.port.isReady(), "ready");
+        check(arpUp.baseService().isReady(), "ready");
     }
 
     Wire wire;
@@ -188,7 +189,7 @@ void testFrameImage()
     n.arpUp.pdu.op = arp::Op::Rep;
     fillName(n.arpUp.pdu.name, "NODE0001");
     n.arpUp.txMeta.peer = base::addr_t::kBroadcast;
-    n.arpUp.port.request(n.arpUp.ch);
+    n.arpUp.request();
     n.tick(1);
     check(n.wire.bits(0) == arp::kFrameBits, "arp frame width");
     const uint8_t repImage[] = {0xFF, 0x81, 0x20, 0x22, 0x72, 0x7A, 0x22, 0x29, 0x81, 0x81, 0x81, 0x88};
@@ -198,7 +199,7 @@ void testFrameImage()
     check(n.arpUp.dones == 1 && n.arpUp.last == TxResult::Sent, "arp done from transport");
 
     n.arpUp.bindChannel(Priority::Max);
-    n.arpUp.port.request(n.arpUp.ch);
+    n.arpUp.request();
     n.tick(3);
     check(n.wire.data(0)[0] == 0x3F && n.wire.data(0)[1] == 0x81, "arp prio Max from channel");
     check(n.wire.complete(0, true), "arp max complete");
@@ -207,7 +208,7 @@ void testFrameImage()
     n.hbUp.pdu.body.conn.conn = 7;
     n.hbUp.pdu.body.periodMs = 25;
     n.hbUp.txMeta.peer = kPeer;
-    n.hbUp.port.request(n.hbUp.ch);
+    n.hbUp.request();
     n.tick(5);
     check(n.wire.bits(0) == hb::kConnectFrameBits, "hb frame width");
     const uint8_t connectImage[] = {0x08, 0x01, 0x60, 0x00, 0x38, 0x00, 0xC8};
@@ -264,12 +265,12 @@ void expectDeclined(Node& n, MISC::time_t now, const char* what)
 {
     const std::size_t sent = n.wire.transmitted();
     const int writes = n.hbUp.writes;
-    n.hbUp.port.request(n.hbUp.ch);
+    n.hbUp.request();
     n.tick(now);
     n.tick(now + 1);
     check(n.hbUp.writes == writes + 1, what);
     check(n.wire.transmitted() == sent && n.wire.slotChannel(0) == nullptr, what);
-    check(n.hbUp.ch.isIdle() && n.hbUp.dones == 0, what);
+    check(!n.hbUp.queued() && n.hbUp.dones == 0, what);
 }
 
 void testRefusedTx()
@@ -292,9 +293,9 @@ void testRefusedTx()
     expectDeclined(n, 9, "peer out of 7 bits: not sent");
 
     n.hbUp.txMeta.peer = kPeer;
-    n.hbUp.port.request(n.hbUp.ch);
+    n.hbUp.request();
     n.tick(11);
-    check(n.wire.transmitted() == 1u && n.wire.slotChannel(0) == &n.hbUp.ch, "valid tx goes after refusals");
+    check(n.wire.transmitted() == 1u && n.wire.slotChannel(0) == &n.hbUp, "valid tx goes after refusals");
 }
 
 void testEvents()
@@ -303,7 +304,7 @@ void testEvents()
     check(n.wire.close(), "close before first tick");
     check(n.ctl.setAddress(kSelf), "address while link down");
     n.tick(0);
-    check(n.arpUp.events() == 0 && !n.arpUp.port.isReady(), "no Up while link down");
+    check(n.arpUp.events() == 0 && !n.arpUp.baseService().isReady(), "no Up while link down");
 
     n.wire.open();
     n.wire.tick(1);
@@ -314,7 +315,7 @@ void testEvents()
     check(n.arpUp.events() == 1, "repeated tick: no event");
 
     n.ctl.disableTx();
-    check(n.arpUp.downs == 0 && !n.arpUp.port.isReady(), "no Down inside disableTx");
+    check(n.arpUp.downs == 0 && !n.arpUp.baseService().isReady(), "no Down inside disableTx");
     n.wire.tick(3);
     check(n.arpUp.downs == 0, "no Down from transport tick");
     n.base.tick(3);
@@ -340,17 +341,17 @@ void testEvents()
 
     check(!n.ctl.setAddress(base::addr_t::kBroadcast), "broadcast address rejected");
     check(!n.ctl.setAddress(base::addr_t{0x80}), "wide address rejected");
-    check(n.arpUp.port.address() == kSelf && n.arpUp.port.isReady(), "rejected address changes nothing");
+    check(n.arpUp.baseService().address() == kSelf && n.arpUp.baseService().isReady(), "rejected address changes nothing");
     n.tick(9);
     check(n.arpUp.events() == 5, "rejected address: no event");
 
     check(n.ctl.setAddress(base::addr_t::kNone), "clear address");
     check(n.arpUp.downs == 2, "no Down inside setAddress");
     n.tick(10);
-    check(n.arpUp.downs == 3 && n.arpUp.port.address() == base::addr_t::kNone, "Down after address cleared");
+    check(n.arpUp.downs == 3 && n.arpUp.baseService().address() == base::addr_t::kNone, "Down after address cleared");
     check(n.ctl.setAddress(kPeer), "new unicast address");
     n.tick(11);
-    check(n.arpUp.ups == 4 && n.hbUp.port.address() == kPeer, "Up with new address");
+    check(n.arpUp.ups == 4 && n.hbUp.baseService().address() == kPeer, "Up with new address");
 
     check(n.ctl.setAddress(kSelf), "unicast to unicast");
     n.tick(12);

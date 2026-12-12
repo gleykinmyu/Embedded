@@ -1,30 +1,3 @@
-/**
- * @file new_smcp/proto/arp/protocol.hpp
- * @brief ArpProtocol — лист над Base: поиск имени (Resolve) и ответ своим именем.
- *
- * Зависит от контракта Base (R5): порт Port<Proto::Arp>, base::Meta, события Up / Down.
- * Имя узла хранится ссылкой: им владеет узел, оно живёт дольше протокола.
- * Оба канала — Low (README); итог кадра состояние не меняет (R12), Done не привязан.
- *
- * Поиск — операция инициатора (R22), поисков сколько угодно. Канал Req за одну запись
- * пишет Req головного незапрошенного поиска и тем же кадром запрашивает остальные
- * незапрошенные поиски этого имени. Остались другие — канал запрашивается снова.
- * Срок идёт от записи Req (TxGrant::now): очередь Low может задержать кадр,
- * а ждать ответа на неотправленный запрос бессмысленно. Повторов Req нет.
- * Base отказал в записи Req — поиск Failed(NoAddress), разрешение получает следующий.
- *
- * Принимаются только широковещательные кадры с unicast-отправителем; Op 2–255,
- * битые кадры и пустое имя (все нули) отбрасываются. Rep завершает все ждущие
- * поиски имени, запрошенные и нет, и отдельно сообщается Listener-у.
- * Req своего имени запрашивает канал Rep; повторы склеивает канал (R21).
- * Пустое локальное имя — узел без имени: на Req не отвечает.
- *
- * Итоги поисков — только из tick (R2, R23). Base Down: поиски Failed(NoAddress),
- * незаписанные кадры снимаются. stop: поиски Failed(Stopped), каналы сняты,
- * приём и команды больше не действуют; кадр у транспорта доотправляется.
- * Порядок tick узла: транспорт, Base, ARP (R28). Разборка — сначала закрыть транспорт.
- */
-
 #pragma once
 
 #include <cassert>
@@ -42,23 +15,20 @@
 namespace smcp::proto::arp {
 
 template <typename Base>
-class ArpProtocol : private base::IUpper {
+class ArpProtocol : private comm::Proto<Base, Header::kId> {
     static_assert(comm::IsService<Base>::value, "ArpProtocol: Base is not a service");
     static_assert(std::is_same_v<typename Base::Meta, base::Meta>, "ArpProtocol: Base meta");
-    static_assert(std::is_same_v<typename Base::Upper, base::IUpper>, "ArpProtocol: Base upper");
     static_assert(Base::kPayloadBits >= kBits, "ArpProtocol: ARP PDU does not fit");
 
 public:
     /** timeoutMs — срок ожидания Rep от записи Req, общий для всех поисков; не 0. */
     ArpProtocol(Base& base, const Name& localName, IArpListener& listener, MISC::time_t timeoutMs) noexcept
-        : _port(base, *this)
+        : comm::Proto<Base, Header::kId>(base)
         , _name(localName)
         , _listener(listener)
         , _ops(timeoutMs)
     {
         assert(timeoutMs != 0u);
-        _reqCh.bind<ArpProtocol, &ArpProtocol::writeReq>(*this, comm::Priority::Low);
-        _repCh.bind<ArpProtocol, &ArpProtocol::writeRep>(*this, comm::Priority::Low);
     }
 
     ArpProtocol(const ArpProtocol&) = delete;
@@ -77,11 +47,11 @@ public:
             fail(op, Resolve::Error::Stopped);
             return;
         }
-        if (!_port.isReady()) {
+        if (!this->_lower.isReady()) {
             fail(op, Resolve::Error::NoAddress);
             return;
         }
-        _port.request(_reqCh);
+        this->require(comm::Priority::Low);
     }
 
     /** Снять поиск: Aborted на ближайшем tick. Свободная или чужая операция — ничего. */
@@ -91,7 +61,8 @@ public:
     void announce() noexcept
     {
         if (!_stopped) {
-            _port.request(_repCh);
+            _reply = true;
+            this->require(comm::Priority::Low);
         }
     }
 
@@ -103,12 +74,11 @@ public:
     {
         _stopped = true;
         failAll(Resolve::Error::Stopped);
-        _port.cancel(_reqCh);
-        _port.cancel(_repCh);
+        _reply = false;
+        comm::TxChannel::cancel();
     }
 
 private:
-    using Port = typename Base::template Port<base::Proto::Arp>;
 
     struct Ops : comm::TimedJobList<Resolve> {
         using comm::TimedJobList<Resolve>::TimedJobList;
@@ -147,41 +117,46 @@ private:
         });
     }
 
-    void send(comm::TxGrant& grant, Op op, const Name& name) noexcept
+    bool broadcast(Op op, const Name& name) noexcept
     {
         Header pdu{};
         pdu.op = op;
         pdu.name = name;
-        _port.send(grant, base::Meta{base::addr_t::kBroadcast}, pdu);
+        return this->send(base::Meta{base::addr_t::kBroadcast}, pdu);
     }
 
-    void writeReq(comm::TxGrant& grant) noexcept
+    bool _reply = false;
+    bool _preferReply = true;
+
+    void onWrite(MISC::time_t now) noexcept override
+    {
+        if (_reply && (_preferReply || !_ops.nextQueued())) {
+            _reply = !isEmpty(_name) && this->_lower.isReady() && !broadcast(Op::Rep, _name);
+            _preferReply = false;
+        } else {
+            writeReq(now);
+            _preferReply = true;
+        }
+        if (_reply || _ops.nextQueued()) this->require(comm::Priority::Low);
+    }
+
+    void writeReq(MISC::time_t now) noexcept
     {
         while (Resolve* op = _ops.nextQueued()) {
-            send(grant, Op::Req, op->name);
-            if (!grant.used()) {
+            if (!broadcast(Op::Req, op->name)) {
+                if (this->_lower.isReady()) return;
                 fail(*op, Resolve::Error::NoAddress);
                 continue;
             }
-            _ops.start(*op, grant.now());
+            _ops.start(*op, now);
             const Name& name = op->name;
             _ops.forEachQueued([&](Resolve& same) {
                 if (sameName(same.name, name)) {
-                    _ops.start(same, grant.now());
+                    _ops.start(same, now);
                 }
                 return false;
             });
             break;
-        }
-        if (_ops.nextQueued() != nullptr) {
-            _port.request(_reqCh);
-        }
-    }
-
-    void writeRep(comm::TxGrant& grant) noexcept
-    {
-        if (!isEmpty(_name)) {
-            send(grant, Op::Rep, _name);
         }
     }
 
@@ -197,8 +172,9 @@ private:
         }
         switch (pdu.op) {
         case Op::Req:
-            if (sameName(pdu.name, _name) && _port.isReady()) {
-                _port.request(_repCh);
+            if (sameName(pdu.name, _name) && this->_lower.isReady()) {
+                _reply = true;
+                this->require(comm::Priority::Low);
             }
             break;
         case Op::Rep:
@@ -237,16 +213,13 @@ private:
             return;
         }
         failAll(Resolve::Error::NoAddress);
-        _port.cancel(_reqCh);
-        _port.cancel(_repCh);
+        _reply = false;
+        comm::TxChannel::cancel();
     }
 
-    Port _port;
     const Name& _name;
     IArpListener& _listener;
     Ops _ops;
-    comm::TxChannel _reqCh;
-    comm::TxChannel _repCh;
     bool _stopped = false;
 };
 

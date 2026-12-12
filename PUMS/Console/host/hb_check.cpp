@@ -706,20 +706,21 @@ void testIncoming()
         Node<> b(kB);
         b.tick(0);
         b.ev.accept = false;
-        constexpr uint8_t kConnects = Node<>::HbT::kReplies + 2u;
+        constexpr uint8_t kConnects = Node<>::HbT::kReplies + 3u;
         for (uint8_t i = 0; i < kConnects; ++i) {
             b.inject(makeHb(base::Route{kB, base::addr_t{static_cast<uint8_t>(0x20 + i)}}, hb::Op::Connect, i, 25));
         }
         b.tick(1);
         b.tick(2);
         b.tick(3);
-        check(b.occupied() == 1 && b.ev.accepts == kConnects, "first busy held in the driver, the rest queued");
+        b.tick(4);
+        check(b.occupied() == 2 && b.ev.accepts == kConnects, "two Busy in flight, FIFO full");
         int busy = 0;
-        for (MISC::time_t now = 4; now < 12; ++now) {
+        for (MISC::time_t now = 5; now < 12; ++now) {
             busy += drop(b);
             b.tick(now);
         }
-        check(busy == Node<>::HbT::kReplies + 1, "reply queue overflow drops the newest");
+        check(busy == Node<>::HbT::kReplies + 2, "reply queue overflow drops the newest");
         check(b.hb.available() == 2, "busy takes no slot");
     }
 }
@@ -830,12 +831,16 @@ void testSlotReuse()
     check(a.occupied() == 1 && raw.view().op == hb::Op::Disconnect && raw.view().base.route.dst == kB,
           "old frame untouched");
     a.tick(32);
-    check(a.wire.transmitted() == 3u, "new connect waits for the old frame");
-    check(drop(a) == 1, "old frame finished");
+    check(a.wire.transmitted() == 4u && a.occupied() == 2, "new connection uses free slot");
+    check(std::memcmp(raw.data, a.wire.data(0), raw.len) == 0, "disconnect still intact");
+    std::memcpy(raw.data, a.wire.data(1), a.wire.size(1));
+    raw.len = a.wire.size(1);
+    raw.bits = a.wire.bits(1);
+    check(raw.view().op == hb::Op::Connect && raw.view().base.route.dst == kC
+              && raw.view().conn == 2, "same channel writes the new connection");
+    check(a.wire.complete(1, true), "new frame finishes first");
     a.tick(33);
-    check(drop(a, &raw) == 1 && raw.view().op == hb::Op::Connect && raw.view().base.route.dst == kC
-              && raw.view().conn == 2,
-          "same channel writes the new connection");
+    check(a.hb.hasConnection(kC) && drop(a) == 1, "old frame finished");
     a.tick(34);
     check(a.occupied() == 0 && a.ev.downs == 1, "nothing lost, nothing extra");
 }

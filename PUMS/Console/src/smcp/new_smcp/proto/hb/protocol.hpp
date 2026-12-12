@@ -1,42 +1,3 @@
-/**
- * @file new_smcp/proto/hb/protocol.hpp
- * @brief HbProtocol — протокол-лист HeartBeat над Base: пул соединений и ответы без контекста.
- *
- * Зависит от контракта Base, не от BaseProtocol (R5): порт
- * Base::Port<base::Proto::HeartBeat> — член протокола (R24), base::Meta, base::IUpper.
- * Службой не является: узел вызывает tick после tick Base (R28) и stop при разборке.
- *
- * Соединения — контексты Connection в пуле Capacity, адресуются по peer; на пару
- * адресов не больше одного. Указатели наружу не отдаются (R22). conn выдаёт протокол.
- *
- * connect и close ничего не возвращают (R2). Listener вызывается только из tick
- * протокола: onConnected после перехода в Up, onDisconnected после завершения.
- * Исключение — onAccept: он решает судьбу входящего Connect и вызывается из приёма
- * (внутри tick транспорта). Каждый начатый connect и каждый принятый входящий Connect
- * получают ровно один onDisconnected; onConnected между ними — если соединение
- * дошло до Up и оставалось в нём до tick протокола.
- *
- * Повторный connect к peer, у которого уже есть живое соединение (в любой фазе и роли),
- * ничего не меняет: ни conn, ни период, ни срок. Итог придёт один — у этого соединения.
- *
- * Встречный connect: если обе стороны начали соединение друг с другом, Master
- * остаётся у меньшего адреса. Сторона с большим адресом, получив Connect, пока
- * свой без ответа, становится Slave с conn собеседника; onAccept не вызывается —
- * соединение уже начато локально. Listener получает onConnected с ролью Slave.
- *
- * Отказ connect без слота ждёт tick в очереди глубины Refusals. Её переполнение
- * между двумя tick — ошибка вызывающего: assert, в Release итог теряется.
- *
- * Busy и DisconnectAck пишет один канал протокола из очереди kReplies: ответ не
- * занимает слот, а соединение, ответившее DisconnectAck, сразу свободно. Переполнение —
- * ответ теряется: собеседник завершит соединение по сроку (Lost или Closed).
- *
- * Down от Base завершает все соединения без Disconnect (LinkDown) и снимает ответы.
- * stop делает то же с причиной Stopped; входящие кадры после stop не читаются,
- * connect отвергается до start. Кадр, уже отданный драйверу, доотправляется.
- * Каналы живут в слотах постоянно; разборка узла начинается с закрытия транспорта (R28).
- */
-
 #pragma once
 
 #include <cassert>
@@ -65,25 +26,22 @@ protected:
 };
 
 template <typename Base, std::size_t Capacity, std::size_t Refusals = 4>
-class HbProtocol : private base::IUpper {
+class HbProtocol : private comm::Proto<Base, base::Proto::HeartBeat> {
     static_assert(Capacity > 0u && Capacity <= 255u, "HbProtocol: capacity");
     static_assert(Refusals > 0u && Refusals <= 255u, "HbProtocol: refusals");
     static_assert(Base::kPayloadBits >= kConnectBodyBits, "HbProtocol: Base frame too small");
 
-    using Port = typename Base::template Port<base::Proto::HeartBeat>;
-    using Slot = Connection<Port>;
-    using Phase = typename Slot::Phase;
+    using Slot = Connection;
+    using Phase = Slot::Phase;
 
 public:
     static constexpr uint8_t kRefusals = static_cast<uint8_t>(Refusals);
     static constexpr uint8_t kReplies = 4;
 
     HbProtocol(Base& base, IHbListener& listener) noexcept
-        : _port(base, *this)
+        : comm::Proto<Base, base::Proto::HeartBeat>(base)
         , _listener(listener)
-        , _slots(_port)
     {
-        _replyCh.bind<HbProtocol, &HbProtocol::writeReply>(*this, comm::Priority::Max);
     }
 
     HbProtocol(const HbProtocol&) = delete;
@@ -97,12 +55,13 @@ public:
         }
         if (_stopped) {
             refuse(peer, Reason::Stopped);
-        } else if (periodMs == 0u || !peer.isUnicast() || peer == _port.address()) {
+        } else if (periodMs == 0u || !peer.isUnicast() || peer == this->_lower.address()) {
             refuse(peer, Reason::Invalid);
-        } else if (!_port.isReady()) {
+        } else if (!this->_lower.isReady()) {
             refuse(peer, Reason::LinkDown);
         } else if (Slot* slot = freeSlot()) {
             slot->open(Role::Master, peer, nextConn(), periodMs);
+            schedule();
         } else {
             refuse(peer, Reason::NoSlot);
         }
@@ -113,6 +72,7 @@ public:
     {
         if (Slot* slot = findLive(peer)) {
             slot->close();
+            schedule();
         }
     }
 
@@ -132,6 +92,7 @@ public:
                 _listener.onDisconnected(peer, why);
             }
         });
+        schedule();
     }
 
     /** Завершить соединения без Disconnect. onDisconnected(Stopped) — из ближайшего tick. */
@@ -239,7 +200,7 @@ private:
     {
         _slots.forEach([&](Slot& slot, uint8_t) { slot.end(why); });
         _replyCount = 0;
-        _port.cancel(_replyCh);
+        this->cancel();
     }
 
     void reply(Op op, base::addr_t peer, uint16_t conn) noexcept
@@ -248,33 +209,55 @@ private:
             return;
         }
         _replies[_replyCount++] = Reply{op, peer, conn};
-        _port.request(_replyCh);
+        this->require(comm::Priority::Max);
     }
 
-    void writeReply(comm::TxGrant& grant) noexcept
+    uint8_t _cursor = 0;
+
+    void schedule() noexcept
     {
-        if (_replyCount == 0u) {
-            return;
+        bool pending = _replyCount != 0;
+        _slots.forEach([&](Slot& slot, uint8_t) { pending |= slot.pending(); });
+        if (pending) this->require(comm::Priority::Max);
+        else this->cancel();
+    }
+
+    void onWrite(MISC::time_t) noexcept override
+    {
+        // One turn per connection plus one for the shared reply FIFO.
+        for (std::size_t n = 0; n <= Capacity; ++n) {
+            const auto i = _cursor;
+            _cursor = i == Capacity ? 0 : i + 1;
+            if (i == Capacity) {
+                if (!_replyCount) continue;
+                if (writeReply()) {
+                    --_replyCount;
+                    for (uint8_t j = 0; j < _replyCount; ++j) _replies[j] = _replies[j + 1];
+                }
+            } else {
+                auto& slot = *_slots.at(i);
+                if (!slot.pending()) continue;
+                slot.write([&](const auto& pdu) { return this->send({slot.peer()}, pdu); });
+            }
+            break;
         }
+        schedule();
+    }
+
+    bool writeReply() noexcept
+    {
         const Reply head = _replies[0];
-        for (uint8_t i = 1; i < _replyCount; ++i) {
-            _replies[i - 1u] = _replies[i];
-        }
-        --_replyCount;
-        if (_replyCount != 0u) {
-            _port.request(_replyCh);
-        }
         Conn body{};
         body.conn = head.conn;
         const base::Meta meta{head.peer};
         if (head.op == Op::Busy) {
             BusyPdu pdu{};
             pdu.body = body;
-            _port.send(grant, meta, pdu);
+            return this->send(meta, pdu);
         } else {
             DisconnectAckPdu pdu{};
             pdu.body = body;
-            _port.send(grant, meta, pdu);
+            return this->send(meta, pdu);
         }
     }
 
@@ -333,16 +316,17 @@ private:
         default:
             break;
         }
+        schedule();
     }
 
     void readConnect(base::addr_t peer, const Connect& body)
     {
-        if (body.periodMs == 0u || !_port.isReady()) {
+        if (body.periodMs == 0u || !this->_lower.isReady()) {
             return;
         }
         if (Slot* live = findLive(peer)) {
             if (live->role() == Role::Master) {
-                if (live->phase() == Phase::Connecting && peer < _port.address()) {
+                if (live->phase() == Phase::Connecting && peer < this->_lower.address()) {
                     live->yield(body.conn.conn, body.periodMs);
                 }
                 return;
@@ -394,10 +378,8 @@ private:
         }
     }
 
-    Port _port;
     IHbListener& _listener;
     mem::Store<Slot, uint8_t, static_cast<uint8_t>(Capacity)> _slots;
-    comm::TxChannel _replyCh;
     Refusal _refusals[kRefusals]{};
     Reply _replies[kReplies]{};
     uint8_t _refusalCount = 0;
