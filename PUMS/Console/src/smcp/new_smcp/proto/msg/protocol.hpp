@@ -100,6 +100,31 @@ public:
         return true;
     }
 
+    [[nodiscard]] bool sendBlock(Send& job, Meta key, const uint8_t* data, uint32_t size) noexcept
+    {
+        if (!ready() || job.isBusy() || !seg::fits(size) || (size && !data)) return false;
+        const bool broadcast = key.peer.isBroadcast() && !key.txn;
+        auto* d = find(key.peer, key.txn);
+        if (broadcast && !d) d = allocate({Address::kBroadcast, 0, true});
+        if ((!broadcast && !key.txn) || !d || d->sentBlock || !start(*d, job)) return false;
+        job.data = data;
+        job.write = nullptr;
+        job.size = size;
+        d->sentBlock = true;
+        d->tx = {};
+        if (d->guard.isRunning() && !d->guard.timedOut(_now)) d->pending = false;
+        schedule();
+        return true;
+    }
+
+    void setWindow(uint16_t size) noexcept
+    {
+        _window = size;
+        for (auto& d : _pool)
+            if (d.rx.active && d.key.txn) d.reply = Reply::Prefix;
+        schedule();
+    }
+
     bool close(Address peer, txn_t txn) noexcept
     {
         auto* d = find(peer, txn);
@@ -122,6 +147,10 @@ public:
         _now = now;
         for (auto& d : _pool) {
             if (!d.key.peer.isUnicast() && !d.key.peer.isBroadcast()) continue;
+            if (d.guard.timedOut(now)) {
+                d.guard.stop();
+                if (d.job) d.pending = true;
+            }
             if (d.life.timedOut(now)) {
                 if (d.closed) d = {};
                 else if (d.job || d.rx.active) fail(d, Error::Timeout);
@@ -164,14 +193,27 @@ private:
 
     enum class Reply : uint8_t { None, Ack, Prefix, Reject };
     struct Receive {
-        bool active = false;
+        Buffer buffer{};
+        uint32_t size = 0;
+        MISC::Crc32 crc{};
+        uint16_t next = 1;
+        bool active = false, delivered = false;
+    };
+
+    struct Transmit {
+        MISC::Crc32 crc{};
+        uint32_t limit = 0;
+        uint16_t prefix = 0, next = 0, highest = 0;
+        bool end = false;
     };
     struct Dialog {
         Meta key{};
         Send* job = nullptr;
         uintptr_t token = 0;
         MISC::MsTimer life{}, retry{};
+        MISC::MsTimer guard{};
         Receive rx{};
+        Transmit tx{};
         Reply reply{};
         Error reason{};
         uint8_t retries = 0;
@@ -214,6 +256,7 @@ private:
     void finish(Dialog& d, Error error = {}) noexcept
     {
         if (!d.job) return;
+        if (error == Error{} && d.job->write) d.guard.start(_now, kGuard);
         d.job->error = error;
         const auto status = error == Error{} ? Status::Ok : error == Error::Timeout ? Status::Timeout :
                             error == Error::Aborted ? Status::Aborted : Status::Failed;
@@ -236,6 +279,15 @@ private:
         d.reason = error;
         d.reply = d.key.txn && notify ? Reply::Reject : Reply::None;
         retire(d);
+        if (d.rx.active) release(d, error);
+    }
+
+    void release(Dialog& d, Error error)
+    {
+        d.rx.active = false;
+        const auto buffer = d.rx.buffer;
+        d.rx.buffer = {};
+        _receiver->received(d.key, buffer, d.rx.size, error);
     }
 
     void clear() noexcept
@@ -259,6 +311,10 @@ private:
         if (++d.retries > kRetries) {
             fail(d, Error::Timeout);
             return;
+        }
+        if (!d.job->write && !d.tx.end) {
+            // Repeating Begin probes a lost or closed window without sending Data.
+            d.tx.next = d.tx.prefix < d.tx.limit ? d.tx.prefix : 0;
         }
         d.pending = true;
     }
@@ -313,16 +369,70 @@ private:
     bool writeReply(Dialog& d) noexcept
     {
         if (d.reply == Reply::Reject) return control(d, CtrlId::Nack, Nack{d.reason});
+        if (d.reply == Reply::Prefix) {
+            const ack::SegAck prefix{d.rx.next, _window};
+            return control(d, CtrlId::Ack, comm::Frame{ack::Header{ack::Type::SegAck}, prefix});
+        }
         return control(d, CtrlId::Ack, ack::Header{});
     }
 
     bool writeData(Dialog& d, uintptr_t token) noexcept
     {
         const auto& job = *d.job;
+        if (!job.write) return writeSegment(d, token);
         const Header h{d.key.txn, Type::AppMsg, job.app};
         if (!job.write(*this, job.data, h, d.key.peer, token)) return false;
         d.awaiting = true;
         return true;
+    }
+
+    static uint32_t length(uint32_t size, uint16_t number) noexcept
+    {
+        const auto left = size - 6u * (number - 1u);
+        return left < 6 ? left : 6;
+    }
+
+    bool writeSegment(Dialog& d, uintptr_t token) noexcept
+    {
+        auto& tx = d.tx;
+        const auto size = d.job->size;
+        const auto write = [&](uint16_t number, const auto& body) {
+            return control(d, CtrlId::Seg, comm::Frame{seg::Header{number}, body}, token);
+        };
+        if (tx.end || tx.next > seg::dataCount(size)) {
+            if (!write(seg::Header::kEnd, seg::End{tx.crc.value()})) return false;
+            tx.end = d.awaiting = true;
+        } else if (!tx.next) {
+            if (!write(0, seg::Begin{size})) return false;
+            if (!d.key.txn) tx.next = 1;
+        } else {
+            seg::Data body{};
+            const auto count = length(size, tx.next);
+            std::memcpy(body.data, static_cast<const uint8_t*>(d.job->data) + (tx.next - 1u) * 6u, count);
+            if (!write(tx.next, body)) return false;
+            if (tx.next > tx.highest) {
+                tx.crc.update(body.data, count);
+                tx.highest = tx.next;
+            }
+            ++tx.next;
+        }
+        return true;
+    }
+
+    void prefix(Dialog& d, ack::SegAck a)
+    {
+        auto& tx = d.tx;
+        if (d.job->write || tx.end || !a.nextSeg || a.nextSeg < tx.prefix ||
+            a.nextSeg > tx.highest + 1u || !d.retry.isRunning()) return;
+        if (a.nextSeg > tx.prefix) {
+            d.retries = 0;
+            d.retry.start(_now, kRetry);
+        }
+        tx.prefix = a.nextSeg;
+        tx.limit = ack::windowEnd(a.nextSeg, a.windowSize);
+        if (tx.next < tx.prefix) tx.next = tx.prefix;
+        const auto count = seg::dataCount(d.job->size);
+        d.pending = tx.prefix > count || (tx.next <= count && tx.next < tx.limit);
     }
 
     void onDone(uintptr_t token, comm::TxResult result) override
@@ -331,7 +441,17 @@ private:
         for (auto& d : _pool) {
             if (d.token != token) continue;
             d.token = 0;
-            if (d.job && result == comm::TxResult::NotSent) retry(d);
+            if (d.job && !d.key.txn) {
+                if (result == comm::TxResult::NotSent || d.tx.end) {
+                    finish(d, result == comm::TxResult::Sent ? Error{} : Error::Aborted);
+                    d = {};
+                } else d.pending = true;
+            } else if (d.job && result == comm::TxResult::NotSent) {
+                retry(d);
+            } else if (d.job && !d.job->write && !d.tx.end && d.tx.next &&
+                       d.tx.next <= seg::dataCount(d.job->size) && d.tx.next < d.tx.limit) {
+                d.pending = true;
+            }
             schedule();
             return;
         }
@@ -342,6 +462,52 @@ private:
     {
         reader.object(body);
         return reader.adapter().error() == bitsery::ReaderError::NoError;
+    }
+
+    void segment(Dialog& d, comm::Reader& reader)
+    {
+        seg::Header h{};
+        if (!read(reader, h)) return fail(d, Error::Protocol);
+        auto& rx = d.rx;
+        if (rx.delivered) {
+            if (h.seg == seg::Header::kEnd) d.reply = Reply::Ack;
+            return;
+        }
+        if (!h.seg) {
+            seg::Begin begin{};
+            if (!read(reader, begin) || !seg::fits(begin.size)) return fail(d, Error::Protocol);
+            if (!rx.active) {
+                if (!_receiver) return fail(d, Error::NotSupported);
+                rx.size = begin.size;
+                rx.buffer = _receiver->acquire(d.key, rx.size);
+                rx.active = true;
+                if (rx.size > rx.buffer.capacity || (rx.size && !rx.buffer.data))
+                    return fail(d, Error::Overflow);
+            } else if (begin.size != rx.size) return fail(d, Error::Protocol);
+        } else if (!rx.active) {
+            return fail(d, Error::Protocol);
+        } else if (h.seg == seg::Header::kEnd) {
+            seg::End end{};
+            if (!read(reader, end) || rx.next != seg::dataCount(rx.size) + 1u)
+                return fail(d, Error::Protocol);
+            if (end.crc != rx.crc.value()) return fail(d, Error::Crc);
+            rx.delivered = true;
+            if (d.key.txn) d.reply = Reply::Ack;
+            release(d, {});
+            if (!d.key.txn) d = {};
+            return;
+        } else {
+            seg::Data data{};
+            if (!read(reader, data) || h.seg > seg::dataCount(rx.size)) return fail(d, Error::Protocol);
+            if (h.seg == rx.next && (_window || !d.key.txn)) {
+                const auto n = length(rx.size, h.seg);
+                std::memcpy(rx.buffer.data + (h.seg - 1u) * 6u, data.data, n);
+                rx.crc.update(data.data, n);
+                ++rx.next;
+            }
+        }
+        d.life.start(_now, kIdle);
+        if (d.key.txn) d.reply = Reply::Prefix;
     }
 
     void onReceive(const base::Meta& meta, comm::Reader& reader, Time now) override
@@ -367,16 +533,23 @@ private:
             else {
                 const bool first = !d->gotShort;
                 d->gotShort = true;
-                d->reply = Reply::Ack;
+                if (!d->rx.active) d->reply = Reply::Ack;
                 if (first) _uppers[h.id]->onReceive(key, reader, now);
             }
+        } else if (id == CtrlId::Seg) {
+            segment(*d, reader);
         } else if (id == CtrlId::Nack && h.txn) {
             Nack nack{};
             if (read(reader, nack) && nack.error >= Error::NotSupported && nack.error <= Error::Aborted)
                 fail(*d, nack.error, false);
         } else if (id == CtrlId::Ack && h.txn && d->job) {
             ack::Header a{};
-            if (read(reader, a) && a.type == ack::Type::Ack && d->awaiting) finish(*d);
+            if (!read(reader, a)) return;
+            if (a.type == ack::Type::Ack && d->awaiting) finish(*d);
+            if (a.type == ack::Type::SegAck) {
+                ack::SegAck body{};
+                if (read(reader, body)) prefix(*d, body);
+            }
         }
         schedule();
     }
@@ -385,6 +558,7 @@ private:
     Dialog _pool[Capacity]{};
     Jobs _jobs;
     Receiver* _receiver;
+    uint16_t _window = 4;
     uintptr_t _serial = 0;
     Time _now = 0;
     uint8_t _cursorId = 0, _control = 0, _data = 0;
