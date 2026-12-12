@@ -73,6 +73,7 @@ void TaggedOps::finishSetIn(uint8_t tag, uint8_t index, const IBuf& buf,
                             MultiByte::Error err, uint8_t txn) noexcept
 {
     if (err != MultiByte::Error::None) {
+        _s.onSetError(tag, index, err);
         if (txn != 0u) {
             _s.sendNack(txn, Error::Body, static_cast<uint32_t>(err));
         }

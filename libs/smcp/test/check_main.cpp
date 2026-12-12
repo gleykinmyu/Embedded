@@ -433,7 +433,7 @@ void case_close_mid_set_abort()
 {
     /*
      * close(): TaggedOps::abort(notify) до clearTx.
-     * SetIn → onSet(Abort); SetOut* → локальный onNack(Body, Abort).
+     * SetIn → onSetError(Abort); SetOut* → локальный onNack(Body, Abort).
      */
     std::puts("CASE close mid multi-Set → Abort");
     Mesh m;
@@ -681,7 +681,7 @@ void case_body_bad_seq()
 
 void case_body_bad_crc()
 {
-    /* PROTOCOL: конец multi — CRC у RX; fail → onSet + Nack(Body, Crc). */
+    /* PROTOCOL: конец multi — CRC у RX; fail → onSetError + Nack(Body, Crc). */
     std::puts("CASE Nack Body (bad CRC)");
     Mesh m;
     Agent& a = m.add();
@@ -711,7 +711,7 @@ void case_body_bad_crc()
     m.sendAs(a, begin_pkt);
 
     smcp::Message d0{};
-    CHECK(smcp::session::Data::make(0, payload, 7).pack(d0));
+    CHECK(smcp::session::Data::make(0, payload, smcp::session::kInlineMax).pack(d0));
     smcp::Packet p0{};
     p0.src_id = 1;
     p0.dst_id = 2;
@@ -720,7 +720,7 @@ void case_body_bad_crc()
     m.sendAs(a, p0);
 
     smcp::Message d1{};
-    CHECK(smcp::session::Data::make(1, payload + 7, 1).pack(d1));
+    CHECK(smcp::session::Data::make(1, payload + smcp::session::kInlineMax, sizeof(payload) - smcp::session::kInlineMax).pack(d1));
     smcp::Packet p1{};
     p1.src_id = 1;
     p1.dst_id = 2;
@@ -731,6 +731,7 @@ void case_body_bad_crc()
     m.pump(80u);
     CHECK(m.log.has(1, "Nack", "Body"));
     CHECK(m.log.has(1, "Nack", "Crc"));
+    CHECK(b.node.peer(1)->lastSetErr() == smcp::session::MultiByte::Error::Crc);
 }
 
 void case_own_src_id_conflict()

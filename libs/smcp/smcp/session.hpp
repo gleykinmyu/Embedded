@@ -174,6 +174,8 @@ protected:
      */
     [[nodiscard]] virtual session::vError onSet(uint8_t tag, uint8_t index,
                                             const IBuf& buf) noexcept;
+    // A failed receive must never dispatch the partial body to onSet.
+    virtual void onSetError(uint8_t, uint8_t, session::MultiByte::Error) noexcept {}
     virtual void onReply(uint8_t tag, uint8_t index, const IBuf& buf,
                          session::MultiByte::Error status) noexcept;
 

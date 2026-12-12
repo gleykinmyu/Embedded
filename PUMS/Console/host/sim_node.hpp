@@ -57,6 +57,11 @@ protected:
     void onGet(const session::Get& body, uint8_t txn_id) noexcept override;
     [[nodiscard]] bool onSetBuffer(uint8_t tag, uint8_t index, uint8_t txn_id,
                                    uint16_t size, IBuf& buf) noexcept override;
+    void onSetError(uint8_t, uint8_t, session::MultiByte::Error status) noexcept override
+    {
+        _last_set_err = status;
+        _last_set_ok = false;
+    }
     [[nodiscard]] session::vError onSet(uint8_t tag, uint8_t index,
                                    const IBuf& buf) noexcept override;
     void onReply(uint8_t tag, uint8_t index, const IBuf& buf,
