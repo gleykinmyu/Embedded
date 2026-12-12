@@ -243,3 +243,14 @@ network-check: | dirs
 	$(BUILD)/network_rel
 	$(CXX) $(CXXFLAGS) $(NETWORK_FLAGS) -fsanitize=address,undefined -fno-omit-frame-pointer network_check.cpp -o $(BUILD)/network_san
 	$(BUILD)/network_san
+
+ARM_PREFIX ?= arm-none-eabi-
+ARM_OPTIONS := -std=gnu++17 -mcpu=cortex-m4 -mthumb -Os -DNDEBUG -fstack-usage \
+	-fno-rtti -fno-exceptions -I$(IFACES) -I$(EMBEDDED)/libs -I$(COMM_TEST) \
+	-I$(EMBEDDED)/libs/bitsery/include -I$(ROOT)/src
+.PHONY: arm-footprint
+arm-footprint: | dirs
+	$(ARM_PREFIX)g++ $(ARM_OPTIONS) -c arm_footprint.cpp -o $(BUILD)/stack.o
+	$(ARM_PREFIX)size $(BUILD)/stack.o
+	$(ARM_PREFIX)g++ $(ARM_OPTIONS) -DMEASURE_PRIVATE_LAYOUT -fno-access-control -c arm_footprint.cpp -o $(BUILD)/layout.o
+	$(ARM_PREFIX)nm -S -t d $(BUILD)/layout.o | grep ' B '
