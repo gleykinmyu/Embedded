@@ -128,7 +128,7 @@ public:
     void cancel(Send& op) noexcept { (void)_ops.cancel(op); }
 
 private:
-    template<class, auto> friend class comm::Proto;
+    template<class Service, typename Service::ProtoId> friend class comm::Proto;
     template<uint8_t Key, class Pdu>
     bool transmitPdu(comm::TxToken token, const Meta& meta, const Pdu& pdu) noexcept
     {

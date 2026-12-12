@@ -170,7 +170,7 @@ public:
     }
 
 private:
-    template<class, auto> friend class comm::Proto;
+    template<class Service, typename Service::ProtoId> friend class comm::Proto;
     void attach(ProtoId id, Upper& upper) noexcept
     {
         assert(!_uppers[id]);

@@ -26,7 +26,7 @@ protected:
 };
 
 // nullptr denotes the single unkeyed transport endpoint.
-template<class Lower, auto Id = nullptr>
+template<class Lower, typename Lower::ProtoId Id = nullptr>
 class Proto : public IProto<Lower> {
 public:
     static constexpr auto kId = Id;

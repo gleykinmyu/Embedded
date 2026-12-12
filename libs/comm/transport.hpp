@@ -76,7 +76,7 @@ protected:
     }
 
 private:
-    template<class, auto> friend class Proto;
+    template<class Service, typename Service::ProtoId> friend class Proto;
     void attach(ProtoId, Upper& upper) noexcept
     {
         assert(_upper == nullptr);

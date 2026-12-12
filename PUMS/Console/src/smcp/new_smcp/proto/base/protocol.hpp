@@ -90,7 +90,7 @@ public:
     bool isReady() const noexcept { return _linkUp && _address.isUnicast() && _txEnabled; }
 
 private:
-    template<class, auto> friend class comm::Proto;
+    template<class Service, typename Service::ProtoId> friend class comm::Proto;
     template<ProtoId Key, class Pdu>
     bool transmitPdu(comm::TxToken token, const Meta& meta, const Pdu& pdu) noexcept
     {
