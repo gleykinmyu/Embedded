@@ -1,6 +1,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include "mock_transport.hpp"
 #include "smcp/new_smcp/node.hpp"
 
@@ -484,8 +485,43 @@ void saturation()
     for (const auto& job : jobs) CHECK(job.isOk());
 }
 
+// Transport RX runs before HeartBeat::tick. Late RX must not revive a slot.
+void heartbeatDeadline()
+{
+    constexpr uint8_t period = 25;
+    constexpr MISC::time_t duration = period * hb::kMissLimit;
+    for (MISC::time_t start : {MISC::time_t{100}, MISC::time_t{0xfffffff0u}}) {
+        hb::Connection master;
+        master.open(hb::Role::Master, base::addr_t{2}, 1, period);
+        master.tick(start);
+        master.onConnectAck(1, start + duration);
+        CHECK(master.phase() == hb::Connection::Phase::Ended);
+        CHECK(master.why() == hb::Reason::Lost);
+
+        hb::Connection slave;
+        slave.open(hb::Role::Slave, base::addr_t{1}, 1, period);
+        slave.tick(start);
+        slave.onPing(hb::Ping{hb::Conn{1}, 0}, start + duration - 1);
+        CHECK(slave.phase() == hb::Connection::Phase::Up);
+        slave.onPing(hb::Ping{hb::Conn{1}, 1}, start + 2 * duration - 1);
+        CHECK(slave.phase() == hb::Connection::Phase::Ended);
+        CHECK(slave.why() == hb::Reason::Lost);
+
+        hb::Connection active;
+        active.open(hb::Role::Master, base::addr_t{2}, 1, period);
+        active.tick(start);
+        active.onConnectAck(1, start);
+        active.tick(start + period);
+        active.accepted(hb::Op::Ping);
+        active.onPong(hb::Ping{hb::Conn{1}, 0}, start + duration);
+        CHECK(active.phase() == hb::Connection::Phase::Ended);
+        CHECK(active.why() == hb::Reason::Lost);
+    }
+}
+
 int main()
 {
+    heartbeatDeadline();
     for (size_t i=0; i<sizeof input; ++i) input[i] = static_cast<uint8_t>(i*31+1);
     CHECK(MISC::Crc32::compute(nullptr,0) == 0);
     CHECK(MISC::Crc32::compute(reinterpret_cast<const uint8_t*>("123456789"),9) == 0xcbf43926);
