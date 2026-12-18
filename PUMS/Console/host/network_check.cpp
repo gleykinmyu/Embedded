@@ -519,8 +519,31 @@ void heartbeatDeadline()
     }
 }
 
+void occupiedRetry()
+{
+    Station owner(1);
+    for (unsigned now = 0; now < 60; ++now) {
+        owner.node.tick(now);
+        for (int i = 0; i < 3; ++i)
+            if (owner.wire.slotChannel(i)) CHECK(owner.wire.complete(i, true));
+    }
+    CHECK(owner.node.base.isReady());
+    Station claimant(1);
+    claimant.node.tick(60);
+    move(claimant, owner);
+    owner.node.tick(61);
+    const auto sent = owner.wire.transmitted();
+    move(owner, claimant, Mode::Failed);
+    owner.node.tick(62);
+    CHECK(owner.wire.transmitted() == sent + 1);
+    move(owner, claimant);
+    claimant.node.tick(63);
+    CHECK(claimant.node.ncp.conflict());
+}
+
 int main()
 {
+    occupiedRetry();
     heartbeatDeadline();
     for (size_t i=0; i<sizeof input; ++i) input[i] = static_cast<uint8_t>(i*31+1);
     CHECK(MISC::Crc32::compute(nullptr,0) == 0);
