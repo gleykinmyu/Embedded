@@ -1,0 +1,17 @@
+name: comm-net checks
+on:
+  push:
+    branches: [comm-net-hardening]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Network simulations (debug, release, sanitizers)
+        run: make -C PUMS/Console/host CXX=clang++ network-check
+      - name: Core and protocol regression tests
+        run: make -C PUMS/Console/host CXX=clang++ job-check wire-check transport-check layers-check frame-check proto-check base-check arp-check hb-check msb-check
