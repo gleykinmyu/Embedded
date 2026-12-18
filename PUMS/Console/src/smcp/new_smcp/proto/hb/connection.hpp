@@ -145,10 +145,7 @@ public:
         if (!_deadline.isRunning()) {
             armWatch(now);
         }
-        if (_deadline.timedOut(now)) {
-            end(_phase == Phase::Closing ? Reason::Closed : Reason::Lost);
-            return;
-        }
+        if (expire(now)) return;
         if (_phase == Phase::Up && _role == Role::Master && _nextPing.timedOut(now)) {
             _nextPing.start(now, _period);
             _beat = !_inFlight;
@@ -179,6 +176,7 @@ public:
 
     void onConnectAck(uint16_t conn, MISC::time_t now) noexcept
     {
+        if (expire(now)) return;
         if (_phase != Phase::Connecting || _role != Role::Master || conn != _conn) {
             return;
         }
@@ -197,6 +195,7 @@ public:
 
     void onPing(const Ping& body, MISC::time_t now) noexcept
     {
+        if (expire(now)) return;
         if (_role != Role::Slave || body.conn.conn != _conn
             || (_phase != Phase::Connecting && _phase != Phase::Up)) {
             return;
@@ -214,6 +213,7 @@ public:
 
     void onPong(const Ping& body, MISC::time_t now) noexcept
     {
+        if (expire(now)) return;
         if (_phase != Phase::Up || _role != Role::Master || body.conn.conn != _conn) {
             return;
         }
@@ -242,6 +242,14 @@ public:
     }
 
 private:
+    // RX precedes the protocol tick: an expired connection must not be revived.
+    bool expire(MISC::time_t now) noexcept
+    {
+        if (!isLive() || !_deadline.timedOut(now)) return false;
+        end(_phase == Phase::Closing ? Reason::Closed : Reason::Lost);
+        return true;
+    }
+
     void armWatch(MISC::time_t now) noexcept
     {
         _deadline.start(now, static_cast<MISC::time_t>(_period) * static_cast<MISC::time_t>(kMissLimit));
