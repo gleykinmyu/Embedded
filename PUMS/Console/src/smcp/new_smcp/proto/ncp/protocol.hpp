@@ -96,15 +96,18 @@ private:
     void onWrite(MISC::time_t) override
     {
         const bool ready = _state == State::Ready;
-        if (!this->send({}, Header{ready ? Op::Occupied : Op::Probe}, ready ? 0 : _generation))
+        if (!this->send({}, Header{ready ? Op::Occupied : Op::Probe}, _generation))
             this->require(comm::Priority::Max);
     }
 
     void onDone(uintptr_t id, comm::TxResult result) override
     {
-        if (!id || id != _generation || _blocked || _state != State::Listen) return;
-        if (result == comm::TxResult::Sent) _sent = true;
-        else probe();
+        if (!id || id != _generation || _blocked || _state == State::Idle) return;
+        if (result == comm::TxResult::NotSent) {
+            this->require(comm::Priority::Max);
+        } else if (_state == State::Listen) {
+            _sent = true;
+        }
     }
 
     typename Base::Control _control;
