@@ -18,7 +18,7 @@ target_link_libraries(controller PRIVATE motion20 Nextion::Event)
 | misc20 | Result and time callback types |
 | mem20 | Fixed-capacity containers and storage |
 | time20 | Clocks, timestamps and monotonic timers |
-| io20, io20_storage | Streams, filesystem interfaces and storage implementations |
+| io20, io20_storage | [Synchronous device transactions](io20/TRANSFERS.md), streams, filesystem interfaces and storage implementations |
 | config20 | Configuration management |
 | job20 | Jobs and delegates. Set EMBEDDED_ETL_INCLUDE to the directory containing etl/delegate.h |
 | task20 | Task primitives. Define TASK20_DESKTOP on the application for desktop tests or provide FreeRTOS |
