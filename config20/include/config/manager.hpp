@@ -1,6 +1,6 @@
 #pragma once
 #include <array>
-#include <io/storage.hpp>
+#include <io/storage/storage.hpp>
 #include <utility>
 namespace config {
 enum class State { Idle, Pending, ReadyToApply };
@@ -19,7 +19,7 @@ enum class Status {
 template <class T, class Source, std::size_t N = 256>
 class ConfigManager final {
   static_assert(N > 0);
-  using Storage = io::IStorage<T>;
+  using Storage = io::storage::IStorage<T>;
   struct Binding {
     Storage *storage{};
     std::array<char, N> name{};
@@ -45,7 +45,7 @@ public:
   [[nodiscard]] State state() const { return _state; }
   [[nodiscard]] Operation operationType() const { return _type; }
   [[nodiscard]] std::string_view path() const { return _current.path(); }
-  [[nodiscard]] const io::StorageOperation<T> &operation() const {
+  [[nodiscard]] const io::storage::Operation<T> &operation() const {
     return _operation;
   }
   [[nodiscard]] const T *buffer() const {
@@ -76,11 +76,11 @@ public:
     if (!named())
       return Status::NeedSaveAs;
     return prepare(Operation::Save, *_current.storage, path(),
-                   io::WriteMode::Replace);
+                   io::storage::WriteMode::Replace);
   }
   [[nodiscard]] Status
   prepareSaveAs(Storage &s, std::string_view name,
-                io::WriteMode mode = io::WriteMode::CreateNew) {
+                io::storage::WriteMode mode = io::storage::WriteMode::CreateNew) {
     return prepare(Operation::SaveAs, s, name, mode);
   }
   [[nodiscard]] Status prepareLoad(Storage &s, std::string_view name) {
@@ -111,10 +111,10 @@ public:
       return Status::InvalidState;
     return reset(Status::Ok);
   }
-  [[nodiscard]] Status complete(const io::StorageResult<T> &result) {
+  [[nodiscard]] Status complete(const io::storage::Result<T> &result) {
     if (!pendingIO())
       return Status::InvalidState;
-    if (result.outcome == io::Outcome::Failed)
+    if (result.status == io::storage::Status::Failed)
       return reset(Status::Failed);
     if (writing()) {
       if (!result.published())
@@ -123,11 +123,11 @@ public:
       _inherited = false;
       if (_type == Operation::SaveAs)
         _current = _candidate;
-      return reset(result.outcome == io::Outcome::SavedWithWarning
+      return reset(result.status == io::storage::Status::SavedWithWarning
                        ? Status::SavedWithWarning
                        : Status::Ok);
     }
-    if (result.outcome != io::Outcome::Loaded)
+    if (result.status != io::storage::Status::Loaded)
       return Status::InvalidState;
     return ready();
   }
@@ -153,7 +153,7 @@ public:
 private:
   const Source &_source;
   T &_buffer;
-  io::StorageOperation<T> _operation;
+  io::storage::Operation<T> _operation;
   Binding _current, _candidate;
   RevisionValue _base, _revision{_base};
   State _state = State::Idle;
@@ -183,7 +183,7 @@ private:
     return conflict() ? Status::Conflict : Status::Ok;
   }
   Status prepare(Operation type, Storage &storage, std::string_view name,
-                 io::WriteMode mode = io::WriteMode::CreateNew) {
+                 io::storage::WriteMode mode = io::storage::WriteMode::CreateNew) {
     if (busy())
       return Status::Busy;
     if (name.empty() || name.size() >= N || name.find('\0') != name.npos)

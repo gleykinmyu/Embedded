@@ -1,6 +1,6 @@
 #pragma once
 #include <config/manager.hpp>
-#include <io/file_storage.hpp>
+#include <io/storage/file_storage.hpp>
 #include <job/job.hpp>
 
 namespace config_example {
@@ -31,12 +31,12 @@ struct Codec final : io::ICodec<Data> {
   }
 };
 struct Document {
-  using Job = job::Job<io::StorageOperation<Data>>;
+  using Job = job::Job<io::storage::Operation<Data>>;
   using Status = config::Status;
   Data buffer;
   config::ConfigManager<Data, Source> manager;
   Status status{};
-  void completed(const io::StorageResult<Data> &result) {
+  void completed(const io::storage::Result<Data> &result) {
     status = manager.complete(result);
     // UI handles Failed and SavedWithWarning separately. Load still needs
     // accept.
@@ -46,7 +46,7 @@ struct Document {
       : manager(source, buffer),
         task(manager.operation(), in, out,
              Job::Callback::create<Document, &Document::completed>(*this)) {}
-  bool submit(io::IStorage<Data> &store) {
+  bool submit(io::storage::IStorage<Data> &store) {
     status = manager.named() ? manager.prepareSave()
                              : manager.prepareSaveAs(store, "/data");
     if (status != Status::Ok)
@@ -56,7 +56,7 @@ struct Document {
     status = manager.cancelPreparation();
     return false;
   }
-  Status load(io::IStorage<Data> &store) {
+  Status load(io::storage::IStorage<Data> &store) {
     auto prepared = manager.prepareLoad(store, "/data");
     if (prepared == Status::Ok)
       completed(manager.operation().execute());
