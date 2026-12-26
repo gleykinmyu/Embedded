@@ -24,6 +24,8 @@ target_link_libraries(controller PRIVATE motion20 Nextion::Event)
 | task20 | Task primitives. Define TASK20_DESKTOP on the application for desktop tests or provide FreeRTOS |
 | motion20 | Motion model and fixed-speed calculations |
 | serial20 | Serial ports, buffers and simulator |
+| w25q16 | [Portable W25Q16JV driver](drivers/w25q16/README.md) |
+| stm32f4_io | [Optional STM32F4 GPIO and polling SPI](platform/stm32f4/README.md), requires application-supplied Cube HAL |
 | Nextion::Event, Nextion::Full, Nextion::Service | UART events, typed requests and transfer services |
 
 For the HMI generator run `python3 Nextion/syncHMI/hmi2config.py --help`. Supply your own HMI file. The host tests use simulated peripherals.
