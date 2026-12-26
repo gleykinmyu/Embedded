@@ -1,4 +1,5 @@
 #pragma once
+#include "bytes.hpp"
 #include "status.hpp"
 #include <algorithm>
 #include <array>
@@ -17,8 +18,6 @@ using StreamOffset =
     std::conditional_t<IO_OFFSET_BITS == 16, std::uint16_t,
                        std::conditional_t<IO_OFFSET_BITS == 32, std::uint32_t, std::uint64_t>>;
 inline constexpr auto kMaxOffset = std::numeric_limits<StreamOffset>::max();
-using Bytes = std::span<std::uint8_t>;
-using ConstBytes = std::span<const std::uint8_t>;
 // For reads and writes, value counts bytes already transferred even when
 // status is not Ok. Consume that prefix before handling WouldBlock or EOF.
 struct IByteReader {
