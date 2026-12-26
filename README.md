@@ -1,14 +1,40 @@
 # Embedded
 
-C++20 libraries for embedded applications.
+Portable C++20 libraries for microcontrollers and desktop applications. Use a C++20 toolchain and CMake 3.16 or newer.
 
-Add the required include directories to your build. For a first integration use
-`mem20/include`, `time20/include`, `io20/include`, `job20/include`,
-`task20/include` and `config20/include`. Select the sources in `io20/src`
-and adapters in `io20/adapters` for your platform.
+## Integration
 
-Provide ETL for headers using `etl/delegate.h`. FreeRTOS and FatFs headers
-are required for the corresponding integrations. These dependencies are
-distributed separately.
+After defining your application target, add this repository as a subdirectory.
 
-No license for reuse has been granted in this repository yet.
+```cmake
+add_subdirectory(third_party/Embedded EXCLUDE_FROM_ALL)
+target_link_libraries(controller PRIVATE motion20 Nextion::Event)
+```
+
+| Target | Use |
+| --- | --- |
+| mem20 | Fixed-capacity containers and storage |
+| time20 | Clocks, timestamps and monotonic timers |
+| io20, io20_storage | Streams, filesystem interfaces and storage implementations |
+| config20 | Configuration management |
+| job20 | Jobs and delegates. Set EMBEDDED_ETL_INCLUDE to the directory containing etl/delegate.h |
+| task20 | Task primitives. Define TASK20_DESKTOP on the application for desktop tests or provide FreeRTOS |
+| motion20 | Motion model and fixed-speed calculations |
+| serial20 | Serial ports, buffers and simulator |
+| Nextion::Event, Nextion::Full, Nextion::Service | UART events, typed requests and transfer services |
+
+For the HMI generator run `python3 Nextion/syncHMI/hmi2config.py --help`. Supply your own HMI file. The host tests use simulated peripherals.
+
+## Tests
+
+```sh
+cmake -S . -B build/host -DEMBEDDED_HOST_TESTS=ON -DEMBEDDED_ETL_INCLUDE=/absolute/path/to/etl/include
+cmake --build build/host
+ctest --test-dir build/host --output-on-failure
+```
+
+For standalone tests configure mem20, time20, motion20, serial20 or Nextion as the source directory. See [CI](.github/workflows/host.yml) for the full commands and ETL revision.
+
+## Licensing
+
+No general license has been granted for the original code. Third-party files retain their terms. See the notices in [FatFs](third_party/FatFs/ff.c), [ST's syscall example](third_party/FatFs/option/syscall.c) and [Nextion2Text](Nextion/syncHMI/Nextion2Text.py) ([MPL 2.0](Nextion/syncHMI/MPL-2.0.txt)). Import formatting changes are limited to whitespace.

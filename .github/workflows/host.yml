@@ -1,0 +1,43 @@
+name: C++20 libraries
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++, clang++]
+    env:
+      CXX: ${{ matrix.compiler }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ETLCPP/etl
+          ref: 081e920302e4062dbd122fc3c86255825ccaa666
+          path: build/etl
+          persist-credentials: false
+      - name: Build and run portable tests
+        run: |
+          cmake -S . -B build/host -DEMBEDDED_HOST_TESTS=ON -DEMBEDDED_ETL_INCLUDE="$PWD/build/etl/include"
+          for module in host mem20 time20 motion20 serial20 Nextion; do
+            if [ "$module" != host ]; then
+              cmake -S "$module" -B "build/$module"
+            fi
+            cmake --build "build/$module" -j 2
+            ctest --test-dir "build/$module" --output-on-failure --no-tests=error
+          done
+      - name: Validate protocol literals and invalid programs
+        if: matrix.compiler == 'clang++'
+        working-directory: Nextion
+        run: |
+          python3 -B tests/protocol_literals.py
+          python3 -B tests/negative.py "$CXX"

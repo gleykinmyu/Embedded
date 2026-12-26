@@ -1,0 +1,9 @@
+{
+  "name": "mem20",
+  "version": "2.0.0-alpha.1",
+  "description": "C++20 static arrays, intrusive lists, object registries, polymorphic views, indexed algorithms and compactable ranges",
+  "build": {
+    "includeDir": "include",
+    "libArchive": false
+  }
+}

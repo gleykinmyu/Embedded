@@ -1,0 +1,38 @@
+cmake_minimum_required(VERSION 3.16)
+project(mem20 LANGUAGES CXX)
+
+add_library(mem20 INTERFACE)
+target_include_directories(mem20 INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_compile_features(mem20 INTERFACE cxx_std_20)
+
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+    include(CTest)
+    if(BUILD_TESTING)
+        add_library(header_checks OBJECT)
+        target_link_libraries(header_checks PRIVATE mem20)
+        foreach(name IN ITEMS array algorithm range range_allocator poly_span registry id_registry intrusive_list)
+            set(header_source "${CMAKE_CURRENT_BINARY_DIR}/check_${name}.cpp")
+            file(GENERATE OUTPUT "${header_source}" CONTENT "#include <mem/${name}.hpp>\n")
+            target_sources(header_checks PRIVATE "${header_source}")
+            add_executable(${name}_test test/${name}_test.cpp)
+            target_link_libraries(${name}_test PRIVATE mem20)
+            if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
+                target_compile_options(${name}_test PRIVATE -Wall -Wextra -Werror
+                                       -fno-exceptions -fno-rtti -fno-elide-constructors)
+            endif()
+            add_test(NAME ${name} COMMAND ${name}_test)
+        endforeach()
+
+        if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
+            if(NOT CMAKE_NM)
+                find_program(CMAKE_NM NAMES llvm-nm nm)
+            endif()
+            add_library(heap_probe OBJECT test/heap_probe.cpp)
+            target_link_libraries(heap_probe PRIVATE mem20)
+            target_compile_options(heap_probe PRIVATE -Os -fno-lto -fno-exceptions -fno-rtti)
+            add_test(NAME no_heap COMMAND ${CMAKE_COMMAND}
+                "-DNM=${CMAKE_NM}" "-DOBJECT=$<TARGET_OBJECTS:heap_probe>"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/test/check_heap.cmake")
+        endif()
+    endif()
+endif()
