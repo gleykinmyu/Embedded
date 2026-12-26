@@ -1,4 +1,6 @@
-# Migrating byte streams to io::Result
+# Migrating io20 consumers
+
+## Byte streams and io::Result
 
 Link the existing CMake targets as before. Direct include-path builds using
 io20, config20, serial20 or Nextion also need `misc20/include`. Rebuild every
@@ -39,3 +41,34 @@ Qualify io::Status when also using config::Status or serial::Status.
 The serial port's diagnostic structure retains its result() method.
 CodecResult, filesystem results, browser ranges and storage diagnostics keep
 their own field names. Avoid global replacements of count or result.
+
+## Filesystem interfaces
+
+Rebuild all file implementations and consumers together. The CMake targets
+`io20` and `io20_storage` keep their names. Replace includes and qualify the
+filesystem types explicitly.
+
+| Previous include | Current include | Selected types |
+| --- | --- | --- |
+| io/fs.hpp | io/fs/fs.hpp | io::fs::IVolume, io::fs::IFile, io::fs::IDirectory |
+| io/path.hpp | io/fs/path.hpp | io::fs::Path, io::fs::StaticPath |
+| io/browser.hpp | io/fs/browser.hpp | io::fs::FileBrowser, io::fs::ExtensionFilter |
+| io/save.hpp | io/fs/save.hpp | io::fs::SafeSave, io::fs::BackupPolicy |
+
+Host and FatFs adapter headers stay in their existing directories. Their
+classes now live in `io::fs` too. If your code imports `io` and uses
+`namespace fs = std::filesystem;`, qualify both namespaces or rename the
+local alias to `hostfs`.
+
+- Replace `io::FResult` with `io::fs::Status` for mount, open, close,
+  resize, directory operations and publication.
+- File read, write, seek, tell, size and sync retain the stream contract.
+  For instance, `file.sync()` returns `io::Status` and `file.close()`
+  returns `io::fs::Status`.
+- `io::fs::SaveDetails::sync` carries a stream status. Its cleanup field
+  carries a filesystem status. Keep both when reporting a failure.
+- The browser keeps the result, count, range and hasMore fields on the
+  corresponding records. Storage operations still use `io::FileStorage`
+  and `io::StorageResult` at this stage.
+
+The file format, backup policy and IO_OFFSET_BITS setting are unchanged.

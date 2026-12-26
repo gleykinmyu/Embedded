@@ -1,6 +1,6 @@
-#include <io/browser.hpp>
-namespace io {
-using F = FResult;
+#include <io/fs/browser.hpp>
+namespace io::fs {
+using F = Status;
 F FileBrowser::peek() noexcept {
     while (!_held) {
         auto e = _dir.next(_next);
@@ -82,4 +82,4 @@ LoadResult FileBrowser::fill(Range r) noexcept {
     _valid = e == F::Ok || e == F::NoSpace;
     return {e, _cache, _more};
 }
-} // namespace io
+} // namespace io::fs

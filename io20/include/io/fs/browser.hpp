@@ -2,22 +2,22 @@
 #include "fs.hpp"
 #include "path.hpp"
 #include <mem/range.hpp>
-namespace io {
+namespace io::fs {
 using Range = mem::Range<std::size_t>;
 struct BrowserEntry {
     FileInfo info;
     Range name;
 };
 struct [[nodiscard]] ScanResult {
-    FResult result;
+    Status result;
     std::size_t count;
-    [[nodiscard]] constexpr explicit operator bool() const noexcept { return result == FResult::Ok; }
+    [[nodiscard]] constexpr explicit operator bool() const noexcept { return result == Status::Ok; }
 };
 struct [[nodiscard]] LoadResult {
-    FResult result;
+    Status result;
     Range range;
     bool hasMore;
-    [[nodiscard]] constexpr explicit operator bool() const noexcept { return result == FResult::Ok; }
+    [[nodiscard]] constexpr explicit operator bool() const noexcept { return result == Status::Ok; }
 };
 struct IFileFilter {
     virtual ~IFileFilter() = default;
@@ -41,7 +41,7 @@ class ExtensionFilter final : public IFileFilter {
         return true;
     }
 };
-class FileBrowser : private detail::Fixed {
+class FileBrowser : private io::detail::Fixed {
     IDirectory &_dir;
     std::span<BrowserEntry> _entries;
     std::span<char> _names;
@@ -54,24 +54,24 @@ class FileBrowser : private detail::Fixed {
         _cache = _last = {};
         _valid = _positioned = _held = false;
     }
-    FResult peek() noexcept;
-    FResult position(std::size_t) noexcept;
+    Status peek() noexcept;
+    Status position(std::size_t) noexcept;
     LoadResult fill(Range) noexcept;
 
   public:
     FileBrowser(IDirectory &d, std::span<BrowserEntry> e, std::span<char> n) noexcept
         : _dir(d), _entries(e), _names(n) {}
-    [[nodiscard]] FResult open(IVolume &v, const char *p) noexcept {
+    [[nodiscard]] Status open(IVolume &v, const char *p) noexcept {
         if (isOpen())
-            return FResult::Busy;
+            return Status::Busy;
         reset();
         auto e = _dir.open(v, p);
         _index = 0;
-        _positioned = e == FResult::Ok;
+        _positioned = e == Status::Ok;
         return e;
     }
     [[nodiscard]] bool isOpen() const noexcept { return _dir.isOpen(); }
-    [[nodiscard]] FResult close() noexcept {
+    [[nodiscard]] Status close() noexcept {
         reset();
         return _dir.close();
     }
@@ -105,4 +105,4 @@ class StaticFileBrowser final : private detail::Cache<N, M>, public FileBrowser 
     explicit StaticFileBrowser(IDirectory &d) noexcept
         : FileBrowser(d, this->entries, this->names) {}
 };
-} // namespace io
+} // namespace io::fs

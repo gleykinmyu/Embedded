@@ -1,9 +1,9 @@
 #include "fat.hpp"
 #include "../resize.hpp"
 #include <diskio.h>
-namespace io {
-using F = FResult;
-using S = Status;
+namespace io::fs {
+using F = Status;
+using S = io::Status;
 namespace {
 using Native = TCHAR[512];
 F result(FRESULT r) noexcept {
@@ -313,4 +313,4 @@ F FatDirectory::next(DirEntry &o) noexcept {
         o.name = {_name, n};
     return e;
 }
-} // namespace io
+} // namespace io::fs

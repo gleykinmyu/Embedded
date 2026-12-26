@@ -1,9 +1,10 @@
 #include "fat.hpp"
-#include <io/browser.hpp>
+#include <io/fs/browser.hpp>
 #include <io/buffer.hpp>
-#include <io/save.hpp>
+#include <io/fs/save.hpp>
 #include <timing/software_clock.hpp>
 using namespace io;
+using namespace io::fs;
 using timing::SoftwareClock;
 using Cache16 = StaticFileBrowser<16, 1024>;
 using Save128 = StaticSafeSave<128>;

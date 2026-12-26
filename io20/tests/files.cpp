@@ -8,48 +8,48 @@
 #include <timing/timestamp.hpp>
 #include <filesystem>
 #include <string>
-#include <io/browser.hpp>
+#include <io/fs/browser.hpp>
 #include <io/buffer.hpp>
-#include <io/save.hpp>
+#include <io/fs/save.hpp>
 static_assert(sizeof(DWORD) == 4 && sizeof(LONG) == 4);
 using namespace io;
-using F = FResult;
+using F = io::fs::Status;
 using S = Status;
-using A = FileAccess;
-using M = OpenMode;
+using A = io::fs::FileAccess;
+using M = io::fs::OpenMode;
 constexpr auto kSecond = 10000000ULL;
 constexpr auto kEpoch = 11644473600ULL * kSecond;
-static_assert(FileInfo{}.modified == timing::kUnknownTime);
-static_assert(detail::fromTicks(0) == 0 && detail::fromTicks(kEpoch - 1) == 0);
-static_assert(detail::fromTicks(kEpoch) == 0 && detail::fromTicks(kEpoch + kSecond) == 1);
-static_assert(detail::fromTicks(kEpoch + 2 * kSecond - 1) == 1);
-static_assert(detail::fromTicks(kEpoch + 2147483648ULL * kSecond) == 2147483648ULL);
-static_assert(detail::fromTicks(kEpoch + UINT32_MAX * kSecond) == UINT32_MAX);
-static_assert(detail::fromTicks(kEpoch + 4294967296ULL * kSecond) ==
+static_assert(io::fs::FileInfo{}.modified == timing::kUnknownTime);
+static_assert(io::fs::detail::fromTicks(0) == 0 && io::fs::detail::fromTicks(kEpoch - 1) == 0);
+static_assert(io::fs::detail::fromTicks(kEpoch) == 0 && io::fs::detail::fromTicks(kEpoch + kSecond) == 1);
+static_assert(io::fs::detail::fromTicks(kEpoch + 2 * kSecond - 1) == 1);
+static_assert(io::fs::detail::fromTicks(kEpoch + 2147483648ULL * kSecond) == 2147483648ULL);
+static_assert(io::fs::detail::fromTicks(kEpoch + UINT32_MAX * kSecond) == UINT32_MAX);
+static_assert(io::fs::detail::fromTicks(kEpoch + 4294967296ULL * kSecond) ==
               (sizeof(timing::Timestamp) == 8 ? 4294967296ULL : 0));
-struct BrokenDirectory : FatDirectory {
+struct BrokenDirectory : io::fs::FatDirectory {
     int calls{};
-    F next(DirEntry &e) noexcept override {
+    F next(io::fs::DirEntry &e) noexcept override {
         if (++calls == 2) {
             e = {};
             return F::IoError;
         }
-        return FatDirectory::next(e);
+        return io::fs::FatDirectory::next(e);
     }
 };
-namespace io::example { void roundtrip(IVolume &, IFile &, IDirectory &); }
+namespace io::example { void roundtrip(io::fs::IVolume &, io::fs::IFile &, io::fs::IDirectory &); }
 void formatRam();
 void testFaults();
-void check(IVolume &v, IVolume &other, IFile &f, IDirectory &d) {
-    FileInfo info;
-    VolumeInfo vi;
+void check(io::fs::IVolume &v, io::fs::IVolume &other, io::fs::IFile &f, io::fs::IDirectory &d) {
+    io::fs::FileInfo info;
+    io::fs::VolumeInfo vi;
     assert(v.stat("/", info) == F::NotMounted);
     assert(v.mount() == F::Ok && v.mount() == F::Ok && other.mount() == F::Ok);
     assert(v.info(vi) == F::Ok && vi.capacity >= vi.free && vi.free);
     example::roundtrip(v, f, d);
     assert(vi.capacity > UINT16_MAX);
     assert(v.mkdir("/data") == F::Ok);
-    DirEntry empty;
+    io::fs::DirEntry empty;
     assert(d.open(v, "/data") == F::Ok && d.next(empty) == F::EndOfDirectory);
     assert(d.close() == F::Ok);
     auto p = "/data/Снегурочка.json";
@@ -75,10 +75,10 @@ void check(IVolume &v, IVolume &other, IFile &f, IDirectory &d) {
     assert(f.open(other, "/x", A::Write, M::OpenAlways) == F::Ok && f.close() == F::Ok);
     assert(other.remove("/x") == F::Ok && other.unmount() == F::Ok);
     assert(d.open(v, "/data") == F::Ok && v.unmount() == F::Busy);
-    DirEntry item;
+    io::fs::DirEntry item;
     assert(d.next(item) == F::Ok && item.name == "Снегурочка.json");
     assert(d.next(item) == F::EndOfDirectory && item.name.empty() && d.close() == F::Ok);
-    StaticSafeSave<80> save(f);
+    io::fs::StaticSafeSave<80> save(f);
     assert(save.begin(v, p, M::CreateAlways) == F::Ok && save.writer().write(b).value == 3 &&
            save.commit() == F::Ok);
     assert(v.stat("/data/Снегурочка.json.bak", info) == F::Ok && info.size == 1);
@@ -89,8 +89,8 @@ void check(IVolume &v, IVolume &other, IFile &f, IDirectory &d) {
         std::snprintf(name, sizeof name, "/data/%03d.%s", i, i % 2 ? "JSON" : "txt");
         assert(f.open(v, name, A::Write, M::CreateNew) == F::Ok && f.close() == F::Ok);
     }
-    StaticFileBrowser<3, 32> browser(d);
-    ExtensionFilter filter(".json");
+    io::fs::StaticFileBrowser<3, 32> browser(d);
+    io::fs::ExtensionFilter filter(".json");
     auto opened = browser.open(v, "/data");
     auto scanned = browser.scan();
     std::fprintf(stderr, "host=%d open=%d scan=%d count=%zu\n", v.host() != nullptr, int(opened),
@@ -123,12 +123,12 @@ void check(IVolume &v, IVolume &other, IFile &f, IDirectory &d) {
     F status;
     while ((status = d.next(item)) == F::Ok) {
         ++total;
-        if (item.info.type == FileType::Directory || item.name.ends_with(".JSON") ||
+        if (item.info.type == io::fs::FileType::Directory || item.name.ends_with(".JSON") ||
             item.name.ends_with(".JsOn"))
             reference[count++] = item.name;
     }
     assert(status == F::EndOfDirectory && total == 500 && count == 251 && d.close() == F::Ok);
-    StaticFileBrowser<16, 96> page(d);
+    io::fs::StaticFileBrowser<16, 96> page(d);
     page.setFilter(&filter);
     assert(page.open(v, "/data") == F::Ok);
     for (size_t i = 0; i < count;) {
@@ -148,9 +148,9 @@ int main() {
     formatRam();
     testFaults();
     formatRam();
-    FatVolume a(0), b(1);
-    FatFile f;
-    FatDirectory d;
+    io::fs::FatVolume a(0), b(1);
+    io::fs::FatFile f;
+    io::fs::FatDirectory d;
     check(a, b, f, d);
 #if IO_OFFSET_BITS == 16
     assert(a.mount() == F::Ok);
@@ -164,12 +164,12 @@ int main() {
     assert(a.remove("/big") == F::Ok && a.unmount() == F::Ok);
 #endif
     BrokenDirectory broken;
-    StaticFileBrowser<2, 16> cache(broken);
+    io::fs::StaticFileBrowser<2, 16> cache(broken);
     assert(a.mount() == F::Ok && cache.open(a, "/data") == F::Ok && broken.calls == 0);
     auto look = cache.load({0, 1});
     assert(look.result == F::IoError && look.range.count == 1);
     assert(cache.refresh().hasMore && cache.load({0, 0}).hasMore && cache.close() == F::Ok);
-    StaticFileBrowser<2, 2> tiny(d);
+    io::fs::StaticFileBrowser<2, 2> tiny(d);
     assert(tiny.open(a, "/data") == F::Ok);
     auto partial = tiny.load({0, 1});
     assert(partial.result == F::NoSpace && partial.range.empty() && partial.hasMore);
@@ -188,15 +188,15 @@ int main() {
     assert(full && f.close() == F::Ok && b.unmount() == F::Ok);
 #endif
 #ifdef _WIN32
-    namespace fs = std::filesystem;
-    auto root = fs::temp_directory_path() / std::to_wstring(GetCurrentProcessId());
-    assert(fs::create_directory(root) && fs::create_directory(root / "second"));
-    HostVolume x(root.c_str()), y((root / "second").c_str());
-    HostFile hf;
-    HostDirectory hd;
+    namespace hostfs = std::filesystem;
+    auto root = hostfs::temp_directory_path() / std::to_wstring(GetCurrentProcessId());
+    assert(hostfs::create_directory(root) && hostfs::create_directory(root / "second"));
+    io::fs::HostVolume x(root.c_str()), y((root / "second").c_str());
+    io::fs::HostFile hf;
+    io::fs::HostDirectory hd;
     check(x, y, hf, hd);
     assert(x.mount() == F::Ok);
-    FileInfo i;
+    io::fs::FileInfo i;
     for (auto sec : {1700000000ULL, 4294967296ULL}) {
         auto handle = CreateFileW((root / "stamp").c_str(), GENERIC_WRITE, 0, nullptr,
                                   CREATE_ALWAYS, 0, nullptr);
@@ -207,7 +207,7 @@ int main() {
         assert(x.stat("/stamp", i) == F::Ok);
         assert(i.modified == (sec > (std::numeric_limits<timing::Timestamp>::max)() ? 0 : sec));
         assert(hd.open(x, "/") == F::Ok);
-        DirEntry entry;
+        io::fs::DirEntry entry;
         do { assert(hd.next(entry) == F::Ok); } while (entry.name != "stamp");
         assert(entry.info.modified == i.modified && hd.close() == F::Ok);
     }
@@ -216,18 +216,18 @@ int main() {
     assert(hf.open(a, "/x", A::Read) == F::InvalidArgument);
 #if IO_OFFSET_BITS == 16
     auto large = root / "data" / "001.JSON";
-    fs::resize_file(large, 65536);
+    hostfs::resize_file(large, 65536);
     assert(hf.open(x, "/data/001.JSON", A::Write, M::CreateAlways) == F::OutOfRange);
-    assert(fs::file_size(large) == 65536);
+    assert(hostfs::file_size(large) == 65536);
 #endif
-    fs::create_hard_link(root / "data" / "000.txt", root / "linked");
+    hostfs::create_hard_link(root / "data" / "000.txt", root / "linked");
     assert(hf.open(x, "/linked", A::Write, M::CreateAlways) == F::InvalidPath);
-    fs::remove_all(root);
+    hostfs::remove_all(root);
     std::printf("offset %d Memory %zu Reader %zu Writer %zu Path %zu Browser %zu Entry %zu Save "
                 "%zu FatFile %zu FatDir %zu HostFile %zu HostDir %zu\n",
                 IO_OFFSET_BITS, sizeof(MemoryStream), sizeof(BufferedReader),
-                sizeof(BufferedWriter), sizeof(Path), sizeof(FileBrowser), sizeof(BrowserEntry),
-                sizeof(SafeSave), sizeof(FatFile), sizeof(FatDirectory), sizeof(HostFile),
-                sizeof(HostDirectory));
+                sizeof(BufferedWriter), sizeof(io::fs::Path), sizeof(io::fs::FileBrowser), sizeof(io::fs::BrowserEntry),
+                sizeof(io::fs::SafeSave), sizeof(io::fs::FatFile), sizeof(io::fs::FatDirectory), sizeof(io::fs::HostFile),
+                sizeof(io::fs::HostDirectory));
 #endif
 }

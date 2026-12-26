@@ -28,7 +28,7 @@ target_link_libraries(controller PRIVATE motion20 Nextion::Event)
 
 For the HMI generator run `python3 Nextion/syncHMI/hmi2config.py --help`. Supply your own HMI file. The host tests use simulated peripherals.
 
-See the [stream migration guide](io20/MIGRATION.md) for the new result fields and direct include paths.
+See the [io20 migration guide](io20/MIGRATION.md) for the new result fields, filesystem namespaces and include paths.
 
 ## Tests
 

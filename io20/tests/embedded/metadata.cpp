@@ -1,3 +1,3 @@
-#include <io/fs.hpp>
-static_assert(sizeof(io::FileInfo::modified) == 8);
+#include <io/fs/fs.hpp>
+static_assert(sizeof(io::fs::FileInfo::modified) == 8);
 static_assert(sizeof(io::StreamOffset) == 4);

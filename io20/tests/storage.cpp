@@ -6,17 +6,17 @@ int main() {
     File f;
     Codec c;
     Record old{{65, 66}}, fresh{{67, 68}}, dst{};
-    FileStorage<Record, 4> store(v, f, c, BackupPolicy::Remove);
+    FileStorage<Record, 4> store(v, f, c, io::fs::BackupPolicy::Remove);
     StorageOperation<Record> op;
     CHECK(op.execute().outcome == Outcome::Failed);
-    CHECK(v.mount() == FResult::Ok);
+    CHECK(v.mount() == io::fs::Status::Ok);
     op.prepareWrite(store, "/ab", old, WriteMode::CreateNew);
     CHECK(op.execute().outcome == Outcome::Saved);
     auto exists = op.execute();
-    CHECK(!exists.published() && exists.file == FResult::AlreadyExists);
-    CHECK(store.read("/abc", dst).file == FResult::NoSpace);
-    CHECK(store.read({"/a\0", 3}, dst).file == FResult::InvalidPath);
-    CHECK(store.read("/a.TmP", dst).file == FResult::InvalidPath);
+    CHECK(!exists.published() && exists.file == io::fs::Status::AlreadyExists);
+    CHECK(store.read("/abc", dst).file == io::fs::Status::NoSpace);
+    CHECK(store.read({"/a\0", 3}, dst).file == io::fs::Status::InvalidPath);
+    CHECK(store.read("/a.TmP", dst).file == io::fs::Status::InvalidPath);
     CHECK(store.read("/x", dst).phase == Phase::Open);
     op.prepareRead(store, std::string_view("/abc", 3), dst);
     CHECK(op.execute().outcome == Outcome::Loaded && dst.bytes[0] == 65);
@@ -25,14 +25,14 @@ int main() {
         return store.write("/ab", fresh, WriteMode::Replace);
     };
     auto intact = [&] {
-        CHECK(dir.content("ab") == "AB" && !fs::exists(dir.root / "ab.tmp") &&
-              !fs::exists(dir.root / "ab.bak"));
+        CHECK(dir.content("ab") == "AB" && !hostfs::exists(dir.root / "ab.tmp") &&
+              !hostfs::exists(dir.root / "ab.bak"));
         CHECK(op.execute().outcome == Outcome::Loaded);
     };
     c.fail = true;
     f.noClose = true;
     auto saved = write();
-    CHECK(!saved.published() && saved.phase == Phase::Encode && saved.cleanup == FResult::Busy &&
+    CHECK(!saved.published() && saved.phase == Phase::Encode && saved.cleanup == io::fs::Status::Busy &&
           saved.codec.offset == 1);
     f.noClose = c.fail = false;
     intact();
@@ -47,40 +47,40 @@ int main() {
         if (f.shortWrite)
             CHECK(r.codec.result == CResult::StreamError && r.codec.offset == 1);
         if (f.noSync)
-            CHECK(r.sync == Status::NoSpace && r.file == FResult::NoSpace);
+            CHECK(r.sync == Status::NoSpace && r.file == io::fs::Status::NoSpace);
         if (f.noClose)
-            CHECK(op.execute().phase == Phase::Close && r.file == FResult::Busy);
+            CHECK(op.execute().phase == Phase::Close && r.file == io::fs::Status::Busy);
         f.shortWrite = f.noSync = f.noClose = false;
         intact();
     }
     v.rollback = true;
     auto failed = write();
-    CHECK(!failed.published() && failed.cleanup == FResult::IoError &&
+    CHECK(!failed.published() && failed.cleanup == io::fs::Status::IoError &&
           dir.content("ab.tmp") == "CD" && dir.content("ab.bak") == "AB");
-    CHECK(write().file == FResult::AlreadyExists);
-    fs::rename(dir.root / "ab.bak", dir.root / "ab");
-    CHECK(write().file == FResult::AlreadyExists);
-    fs::remove(dir.root / "ab.tmp");
+    CHECK(write().file == io::fs::Status::AlreadyExists);
+    hostfs::rename(dir.root / "ab.bak", dir.root / "ab");
+    CHECK(write().file == io::fs::Status::AlreadyExists);
+    hostfs::remove(dir.root / "ab.tmp");
     v.rollback = false;
     v.failAt = 0;
     intact();
     v.noRemove = true;
     c.fail = true;
-    CHECK(write().cleanup == FResult::AccessDenied && dir.content("ab.tmp") == "C");
-    fs::remove(dir.root / "ab.tmp");
+    CHECK(write().cleanup == io::fs::Status::AccessDenied && dir.content("ab.tmp") == "C");
+    hostfs::remove(dir.root / "ab.tmp");
     c.fail = false;
     auto warning = write();
     CHECK(warning.outcome == Outcome::SavedWithWarning && warning.published() &&
-          warning.cleanup == FResult::AccessDenied);
+          warning.cleanup == io::fs::Status::AccessDenied);
     CHECK(dir.content("ab") == "CD" && dir.content("ab.bak") == "AB");
     v.noRemove = false;
     FileStorage<Record, 4> keep(v, f, c);
     CHECK(keep.write("/ab", old, WriteMode::Replace).published() && dir.content("ab.bak") == "CD");
-    fs::resize_file(dir.root / "ab", 1);
+    hostfs::resize_file(dir.root / "ab", 1);
     f.noClose = true;
     auto bad = op.execute();
-    CHECK(bad.phase == Phase::Decode && bad.codec.offset == 1 && bad.cleanup == FResult::Busy);
+    CHECK(bad.phase == Phase::Decode && bad.codec.offset == 1 && bad.cleanup == io::fs::Status::Busy);
     f.noClose = false;
     CHECK(write().published() && op.execute().outcome == Outcome::Loaded && dst.bytes[0] == 67);
-    CHECK(v.unmount() == FResult::Ok);
+    CHECK(v.unmount() == io::fs::Status::Ok);
 }
