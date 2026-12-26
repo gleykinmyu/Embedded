@@ -2,6 +2,8 @@
 
 Portable C++20 libraries for microcontrollers and desktop applications. Use a C++20 toolchain and CMake 3.16 or newer.
 
+[Run the examples](examples/README.md) · [Быстрый старт на русском](examples/README.ru.md)
+
 ## Integration
 
 After defining your application target, add this repository as a subdirectory.
