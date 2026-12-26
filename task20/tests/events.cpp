@@ -17,6 +17,11 @@ static_assert(detail::ticks(11, 100, 65535) == 2 &&
 static_assert(detail::ticks(kForever - 1, UINT32_MAX, UINT32_MAX) ==
               UINT32_MAX - 1);
 static_assert(detail::ticks(kForever, 100, 65535) == 65535);
+static_assert(detail::ticks(10, 100, 65535) == 1);
+static_assert(detail::ticks(1, 1000, UINT32_MAX) == 1);
+static_assert(detail::ticks(0x80000000u, 1000, UINT32_MAX) == 0x80000000u);
+static_assert(detail::ticks(kForever - 1, 1000, UINT32_MAX) == UINT32_MAX - 1);
+static_assert(detail::ticks(kForever, 1000, UINT32_MAX) == UINT32_MAX);
 
 int main() {
   Mutex m;
