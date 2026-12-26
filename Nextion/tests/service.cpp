@@ -212,10 +212,10 @@ nex::TftUpload::BaudResult setBaud(void* context, uint32_t baud) noexcept {
 struct ShortReader final : io::IByteReader {
     Image& image;
     explicit ShortReader(Image& source) : image(source) {}
-    io::TResult read(io::Bytes out) noexcept override {
+    io::Result<std::size_t> read(io::Bytes out) noexcept override {
         const auto n = image.read(out.data(), out.size());
-        return {image.waiting ? io::SResult::WouldBlock :
-                image.consumed == 4099 ? io::SResult::EndOfStream : io::SResult::Ok, n};
+        return {image.waiting ? io::Status::WouldBlock :
+                image.consumed == 4099 ? io::Status::EndOfStream : io::Status::Ok, n};
     }
 };
 void checkUpload() {

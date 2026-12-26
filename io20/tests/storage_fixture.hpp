@@ -30,16 +30,16 @@ struct Codec final : ICodec<Record> {
         auto t = w.write(ConstBytes(r.bytes, fail ? 1 : 2));
         d->code = fail ? 17 : 1;
         return {fail                ? CResult::InvalidValue
-                : t.count == 2 && t ? CResult::Ok
+                : t.value == 2 && t ? CResult::Ok
                                     : CResult::StreamError,
-                t.result, static_cast<StreamOffset>(t.count)};
+                t.status, static_cast<StreamOffset>(t.value)};
     }
     CodecResult decode(IByteReader &r, Record &dst, Diagnostic *d) noexcept override {
         ++reads;
         auto t = r.read(dst.bytes);
         d->code = 2;
-        return {t.count == 2 && t ? CResult::Ok : CResult::StreamError, t.result,
-                static_cast<StreamOffset>(t.count)};
+        return {t.value == 2 && t ? CResult::Ok : CResult::StreamError, t.status,
+                static_cast<StreamOffset>(t.value)};
     }
 };
 struct Volume : HostVolume {
@@ -57,12 +57,12 @@ struct Volume : HostVolume {
 };
 struct File : HostFile {
     bool noSync{}, noClose{}, shortWrite{};
-    SResult sync() noexcept override { return noSync ? SResult::NoSpace : HostFile::sync(); }
+    Status sync() noexcept override { return noSync ? Status::NoSpace : HostFile::sync(); }
     FResult close() noexcept override {
         auto e = HostFile::close();
         return noClose ? FResult::Busy : e;
     }
-    TResult write(ConstBytes b) noexcept override {
+    Result<std::size_t> write(ConstBytes b) noexcept override {
         return HostFile::write(shortWrite ? b.first(1) : b);
     }
 };

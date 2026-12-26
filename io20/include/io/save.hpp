@@ -9,7 +9,7 @@ enum class SaveVersion : std::uint8_t { Original, Temporary, Backup };
 enum class SavePhase : std::uint8_t { Sync, Close, Rotate, Publish, Cleanup };
 struct SaveDetails {
     SavePhase phase{SavePhase::Sync};
-    SResult sync{SResult::Ok};
+    Status sync{Status::Ok};
     FResult cleanup{FResult::Ok};
 };
 

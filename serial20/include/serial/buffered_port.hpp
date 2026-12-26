@@ -16,7 +16,7 @@ concept UartHardware =
     requires(H &h, const Config &c, uint32_t key, uint8_t b) {
       { h.lock() } noexcept -> std::same_as<uint32_t>;
       { h.unlock(key) } noexcept -> std::same_as<void>;
-      { h.apply(c) } noexcept -> std::same_as<SResult>;
+      { h.apply(c) } noexcept -> std::same_as<io::Status>;
       { h.stop() } noexcept -> std::same_as<void>;
       { h.txIdle() } noexcept -> std::same_as<bool>;
       { h.txReady() } noexcept -> std::same_as<bool>;
@@ -139,43 +139,43 @@ public:
   }
   bool isOpen() const noexcept override { return opened; }
   Config config() const noexcept override { return cfg; }
-  SResult open(const Config &c) noexcept override {
+  io::Status open(const Config &c) noexcept override {
     if (opened)
-      return SResult::NotReady;
+      return io::Status::NotReady;
     if (!c.valid())
-      return SResult::InvalidArgument;
+      return io::Status::InvalidArgument;
     detail::Guard g(hw);
     auto r = hw.apply(c);
-    if (r == SResult::Ok) {
+    if (r == io::Status::Ok) {
       cfg = c;
       opened = true;
       faults = {};
     }
     return r;
   }
-  SResult configure(const Config &c) noexcept override {
+  io::Status configure(const Config &c) noexcept override {
     if (!opened)
-      return SResult::NotOpen;
+      return io::Status::NotOpen;
     if (!c.valid())
-      return SResult::InvalidArgument;
+      return io::Status::InvalidArgument;
     detail::Guard g(hw);
     if (tx.size() || !hw.txIdle())
-      return SResult::WouldBlock;
+      return io::Status::WouldBlock;
     auto r = hw.apply(c);
-    if (r == SResult::Ok)
+    if (r == io::Status::Ok)
       cfg = c;
     return r;
   }
-  SResult close() noexcept override {
+  io::Status close() noexcept override {
     if (!opened)
-      return SResult::NotOpen;
+      return io::Status::NotOpen;
     detail::Guard g(hw);
     if (tx.size() || !hw.txIdle())
-      return SResult::WouldBlock;
+      return io::Status::WouldBlock;
     hw.stop();
     opened = false;
     rx.clear();
-    return SResult::Ok;
+    return io::Status::Ok;
   }
   size_t available() const noexcept override { return opened ? rx.size() : 0; }
   size_t writable() const noexcept override {
@@ -191,22 +191,22 @@ public:
     faults = {};
     return old;
   }
-  TResult read(io::Bytes b) noexcept override {
+  io::Result<std::size_t> read(io::Bytes b) noexcept override {
     if (!opened)
-      return {SResult::NotOpen, 0};
+      return {io::Status::NotOpen, 0};
     const size_t limit = std::min(b.size(), Rx);
     size_t n = 0;
     while (n < limit && rx.pop(b[n]))
       ++n;
     auto r = status().result();
-    return {r != SResult::Ok ? r
-            : n || b.empty() ? SResult::Ok
-                             : SResult::WouldBlock,
+    return {r != io::Status::Ok ? r
+            : n || b.empty() ? io::Status::Ok
+                             : io::Status::WouldBlock,
             n};
   }
-  TResult write(io::ConstBytes b) noexcept override {
+  io::Result<std::size_t> write(io::ConstBytes b) noexcept override {
     if (!opened)
-      return {SResult::NotOpen, 0};
+      return {io::Status::NotOpen, 0};
     const size_t limit = std::min(b.size(), Tx);
     size_t n = 0;
     while (n < limit) {
@@ -223,33 +223,33 @@ public:
       hw.txInterrupt(true);
     }
     if (n < limit && cfg.dataBits == DataBits::Seven && b[n] > 127)
-      return {SResult::InvalidArgument, n};
-    return {n == b.size() ? SResult::Ok : SResult::WouldBlock, n};
+      return {io::Status::InvalidArgument, n};
+    return {n == b.size() ? io::Status::Ok : io::Status::WouldBlock, n};
   }
   bool txIdle() const noexcept override {
     detail::Guard g(hw);
     return opened && !tx.size() && hw.txIdle();
   }
-  SResult sync() noexcept override {
-    return !opened    ? SResult::NotOpen
-           : txIdle() ? SResult::Ok
-                      : SResult::WouldBlock;
+  io::Status sync() noexcept override {
+    return !opened    ? io::Status::NotOpen
+           : txIdle() ? io::Status::Ok
+                      : io::Status::WouldBlock;
   }
-  SResult discardRx() noexcept override {
+  io::Status discardRx() noexcept override {
     if (!opened)
-      return SResult::NotOpen;
+      return io::Status::NotOpen;
     detail::Guard g(hw);
     rx.clear();
     account(hw.receive().errors);
-    return SResult::Ok;
+    return io::Status::Ok;
   }
-  SResult discardTx() noexcept override {
+  io::Status discardTx() noexcept override {
     if (!opened)
-      return SResult::NotOpen;
+      return io::Status::NotOpen;
     detail::Guard g(hw);
     hw.txInterrupt(false);
     tx.clear();
-    return SResult::Ok;
+    return io::Status::Ok;
   }
   // Bounded IRQ work. Only this handler consumes TX and produces RX.
   void irq() noexcept { (void)irqErrors(); }

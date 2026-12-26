@@ -12,7 +12,7 @@ io::StaticBufferedReader<128> obj{input};
 
 [[gnu::noinline]] unsigned readBlock(io::IByteReader &reader) {
     auto r = reader.read(out);
-    return r ? r.count : 0;
+    return r ? r.value : 0;
 }
 
 [[gnu::noinline]] unsigned step(unsigned) {

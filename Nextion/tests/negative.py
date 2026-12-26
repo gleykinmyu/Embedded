@@ -6,7 +6,7 @@ import sys
 root = Path(__file__).resolve().parents[1]
 args = [sys.argv[1] if len(sys.argv) > 1 else "g++", "-std=c++20", "-x", "c++",
         "-fsyntax-only", "-I.", "-I../mem20/include", "-I../time20/include",
-        "-I../serial20/include", "-I../io20/include", "-"]
+        "-I../serial20/include", "-I../io20/include", "-I../misc20/include", "-"]
 base = '#include "v1/components.hpp"\nusing namespace nex::v1;\n'
 cases = {
     "valid": "void f(Button<16, Image>& b){ b.setBackground(Image{2}); }",

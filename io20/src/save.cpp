@@ -57,15 +57,15 @@ F SafeSave::commit(SaveDetails &details) noexcept {
     auto &v = *_volume;
     auto sync = details.sync = _file.sync();
     auto e = _file.close();
-    if (sync != SResult::Ok || e != F::Ok) {
+    if (sync != Status::Ok || e != F::Ok) {
         details.cleanup = cancel();
-        if (sync == SResult::Ok) {
+        if (sync == Status::Ok) {
             details.phase = SavePhase::Close;
             return e;
         }
         if (e != F::Ok)
             details.cleanup = e;
-        return sync == SResult::NoSpace ? F::NoSpace : F::IoError;
+        return sync == Status::NoSpace ? F::NoSpace : F::IoError;
     }
     const auto original = _original.c_str();
     bool rotate = _mode == OpenMode::CreateAlways && _existing;

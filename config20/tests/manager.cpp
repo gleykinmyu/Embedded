@@ -4,7 +4,7 @@
 #include <mutex>
 using namespace fixture;
 using namespace config;
-using enum Status;
+using enum config::Status;
 struct Source {
   std::uint64_t rev = 41;
   Record data{{65, 66}};

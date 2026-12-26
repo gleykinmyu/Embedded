@@ -59,7 +59,7 @@ extern "C" __attribute__((noinline)) unsigned step(unsigned v) {
   auto w = port.write({&b, 1});
   port.irq();
   auto r = port.read({&b, 1});
-  return w.count && r.count && r.result == SResult::Ok ? b : 999;
+  return w.value && r.value && r.status == io::Status::Ok ? b : 999;
 #else
   return v;
 #endif
@@ -68,24 +68,24 @@ extern "C" __attribute__((noinline)) unsigned step(unsigned v) {
 extern "C" __attribute__((noinline)) unsigned control(unsigned op) {
   switch (op) {
   case 0:
-    return unsigned(port.setBaud(500000) == SResult::WouldBlock);
+    return unsigned(port.setBaud(500000) == io::Status::WouldBlock);
   case 1:
-    return unsigned(port.setBaud(500000) == SResult::Ok);
+    return unsigned(port.setBaud(500000) == io::Status::Ok);
   case 2:
     return unsigned(port.configure({.dataBits = DataBits::Seven}) ==
-                    SResult::Unsupported);
+                    io::Status::Unsupported);
   case 3:
     return unsigned(port.configure({.baud = 250000,
                                     .dataBits = DataBits::Seven,
-                                    .parity = Parity::Even}) == SResult::Ok);
+                                    .parity = Parity::Even}) == io::Status::Ok);
   case 4:
     port.irq();
     return unsigned(port.takeErrors().flags);
   case 5:
-    return unsigned(port.close() == SResult::Ok);
+    return unsigned(port.close() == io::Status::Ok);
   case 6: {
     uint8_t b = 0xff;
-    return unsigned(port.write({&b, 1}).result == SResult::InvalidArgument);
+    return unsigned(port.write({&b, 1}).status == io::Status::InvalidArgument);
   }
   default:
     return 0;

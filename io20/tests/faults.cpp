@@ -4,7 +4,7 @@
 #include <io/save.hpp>
 using namespace io;
 using F = FResult;
-using S = SResult;
+using S = Status;
 using M = OpenMode;
 using A = FileAccess;
 void snapshotRam();
@@ -40,11 +40,11 @@ struct File : FatFile {
     F open(IVolume &v, const char *p, A a, M m) noexcept override {
         return fault == Fault::Open ? F::IoError : FatFile::open(v, p, a, m);
     }
-    TResult write(ConstBytes b) noexcept override {
+    Result<std::size_t> write(ConstBytes b) noexcept override {
         if (fault != Fault::Write)
             return FatFile::write(b);
         auto r = FatFile::write(b.first(1));
-        return {S::NoSpace, r.count};
+        return {S::NoSpace, r.value};
     }
     S sync() noexcept override {
         return fault == Fault::Both || fault == Fault::Sync ? S::IoError : FatFile::sync();
@@ -60,7 +60,7 @@ constexpr auto kOriginal = "/s", kTmp = "/s.tmp", kBackup = "/s.bak";
 void put(Volume &v, const char *p, uint8_t n) {
     FatFile f;
     assert(f.open(v, p, A::Write, M::CreateNew) == F::Ok);
-    assert(f.write({&n, 1}).count == 1 && f.close() == F::Ok);
+    assert(f.write({&n, 1}).value == 1 && f.close() == F::Ok);
 }
 void expect(Volume &v, const char *p, int n) {
     FatFile f;
@@ -72,7 +72,7 @@ void expect(Volume &v, const char *p, int n) {
     uint8_t b[3]{};
     assert(e == F::Ok);
     auto r = f.read(b);
-    assert(r.result == S::EndOfStream && b[0] == n && r.count == (n == 2 ? 2u : 1u) &&
+    assert(r.status == S::EndOfStream && b[0] == n && r.value == (n == 2 ? 2u : 1u) &&
            (n != 2 || b[1] == 3));
 }
 } // namespace
@@ -100,7 +100,7 @@ void testFaults() {
         else {
             assert(e == F::Ok);
             StaticBufferedWriter<8> out(s.writer());
-            assert(out.write(b).count == 2);
+            assert(out.write(b).value == 2);
             if (failure == Fault::Write) {
                 assert(out.flush() == S::NoSpace && out.pending() == 1);
                 out.discard();
@@ -139,7 +139,7 @@ void testFaults() {
     assert(s.begin(v, kOriginal, M::CreateNew) == F::AlreadyExists);
     for (auto fault : {Fault::Remove, Fault::None}) {
         assert(s.begin(v, kOriginal, M::CreateAlways, BackupPolicy::Remove) == F::Ok);
-        assert(s.writer().write(b).count == 2);
+        assert(s.writer().write(b).value == 2);
         v.fault = fault;
         assert(s.commit() == (fault == Fault::None ? F::Ok : F::IoError));
         assert(s.published());
@@ -158,7 +158,7 @@ void testFaults() {
         v.calls = 0;
         v.cut = cut;
         assert(s.begin(v, kOriginal, M::CreateAlways, BackupPolicy::Remove) == F::Ok);
-        assert(s.writer().write(b).count == 2 && s.commit() == F::Ok);
+        assert(s.writer().write(b).value == 2 && s.commit() == F::Ok);
         Volume restart(1);
         assert(restart.mount() == F::Ok);
         expect(restart, kOriginal, cut == 1 ? 1 : cut == 2 ? 0 : 2);

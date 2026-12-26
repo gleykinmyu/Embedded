@@ -1,7 +1,7 @@
 {
   "name": "Nextion",
   "version": "1.0.0-dev",
-  "description": "Nextion UART protocol and UI. C++20 with serial20, io20, mem20 and time20.",
+  "description": "Nextion UART protocol and UI. C++20 with misc20, serial20, io20, mem20 and time20.",
   "build": {
     "libArchive": false,
     "extraScript": "syncHMI/pio_hmi_gen.py",

@@ -1,8 +1,6 @@
 #pragma once
 #include <io/stream.hpp>
 namespace serial {
-using io::SResult;
-using io::TResult;
 using std::size_t;
 using std::uint32_t;
 using std::uint8_t;
@@ -43,12 +41,12 @@ struct Status {
   constexpr bool has(Error e) const noexcept {
     return (uint8_t(flags) & uint8_t(e)) != 0;
   }
-  constexpr SResult result() const noexcept {
+  constexpr io::Status result() const noexcept {
     if (has(Error::Hardware))
-      return SResult::IoError;
+      return io::Status::IoError;
     if (has(Error::RxOverflow | Error::Overrun))
-      return SResult::Overflow;
-    return flags == Error::None ? SResult::Ok : SResult::DataError;
+      return io::Status::Overflow;
+    return flags == Error::None ? io::Status::Ok : io::Status::DataError;
   }
 };
 struct Statistics {
@@ -61,31 +59,31 @@ struct IDiagnostics {
   virtual void resetStatistics() noexcept = 0;
 };
 struct IPort : io::IByteStream {
-  virtual SResult open(const Config &) noexcept = 0;
-  virtual SResult close() noexcept = 0;
+  virtual io::Status open(const Config &) noexcept = 0;
+  virtual io::Status close() noexcept = 0;
   virtual bool isOpen() const noexcept = 0;
   virtual Config config() const noexcept = 0;
-  virtual SResult configure(const Config &) noexcept = 0;
-  SResult setBaud(uint32_t baud) noexcept {
+  virtual io::Status configure(const Config &) noexcept = 0;
+  io::Status setBaud(uint32_t baud) noexcept {
     auto c = config();
     c.baud = baud;
     return configure(c);
   }
   virtual size_t available() const noexcept = 0;
   virtual size_t writable() const noexcept = 0;
-  virtual SResult discardRx() noexcept = 0;
-  virtual SResult discardTx() noexcept = 0;
+  virtual io::Status discardRx() noexcept = 0;
+  virtual io::Status discardTx() noexcept = 0;
   virtual bool txIdle() const noexcept = 0;
   virtual Status status() const noexcept = 0;
   virtual Status takeErrors() noexcept = 0;
 };
 struct IBreakControl {
   virtual ~IBreakControl() = default;
-  virtual SResult startBreak(uint32_t breakUs, uint32_t markUs) noexcept = 0;
+  virtual io::Status startBreak(uint32_t breakUs, uint32_t markUs) noexcept = 0;
 };
 enum class Direction : uint8_t { Receive, Transmit };
 struct IDirectionControl {
   virtual ~IDirectionControl() = default;
-  virtual SResult setDirection(Direction) noexcept = 0;
+  virtual io::Status setDirection(Direction) noexcept = 0;
 };
 } // namespace serial

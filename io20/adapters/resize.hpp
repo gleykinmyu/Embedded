@@ -4,13 +4,13 @@ namespace io::detail {
 template <class Shrink>
 FResult resizeFile(IFile &f, FileAccess access, StreamOffset n, Shrink shrink) noexcept {
     using F = FResult;
-    using S = SResult;
+    using S = Status;
     if (!f.isOpen())
         return F::NotOpen;
     if (access == FileAccess::Read)
         return F::AccessDenied;
     auto old = f.tell(), len = f.size();
-    if (old.result != S::Ok || len.result != S::Ok)
+    if (old.status != S::Ok || len.status != S::Ok)
         return F::IoError;
     if (n == len.value)
         return F::Ok;
@@ -23,11 +23,11 @@ FResult resizeFile(IFile &f, FileAccess access, StreamOffset n, Shrink shrink) n
         static constexpr std::uint8_t zeros[256]{};
         for (auto left = n - len.value; left;) {
             auto r = f.write(ConstBytes(zeros, std::min<std::uint64_t>(left, sizeof zeros)));
-            if (r.result != S::Ok || !r.count) {
-                e = r.result == S::NoSpace ? F::NoSpace : F::IoError;
+            if (r.status != S::Ok || !r.value) {
+                e = r.status == S::NoSpace ? F::NoSpace : F::IoError;
                 break;
             }
-            left -= r.count;
+            left -= r.value;
         }
     }
     return f.seek(std::min(old.value, n)) == S::Ok ? e : F::IoError;

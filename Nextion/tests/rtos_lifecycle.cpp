@@ -59,7 +59,7 @@ void worker(void *) {
 }
 int main() {
   board::setup();
-  if (uart.link.open({.baud = board::baud}) != io::SResult::Ok) return 1;
+  if (uart.link.open({.baud = board::baud}) != io::Status::Ok) return 1;
   NVIC_EnableIRQ(USART2_IRQn);
   xTaskCreateStatic(worker, "control", 1024, nullptr, 1, workerStack, &control);
   vTaskStartScheduler();

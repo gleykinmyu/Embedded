@@ -47,7 +47,7 @@ int main() {
         if (f.shortWrite)
             CHECK(r.codec.result == CResult::StreamError && r.codec.offset == 1);
         if (f.noSync)
-            CHECK(r.sync == SResult::NoSpace && r.file == FResult::NoSpace);
+            CHECK(r.sync == Status::NoSpace && r.file == FResult::NoSpace);
         if (f.noClose)
             CHECK(op.execute().phase == Phase::Close && r.file == FResult::Busy);
         f.shortWrite = f.noSync = f.noClose = false;

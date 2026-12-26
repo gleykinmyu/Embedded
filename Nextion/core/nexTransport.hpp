@@ -21,24 +21,24 @@ inline const char *name(Status s) noexcept {
   }
   return "?";
 }
-inline Status translate(io::SResult r) noexcept {
-  if (r == io::SResult::Ok || r == io::SResult::WouldBlock)
+inline Status translate(io::Status r) noexcept {
+  if (r == io::Status::Ok || r == io::Status::WouldBlock)
     return Status::OK;
-  return r == io::SResult::Overflow ? Status::OverFlowRX : Status::DataError;
+  return r == io::Status::Overflow ? Status::OverFlowRX : Status::DataError;
 }
 inline Status status(Port &p) noexcept {
   return translate(p.status().result());
 }
 inline void clear(Port &p) noexcept { (void)p.takeErrors(); }
 inline bool discardRx(Port &p) noexcept {
-  return p.discardRx() == io::SResult::Ok;
+  return p.discardRx() == io::Status::Ok;
 }
 inline bool discardTx(Port &p) noexcept {
-  return p.discardTx() == io::SResult::Ok;
+  return p.discardTx() == io::Status::Ok;
 }
 inline bool open(Port &p, uint32_t baud) noexcept {
   return (p.isOpen() ? p.setBaud(baud) : p.open({.baud = baud})) ==
-         io::SResult::Ok;
+         io::Status::Ok;
 }
 inline bool idle(Port &p) noexcept { return p.txIdle(); }
 struct Progress {
@@ -52,15 +52,15 @@ struct Progress {
   if (!n)
     return {};
   auto r = p.read({data, n});
-  if (r.count > n)
+  if (r.value > n)
     return {0, Status::DataError};
-  return {r.count, translate(r.result), r.result == io::SResult::WouldBlock};
+  return {r.value, translate(r.status), r.status == io::Status::WouldBlock};
 }
 [[nodiscard]] inline Progress write(Port &p, const uint8_t *data,
                                     std::size_t n) noexcept {
   auto r = p.write({data, n});
-  if (r.count > n)
+  if (r.value > n)
     return {0, Status::DataError};
-  return {r.count, translate(r.result), r.result == io::SResult::WouldBlock};
+  return {r.value, translate(r.status), r.status == io::Status::WouldBlock};
 }
 } // namespace nex::wire

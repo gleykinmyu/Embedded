@@ -21,7 +21,7 @@ int main() {
     MemoryStream memory(bytes, 0);
     StaticBufferedWriter<8> out(memory);
     uint8_t sample[]{1, 2, 3};
-    if (out.write(sample).count != 3 || out.sync() != SResult::Ok)
+    if (out.write(sample).value != 3 || out.sync() != Status::Ok)
         return 1;
     FatVolume volume(0);
     FatDirectory dir;
