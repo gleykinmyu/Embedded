@@ -38,12 +38,12 @@ class HostFile : public IFile {
     [[nodiscard]] FResult open(IVolume &, const char *, FileAccess,
                                OpenMode = OpenMode::OpenExisting) noexcept override;
     [[nodiscard]] FResult resize(StreamOffset) noexcept override;
-    TResult read(Bytes) noexcept override;
-    TResult write(ConstBytes) noexcept override;
-    [[nodiscard]] SResult seek(StreamOffset) noexcept override;
-    [[nodiscard]] SResult sync() noexcept override;
-    SvResult size() const noexcept override;
-    SvResult tell() const noexcept override;
+    Result<std::size_t> read(Bytes) noexcept override;
+    Result<std::size_t> write(ConstBytes) noexcept override;
+    [[nodiscard]] Status seek(StreamOffset) noexcept override;
+    [[nodiscard]] Status sync() noexcept override;
+    Result<StreamOffset> size() const noexcept override;
+    Result<StreamOffset> tell() const noexcept override;
 };
 class HostDirectory : public IDirectory {
     HostVolume *_volume{};

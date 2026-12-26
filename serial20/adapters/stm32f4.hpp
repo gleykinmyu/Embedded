@@ -24,19 +24,19 @@ public:
     __DMB();
     __set_PRIMASK(key);
   }
-  SResult apply(const Config &c) noexcept {
+  io::Status apply(const Config &c) noexcept {
     if (!c.valid())
-      return SResult::InvalidArgument;
+      return io::Status::InvalidArgument;
     if (c.dataBits == DataBits::Seven && c.parity == Parity::None)
-      return SResult::Unsupported;
+      return io::Status::Unsupported;
     auto divider = (uint64_t(clockHz) + c.baud / 2) / c.baud;
     if (divider < 16 || divider > 65535)
-      return SResult::Unsupported;
+      return io::Status::Unsupported;
     // Reject more than 2 percent nominal baud error.
     auto actual = uint32_t(clockHz / divider);
     if (uint64_t(actual > c.baud ? actual - c.baud : c.baud - actual) * 50 >
         c.baud)
-      return SResult::Unsupported;
+      return io::Status::Unsupported;
     uint32_t cr1 =
         USART_CR1_TE | USART_CR1_RE | USART_CR1_RXNEIE | USART_CR1_UE;
     if (c.parity != Parity::None) {
@@ -57,7 +57,7 @@ public:
         c.flowControl == FlowControl::RtsCts)
       cr3 |= USART_CR3_CTSE;
     if (active && (u.SR & rxFlags))
-      return SResult::WouldBlock;
+      return io::Status::WouldBlock;
     u.CR1 = 0;
     u.CR2 = cr2;
     u.CR3 = cr3;
@@ -68,7 +68,7 @@ public:
     }
     u.CR1 = cr1;
     active = true;
-    return SResult::Ok;
+    return io::Status::Ok;
   }
   void stop() noexcept {
     u.CR1 = 0;

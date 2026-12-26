@@ -6,7 +6,7 @@
 int main() {
     serial::Simulator uart;
     serial::BufferedPort<serial::Simulator, 16, 16> port(uart);
-    if (port.open({.baud = 115200}) != io::SResult::Ok) return 1;
+    if (port.open({.baud = 115200}) != io::Status::Ok) return 1;
     nex::AppUI<2> app(port, {320, 240}, {[]() noexcept -> std::uint32_t { return 0; }});
     app.requestCurrentPage();
     app.update();

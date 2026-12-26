@@ -6,7 +6,7 @@ struct TestStream : nex::wire::Port {
   using Status = nex::wire::Status;
   virtual void mockClose() = 0;
   virtual bool mockOpen() const = 0;
-  using R = io::SResult;
+  using R = io::Status;
   serial::Config cfg{};
   virtual size_t read(uint8_t *, size_t) = 0;
   virtual size_t write(const uint8_t *, size_t) = 0;
@@ -17,12 +17,12 @@ struct TestStream : nex::wire::Port {
   virtual bool open(uint32_t) = 0;
   virtual Status getStatus() = 0;
   virtual void clearErrors() = 0;
-  io::TResult read(io::Bytes b) noexcept override {
+  io::Result<std::size_t> read(io::Bytes b) noexcept override {
     auto n = b.empty() ? 0 : read(b.data(), b.size());
     auto r = status().result();
     return {r != R::Ok ? r : n || b.empty() ? R::Ok : R::WouldBlock, n};
   }
-  io::TResult write(io::ConstBytes b) noexcept override {
+  io::Result<std::size_t> write(io::ConstBytes b) noexcept override {
     auto n = b.empty() ? 0 : write(b.data(), b.size());
     return {n == b.size() ? R::Ok : R::WouldBlock, n};
   }

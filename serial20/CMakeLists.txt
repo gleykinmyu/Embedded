@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(serial20 LANGUAGES CXX)
 add_library(serial20 INTERFACE)
-target_include_directories(serial20 INTERFACE include ../io20/include)
+target_include_directories(serial20 INTERFACE include ../io20/include ../misc20/include)
 target_compile_features(serial20 INTERFACE cxx_std_20)
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
   include(CTest)

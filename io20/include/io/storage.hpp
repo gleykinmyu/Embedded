@@ -24,7 +24,7 @@ template <class T> struct [[nodiscard]] StorageResult {
     Phase phase = Phase::Prepare;
     FResult file = FResult::InvalidArgument;
     FResult cleanup = FResult::Ok;
-    SResult sync = SResult::Ok;
+    Status sync = Status::Ok;
     CodecResult codec{};
     typename CodecTraits<T>::Diagnostic diagnostic{};
     [[nodiscard]] bool published() const noexcept {

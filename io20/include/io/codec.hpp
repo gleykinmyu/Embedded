@@ -27,7 +27,7 @@ enum class CResult : std::uint8_t {
 
 struct [[nodiscard]] CodecResult {
   CResult result = CResult::Ok;
-  SResult streamResult = SResult::Ok;
+  Status streamResult = Status::Ok;
   StreamOffset offset = 0;
   [[nodiscard]] constexpr explicit operator bool() const noexcept {
     return result == CResult::Ok;

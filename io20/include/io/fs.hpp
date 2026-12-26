@@ -75,26 +75,26 @@ struct IDirectory : private detail::Fixed {
     [[nodiscard]] virtual bool isOpen() const noexcept = 0;
 };
 namespace detail {
-inline SResult streamError(FResult e) noexcept {
+inline Status streamError(FResult e) noexcept {
     switch (e) {
     case FResult::Ok:
-        return SResult::Ok;
+        return Status::Ok;
     case FResult::NotOpen:
-        return SResult::NotOpen;
+        return Status::NotOpen;
     case FResult::NotReady:
     case FResult::NotMounted:
-        return SResult::NotReady;
+        return Status::NotReady;
     case FResult::AccessDenied:
     case FResult::WriteProtected:
-        return SResult::AccessDenied;
+        return Status::AccessDenied;
     case FResult::OutOfRange:
-        return SResult::OutOfRange;
+        return Status::OutOfRange;
     case FResult::NoSpace:
-        return SResult::NoSpace;
+        return Status::NoSpace;
     case FResult::Corrupted:
-        return SResult::DataError;
+        return Status::DataError;
     default:
-        return SResult::IoError;
+        return Status::IoError;
     }
 }
 inline bool allowed(FileAccess a, OpenMode m) noexcept {

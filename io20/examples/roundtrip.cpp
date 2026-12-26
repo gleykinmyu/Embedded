@@ -8,7 +8,7 @@
 namespace io::example {
 void roundtrip(IVolume &v, IFile &file, IDirectory &dir) {
     using F = FResult;
-    using S = SResult;
+    using S = Status;
     timing::SoftwareClock clock;
     assert(clock.set(1700000000, 0));
     auto payload = [&] {
@@ -23,15 +23,15 @@ void roundtrip(IVolume &v, IFile &file, IDirectory &dir) {
         StaticBufferedReader<8> in(file);
         decltype(expected) bytes{};
         auto r = in.read(bytes);
-        assert(r && r.count == bytes.size() && bytes == expected);
-        assert(in.read(bytes).result == S::EndOfStream && file.close() == F::Ok);
+        assert(r && r.value == bytes.size() && bytes == expected);
+        assert(in.read(bytes).status == S::EndOfStream && file.close() == F::Ok);
     };
     auto write = [&](OpenMode mode) {
         assert(save.begin(v, kPath, mode, BackupPolicy::Keep) == F::Ok);
         StaticBufferedWriter<8> out(save.writer());
         auto bytes = payload();
         auto r = out.write(bytes);
-        assert(r && r.count == bytes.size() && out.flush() == S::Ok);
+        assert(r && r.value == bytes.size() && out.flush() == S::Ok);
         assert(save.commit() == F::Ok && save.published());
         StaticFileBrowser<2, 64> browser(dir);
         ExtensionFilter filter(".bin");
@@ -57,16 +57,16 @@ void roundtrip(IVolume &v, IFile &file, IDirectory &dir) {
     struct Short : IByteWriter {
         IByteWriter &sink;
         explicit Short(IByteWriter &s) : sink(s) {}
-        TResult write(ConstBytes b) noexcept override {
+        Result<std::size_t> write(ConstBytes b) noexcept override {
             auto r = sink.write(b.first(1));
-            return {S::NoSpace, r.count};
+            return {S::NoSpace, r.value};
         }
         S sync() noexcept override { return sink.sync(); }
     };
     assert(save.begin(v, kPath, OpenMode::CreateAlways) == F::Ok);
     Short shortWrite(save.writer());
     StaticBufferedWriter<8> out(shortWrite);
-    assert(out.write(first).count == first.size());
+    assert(out.write(first).value == first.size());
     assert(out.flush() == S::NoSpace && out.pending() == 3);
     out.discard();
     assert(save.cancel() == F::Ok && !save.published());

@@ -8,7 +8,7 @@ struct TestPort final : serial::IPort {
   BinaryPanel panel;
   serial::Config settings{.baud = 115200};
   unsigned changes = 0;
-  using R = io::SResult;
+  using R = io::Status;
   R open(const serial::Config &c) noexcept override { return configure(c); }
   R configure(const serial::Config &c) noexcept override {
     ++changes;
@@ -31,11 +31,11 @@ struct TestPort final : serial::IPort {
   R sync() noexcept override { return txIdle() ? R::Ok : R::WouldBlock; }
   serial::Status status() const noexcept override { return {}; }
   serial::Status takeErrors() noexcept override { return {}; }
-  io::TResult write(io::ConstBytes b) noexcept override {
+  io::Result<std::size_t> write(io::ConstBytes b) noexcept override {
     auto n = panel.write(b.data(), std::min<size_t>(3, b.size()));
     return {n == b.size() ? R::Ok : R::WouldBlock, n};
   }
-  io::TResult read(io::Bytes b) noexcept override {
+  io::Result<std::size_t> read(io::Bytes b) noexcept override {
     auto n = b.empty() ? 0 : panel.read(b.data(), b.size());
     return {n ? R::Ok : R::WouldBlock, n};
   }
@@ -43,13 +43,13 @@ struct TestPort final : serial::IPort {
 // Result errors need not be latched in status(). Never accept a corrupt
 // final byte and never replay the prefix after a short write.
 struct FaultPort final : Panel {
-  io::TResult reply{io::SResult::Ok, 0};
+  io::Result<std::size_t> reply{io::Status::Ok, 0};
   uint8_t first{};
-  io::TResult write(io::ConstBytes b) noexcept override {
+  io::Result<std::size_t> write(io::ConstBytes b) noexcept override {
     first = b.front();
     return reply;
   }
-  io::TResult read(io::Bytes b) noexcept override {
+  io::Result<std::size_t> read(io::Bytes b) noexcept override {
     b.front() = 0x05;
     return reply;
   }
@@ -57,7 +57,7 @@ struct FaultPort final : Panel {
 static void embedded20() {
   {
     FaultPort fault;
-    using R = io::SResult;
+    using R = io::Status;
     using T = nex::TxFramer;
     T tx;
     uint8_t data[] = {10, 20, 30};
@@ -80,15 +80,15 @@ static void embedded20() {
   }
   serial::Simulator hw;
   serial::BufferedPort<serial::Simulator, 2, 2> port(hw);
-  REQUIRE(port.open({.baud = 250000}) == io::SResult::Ok);
+  REQUIRE(port.open({.baud = 250000}) == io::Status::Ok);
   hw.inject(1, serial::Error::Framing);
   port.irq();
   REQUIRE(nex::wire::status(port) == nex::wire::Status::DataError);
   nex::wire::clear(port);
   REQUIRE(nex::wire::status(port) == nex::wire::Status::OK);
   uint8_t bytes[] = {42, 0, 255, 255, 7};
-  REQUIRE(port.write(bytes).count == 2 && !port.txIdle());
-  REQUIRE(port.discardTx() == io::SResult::Ok);
+  REQUIRE(port.write(bytes).value == 2 && !port.txIdle());
+  REQUIRE(port.discardTx() == io::Status::Ok);
   REQUIRE(port.txIdle());
   for (bool buffered : {false, true}) {
     TestPort wire;

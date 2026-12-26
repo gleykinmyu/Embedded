@@ -17,15 +17,15 @@ public:
     return prev;
   }
   void unlock(uint32_t key) noexcept { mask = key; }
-  SResult apply(const Config &c) noexcept {
+  io::Status apply(const Config &c) noexcept {
     if (c.baud > 1000000)
-      return SResult::Unsupported;
+      return io::Status::Unsupported;
     if (busy || incoming.present || incoming.errors != Error::None)
-      return SResult::WouldBlock;
+      return io::Status::WouldBlock;
     enabled = true;
     settings = c;
     interrupt = false;
-    return SResult::Ok;
+    return io::Status::Ok;
   }
   void stop() noexcept {
     enabled = busy = interrupt = false;

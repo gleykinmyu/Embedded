@@ -20,14 +20,14 @@ struct Codec final : io::ICodec<Data> {
   io::CodecResult encode(io::IByteWriter &w, const Data &src,
                          Diagnostic *) noexcept override {
     auto t = w.write({&src.value, 1});
-    return {t && t.count == 1 ? io::CResult::Ok : io::CResult::StreamError,
-            t.result, static_cast<io::StreamOffset>(t.count)};
+    return {t && t.value == 1 ? io::CResult::Ok : io::CResult::StreamError,
+            t.status, static_cast<io::StreamOffset>(t.value)};
   }
   io::CodecResult decode(io::IByteReader &r, Data &dst,
                          Diagnostic *) noexcept override {
     auto t = r.read({&dst.value, 1});
-    return {t && t.count == 1 ? io::CResult::Ok : io::CResult::StreamError,
-            t.result, static_cast<io::StreamOffset>(t.count)};
+    return {t && t.value == 1 ? io::CResult::Ok : io::CResult::StreamError,
+            t.status, static_cast<io::StreamOffset>(t.value)};
   }
 };
 struct Document {

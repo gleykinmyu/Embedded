@@ -3,7 +3,7 @@
 #include <diskio.h>
 namespace io {
 using F = FResult;
-using S = SResult;
+using S = Status;
 namespace {
 using Native = TCHAR[512];
 F result(FRESULT r) noexcept {
@@ -191,12 +191,12 @@ F FatFile::close() noexcept {
 S FatFile::sync() noexcept {
     return !isOpen() ? S::NotOpen : detail::streamError(result(f_sync(&_file)));
 }
-SvResult FatFile::tell() const noexcept {
+Result<StreamOffset> FatFile::tell() const noexcept {
     if (!isOpen())
         return {S::NotOpen, 0};
     return {S::Ok, StreamOffset(f_tell(&_file))};
 }
-SvResult FatFile::size() const noexcept {
+Result<StreamOffset> FatFile::size() const noexcept {
     if (!isOpen())
         return {S::NotOpen, 0};
     return {S::Ok, StreamOffset(f_size(&_file))};
@@ -214,7 +214,7 @@ F FatFile::resize(StreamOffset n) noexcept {
         return F::OutOfRange;
     return detail::resizeFile(*this, _access, n, [this] { return result(f_truncate(&_file)); });
 }
-TResult FatFile::read(Bytes b) noexcept {
+Result<std::size_t> FatFile::read(Bytes b) noexcept {
     if (!isOpen())
         return {S::NotOpen, 0};
     if (_access == FileAccess::Write)
@@ -233,7 +233,7 @@ TResult FatFile::read(Bytes b) noexcept {
     }
     return {S::Ok, n};
 }
-TResult FatFile::write(ConstBytes b) noexcept {
+Result<std::size_t> FatFile::write(ConstBytes b) noexcept {
     if (!isOpen())
         return {S::NotOpen, 0};
     if (_access == FileAccess::Read)

@@ -14,7 +14,7 @@
 static_assert(sizeof(DWORD) == 4 && sizeof(LONG) == 4);
 using namespace io;
 using F = FResult;
-using S = SResult;
+using S = Status;
 using A = FileAccess;
 using M = OpenMode;
 constexpr auto kSecond = 10000000ULL;
@@ -58,19 +58,19 @@ void check(IVolume &v, IVolume &other, IFile &f, IDirectory &d) {
     assert(f.open(other, p, A::Read) == F::Busy && v.unmount() == F::Busy);
     assert(v.remove(p) == F::Busy && v.rename(p, "/out") == F::Busy);
     uint8_t b[]{1, 2, 3};
-    assert(f.write(b).count == 3 && f.tell().value == 3);
+    assert(f.write(b).value == 3 && f.tell().value == 3);
     assert(f.seek(4) == S::OutOfRange && f.seek(2) == S::Ok && f.sync() == S::Ok &&
            f.tell().value == 2);
     assert(f.resize(600) == F::Ok && f.tell().value == 2 && f.size().value == 600);
-    assert(f.read(b).result == S::Ok && b[0] == 3 && !b[1] && !b[2]);
+    assert(f.read(b).status == S::Ok && b[0] == 3 && !b[1] && !b[2]);
     assert(f.resize(1) == F::Ok && f.tell().value == 1 && f.size().value == 1);
     assert(f.close() == F::Ok && f.close() == F::Ok);
     assert(f.open(v, p, A::Write, M::CreateNew) == F::AlreadyExists);
     assert(f.open(v, p, A::Read, M::CreateAlways) == F::InvalidArgument);
     assert(f.open(v, p, A::ReadWrite, M::OpenAlways) == F::Ok);
-    assert(f.size().value == 1 && f.read(b).count == 1 && b[0] == 1 && f.close() == F::Ok);
+    assert(f.size().value == 1 && f.read(b).value == 1 && b[0] == 1 && f.close() == F::Ok);
     assert(f.open(v, p, A::Write, M::CreateAlways) == F::Ok && f.size().value == 0);
-    assert(f.write({b, 1}).count == 1 && f.close() == F::Ok);
+    assert(f.write({b, 1}).value == 1 && f.close() == F::Ok);
     assert(v.remove("/data") == F::NotEmpty);
     assert(f.open(other, "/x", A::Write, M::OpenAlways) == F::Ok && f.close() == F::Ok);
     assert(other.remove("/x") == F::Ok && other.unmount() == F::Ok);
@@ -79,7 +79,7 @@ void check(IVolume &v, IVolume &other, IFile &f, IDirectory &d) {
     assert(d.next(item) == F::Ok && item.name == "Снегурочка.json");
     assert(d.next(item) == F::EndOfDirectory && item.name.empty() && d.close() == F::Ok);
     StaticSafeSave<80> save(f);
-    assert(save.begin(v, p, M::CreateAlways) == F::Ok && save.writer().write(b).count == 3 &&
+    assert(save.begin(v, p, M::CreateAlways) == F::Ok && save.writer().write(b).value == 3 &&
            save.commit() == F::Ok);
     assert(v.stat("/data/Снегурочка.json.bak", info) == F::Ok && info.size == 1);
     assert(v.rename(p, "/data/Снегурочка.json.bak") == F::AlreadyExists);
@@ -181,9 +181,9 @@ int main() {
     for (int j = 0; j < 130 && !full; ++j) {
         auto pos = f.tell().value;
         auto written = f.write(block);
-        assert(f.tell().value == pos + written.count);
-        full = written.result == S::NoSpace;
-        assert(full ? written.count < sizeof block : written.count == sizeof block);
+        assert(f.tell().value == pos + written.value);
+        full = written.status == S::NoSpace;
+        assert(full ? written.value < sizeof block : written.value == sizeof block);
     }
     assert(full && f.close() == F::Ok && b.unmount() == F::Ok);
 #endif

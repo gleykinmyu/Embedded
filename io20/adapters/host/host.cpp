@@ -4,7 +4,7 @@
 #include <cwchar>
 namespace io {
 using F = FResult;
-using S = SResult;
+using S = Status;
 namespace {
 F error(DWORD e = GetLastError()) noexcept {
     switch (e) {
@@ -225,7 +225,7 @@ S HostFile::sync() noexcept {
     return _access == FileAccess::Read || FlushFileBuffers(_file) ? S::Ok
                                                                   : detail::streamError(error());
 }
-SvResult HostFile::size() const noexcept {
+Result<StreamOffset> HostFile::size() const noexcept {
     if (!isOpen())
         return {S::NotOpen, 0};
     LARGE_INTEGER n;
@@ -235,7 +235,7 @@ SvResult HostFile::size() const noexcept {
         return {S::Overflow, 0};
     return {S::Ok, StreamOffset(n.QuadPart)};
 }
-SvResult HostFile::tell() const noexcept {
+Result<StreamOffset> HostFile::tell() const noexcept {
     if (!isOpen())
         return {S::NotOpen, 0};
     LARGE_INTEGER n;
@@ -247,8 +247,8 @@ SvResult HostFile::tell() const noexcept {
 }
 S HostFile::seek(StreamOffset n) noexcept {
     auto l = size();
-    if (l.result != S::Ok)
-        return l.result;
+    if (l.status != S::Ok)
+        return l.status;
     if (n > l.value)
         return S::OutOfRange;
     LARGE_INTEGER off, pos;
@@ -263,7 +263,7 @@ F HostFile::resize(StreamOffset n) noexcept {
     return detail::resizeFile(*this, _access, n,
                               [this] { return SetEndOfFile(_file) ? F::Ok : error(); });
 }
-TResult HostFile::read(Bytes b) noexcept {
+Result<std::size_t> HostFile::read(Bytes b) noexcept {
     if (!isOpen())
         return {S::NotOpen, 0};
     if (_access == FileAccess::Write)
@@ -280,14 +280,14 @@ TResult HostFile::read(Bytes b) noexcept {
     }
     return {S::Ok, n};
 }
-TResult HostFile::write(ConstBytes b) noexcept {
+Result<std::size_t> HostFile::write(ConstBytes b) noexcept {
     if (!isOpen())
         return {S::NotOpen, 0};
     if (_access == FileAccess::Read)
         return {S::AccessDenied, 0};
     auto pos = tell();
-    if (pos.result != S::Ok)
-        return {pos.result, 0};
+    if (pos.status != S::Ok)
+        return {pos.status, 0};
     if (b.size() > std::min<std::uint64_t>(INT64_MAX, kMaxOffset) - pos.value)
         return {S::Overflow, 0};
     std::size_t n = 0;

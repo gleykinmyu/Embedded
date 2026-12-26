@@ -15,6 +15,7 @@ target_link_libraries(controller PRIVATE motion20 Nextion::Event)
 
 | Target | Use |
 | --- | --- |
+| misc20 | Result and time callback types |
 | mem20 | Fixed-capacity containers and storage |
 | time20 | Clocks, timestamps and monotonic timers |
 | io20, io20_storage | Streams, filesystem interfaces and storage implementations |
@@ -27,6 +28,8 @@ target_link_libraries(controller PRIVATE motion20 Nextion::Event)
 
 For the HMI generator run `python3 Nextion/syncHMI/hmi2config.py --help`. Supply your own HMI file. The host tests use simulated peripherals.
 
+See the [stream migration guide](io20/MIGRATION.md) for the new result fields and direct include paths.
+
 ## Tests
 
 ```sh
@@ -35,7 +38,7 @@ cmake --build build/host
 ctest --test-dir build/host --output-on-failure
 ```
 
-For standalone tests configure mem20, time20, motion20, serial20 or Nextion as the source directory. See [CI](.github/workflows/host.yml) for the full commands and ETL revision.
+For standalone tests configure misc20, mem20, time20, motion20, serial20 or Nextion as the source directory. See [CI](.github/workflows/host.yml) for the full commands and ETL revision.
 
 ## Licensing
 
