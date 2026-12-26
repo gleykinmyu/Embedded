@@ -12,7 +12,7 @@
             std::abort();                                                                          \
         }                                                                                          \
     } while (false)
-namespace fs = std::filesystem;
+namespace hostfs = std::filesystem;
 struct Record {
     std::uint8_t bytes[2]{};
 };
@@ -42,35 +42,35 @@ struct Codec final : ICodec<Record> {
                 static_cast<StreamOffset>(t.value)};
     }
 };
-struct Volume : HostVolume {
-    using HostVolume::HostVolume;
+struct Volume : io::fs::HostVolume {
+    using io::fs::HostVolume::HostVolume;
     int moves{}, failAt{};
     bool rollback{}, noRemove{};
-    FResult rename(const char *a, const char *b) noexcept override {
+    io::fs::Status rename(const char *a, const char *b) noexcept override {
         if (++moves == failAt || (rollback && moves == 3))
-            return FResult::IoError;
-        return HostVolume::rename(a, b);
+            return io::fs::Status::IoError;
+        return io::fs::HostVolume::rename(a, b);
     }
-    FResult remove(const char *p) noexcept override {
-        return noRemove ? FResult::AccessDenied : HostVolume::remove(p);
+    io::fs::Status remove(const char *p) noexcept override {
+        return noRemove ? io::fs::Status::AccessDenied : io::fs::HostVolume::remove(p);
     }
 };
-struct File : HostFile {
+struct File : io::fs::HostFile {
     bool noSync{}, noClose{}, shortWrite{};
-    Status sync() noexcept override { return noSync ? Status::NoSpace : HostFile::sync(); }
-    FResult close() noexcept override {
-        auto e = HostFile::close();
-        return noClose ? FResult::Busy : e;
+    Status sync() noexcept override { return noSync ? Status::NoSpace : io::fs::HostFile::sync(); }
+    io::fs::Status close() noexcept override {
+        auto e = io::fs::HostFile::close();
+        return noClose ? io::fs::Status::Busy : e;
     }
     Result<std::size_t> write(ConstBytes b) noexcept override {
-        return HostFile::write(shortWrite ? b.first(1) : b);
+        return io::fs::HostFile::write(shortWrite ? b.first(1) : b);
     }
 };
 struct Temp {
-    fs::path root =
-        fs::temp_directory_path() / ("storage-" + std::to_string(GetCurrentProcessId()));
-    Temp() { CHECK(fs::create_directory(root)); }
-    ~Temp() { fs::remove_all(root); }
+    hostfs::path root =
+        hostfs::temp_directory_path() / ("storage-" + std::to_string(GetCurrentProcessId()));
+    Temp() { CHECK(hostfs::create_directory(root)); }
+    ~Temp() { hostfs::remove_all(root); }
     std::string content(const char *p) {
         std::ifstream f(root / p, std::ios::binary);
         CHECK(f.good());

@@ -2,7 +2,7 @@
 #include <limits>
 #include <timing/timestamp.hpp>
 
-namespace io::detail {
+namespace io::fs::detail {
 constexpr timing::Timestamp fromTicks(std::uint64_t ticks) noexcept {
     constexpr auto kEpoch = 11644473600ULL;
     const auto seconds = ticks / 10000000ULL;
@@ -10,4 +10,4 @@ constexpr timing::Timestamp fromTicks(std::uint64_t ticks) noexcept {
         return timing::kUnknownTime;
     return timing::Timestamp(seconds - kEpoch);
 }
-} // namespace io::detail
+} // namespace io::fs::detail

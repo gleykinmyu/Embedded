@@ -1,7 +1,7 @@
 #pragma once
-#include "stream.hpp"
+#include <io/stream.hpp>
 #include <string_view>
-namespace io {
+namespace io::fs {
 namespace detail {
 inline bool decode(std::string_view &s, std::uint32_t &c) noexcept {
     if (s.empty())
@@ -55,7 +55,7 @@ inline std::string_view ext(std::string_view s) noexcept {
     return i && i != s.npos ? s.substr(i) : std::string_view{};
 }
 } // namespace detail
-class Path : private detail::Fixed {
+class Path : private io::detail::Fixed {
     std::span<char> _buf;
     std::size_t _len{};
     bool put(std::size_t i, std::string_view s, bool slash = false) noexcept {
@@ -107,7 +107,7 @@ class Path : private detail::Fixed {
         return !isRoot() && detail::component(s) && put(size(), s);
     }
 };
-template <std::size_t N> class StaticPath final : private detail::Storage<char, N>, public Path {
+template <std::size_t N> class StaticPath final : private io::detail::Storage<char, N>, public Path {
     static_assert(N >= 2);
 
   public:
@@ -118,4 +118,4 @@ template <std::size_t N> class StaticPath final : private detail::Storage<char, 
         return *this;
     }
 };
-} // namespace io
+} // namespace io::fs

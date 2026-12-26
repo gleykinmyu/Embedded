@@ -1,10 +1,10 @@
 #pragma once
-#include <io/fs.hpp>
-namespace io::detail {
+#include <io/fs/fs.hpp>
+namespace io::fs::detail {
 template <class Shrink>
-FResult resizeFile(IFile &f, FileAccess access, StreamOffset n, Shrink shrink) noexcept {
-    using F = FResult;
-    using S = Status;
+Status resizeFile(IFile &f, FileAccess access, StreamOffset n, Shrink shrink) noexcept {
+    using F = Status;
+    using S = io::Status;
     if (!f.isOpen())
         return F::NotOpen;
     if (access == FileAccess::Read)
@@ -32,4 +32,4 @@ FResult resizeFile(IFile &f, FileAccess access, StreamOffset n, Shrink shrink) n
     }
     return f.seek(std::min(old.value, n)) == S::Ok ? e : F::IoError;
 }
-} // namespace io::detail
+} // namespace io::fs::detail

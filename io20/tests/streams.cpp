@@ -1,6 +1,6 @@
 #include <cassert>
 #include <io/buffer.hpp>
-#include <io/path.hpp>
+#include <io/fs/path.hpp>
 using namespace io;
 using S = Status;
 struct Sink : IByteWriter {
@@ -78,13 +78,13 @@ int main() {
     StaticBufferedWriter<2> small(mid);
     auto partial = small.write(out);
     assert(partial.status == S::NoSpace && partial.value == 2 && small.pending() == 1);
-    StaticPath<5> exact;
+    io::fs::StaticPath<5> exact;
     assert(exact.assign("/abc") && !exact.append("d") && exact.view() == "/abc");
     auto &alias = exact;
     exact = alias;
     auto independent = exact;
     assert(exact.parent() && !exact.parent() && independent.view() == "/abc");
-    StaticPath<24> p;
+    io::fs::StaticPath<24> p;
     assert(p.append("а.json") && p.assign(p.view()) && p.append(p.filename()));
     auto q = p;
     assert(!p.append("12345678901234567890") && p.view() == q.view());

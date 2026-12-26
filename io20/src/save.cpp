@@ -1,6 +1,6 @@
-#include <io/save.hpp>
-namespace io {
-using F = FResult;
+#include <io/fs/save.hpp>
+namespace io::fs {
+using F = Status;
 using V = SaveVersion;
 F SafeSave::begin(IVolume &v, const char *p, OpenMode m, BackupPolicy policy) noexcept {
     _published = false;
@@ -57,15 +57,15 @@ F SafeSave::commit(SaveDetails &details) noexcept {
     auto &v = *_volume;
     auto sync = details.sync = _file.sync();
     auto e = _file.close();
-    if (sync != Status::Ok || e != F::Ok) {
+    if (sync != io::Status::Ok || e != F::Ok) {
         details.cleanup = cancel();
-        if (sync == Status::Ok) {
+        if (sync == io::Status::Ok) {
             details.phase = SavePhase::Close;
             return e;
         }
         if (e != F::Ok)
             details.cleanup = e;
-        return sync == Status::NoSpace ? F::NoSpace : F::IoError;
+        return sync == io::Status::NoSpace ? F::NoSpace : F::IoError;
     }
     const auto original = _original.c_str();
     bool rotate = _mode == OpenMode::CreateAlways && _existing;
@@ -108,4 +108,4 @@ F SafeSave::commit(SaveDetails &details) noexcept {
     }
     return details.cleanup;
 }
-} // namespace io
+} // namespace io::fs

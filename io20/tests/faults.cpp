@@ -1,22 +1,22 @@
 #include "fat.hpp"
 #include <cassert>
 #include <io/buffer.hpp>
-#include <io/save.hpp>
+#include <io/fs/save.hpp>
 using namespace io;
-using F = FResult;
+using F = io::fs::Status;
 using S = Status;
-using M = OpenMode;
-using A = FileAccess;
+using M = io::fs::OpenMode;
+using A = io::fs::FileAccess;
 void snapshotRam();
 namespace {
 enum class Fault { None, Stat, Both, Open, Write, Sync, Close, Rotate, Publish, Rollback, Remove };
-struct Volume : FatVolume {
-    explicit Volume(int id = 0) : FatVolume(id) {}
+struct Volume : io::fs::FatVolume {
+    explicit Volume(int id = 0) : io::fs::FatVolume(id) {}
     int cut{};
     Fault fault{};
     int calls{};
-    F stat(const char *p, FileInfo &i) noexcept override {
-        return fault == Fault::Stat ? F::IoError : FatVolume::stat(p, i);
+    F stat(const char *p, io::fs::FileInfo &i) noexcept override {
+        return fault == Fault::Stat ? F::IoError : io::fs::FatVolume::stat(p, i);
     }
     F rename(const char *p, const char *q) noexcept override {
         ++calls;
@@ -25,45 +25,45 @@ struct Volume : FatVolume {
             return F::IoError;
         if (cut == 1 && calls == 1)
             snapshotRam();
-        auto result = FatVolume::rename(p, q);
+        auto result = io::fs::FatVolume::rename(p, q);
         if (cut == calls + 1)
             snapshotRam();
         return result;
     }
     F remove(const char *p) noexcept override {
-        return fault == Fault::Remove ? F::IoError : FatVolume::remove(p);
+        return fault == Fault::Remove ? F::IoError : io::fs::FatVolume::remove(p);
     }
 };
-struct File : FatFile {
+struct File : io::fs::FatFile {
     int closes{};
     Fault fault{};
-    F open(IVolume &v, const char *p, A a, M m) noexcept override {
-        return fault == Fault::Open ? F::IoError : FatFile::open(v, p, a, m);
+    F open(io::fs::IVolume &v, const char *p, A a, M m) noexcept override {
+        return fault == Fault::Open ? F::IoError : io::fs::FatFile::open(v, p, a, m);
     }
     Result<std::size_t> write(ConstBytes b) noexcept override {
         if (fault != Fault::Write)
-            return FatFile::write(b);
-        auto r = FatFile::write(b.first(1));
+            return io::fs::FatFile::write(b);
+        auto r = io::fs::FatFile::write(b.first(1));
         return {S::NoSpace, r.value};
     }
     S sync() noexcept override {
-        return fault == Fault::Both || fault == Fault::Sync ? S::IoError : FatFile::sync();
+        return fault == Fault::Both || fault == Fault::Sync ? S::IoError : io::fs::FatFile::sync();
     }
     F close() noexcept override {
         ++closes;
-        auto e = FatFile::close();
+        auto e = io::fs::FatFile::close();
         if (fault == Fault::Both) return F::Busy;
         return fault == Fault::Close ? F::IoError : e;
     }
 };
 constexpr auto kOriginal = "/s", kTmp = "/s.tmp", kBackup = "/s.bak";
 void put(Volume &v, const char *p, uint8_t n) {
-    FatFile f;
+    io::fs::FatFile f;
     assert(f.open(v, p, A::Write, M::CreateNew) == F::Ok);
     assert(f.write({&n, 1}).value == 1 && f.close() == F::Ok);
 }
 void expect(Volume &v, const char *p, int n) {
-    FatFile f;
+    io::fs::FatFile f;
     auto e = f.open(v, p, A::Read);
     if (!n) {
         assert(e == F::NotFound);
@@ -79,11 +79,11 @@ void expect(Volume &v, const char *p, int n) {
 void testFaults() {
     Volume v;
     File f;
-    StaticSafeSave<32> s(f);
+    io::fs::StaticSafeSave<32> s(f);
     uint8_t b[]{2, 3};
     assert(v.mount() == F::Ok);
     assert(s.begin(v, kOriginal, M::OpenAlways) == F::InvalidArgument);
-    StaticSafeSave<6> small(f);
+    io::fs::StaticSafeSave<6> small(f);
     assert(small.begin(v, kOriginal, M::CreateNew) == F::NoSpace);
     for (auto failure : {Fault::Both, Fault::Stat, Fault::Open, Fault::Write, Fault::Sync, Fault::Close,
                          Fault::Rotate, Fault::Publish, Fault::Rollback, Fault::Remove}) {
@@ -138,7 +138,7 @@ void testFaults() {
     expect(v, kBackup, 0);
     assert(s.begin(v, kOriginal, M::CreateNew) == F::AlreadyExists);
     for (auto fault : {Fault::Remove, Fault::None}) {
-        assert(s.begin(v, kOriginal, M::CreateAlways, BackupPolicy::Remove) == F::Ok);
+        assert(s.begin(v, kOriginal, M::CreateAlways, io::fs::BackupPolicy::Remove) == F::Ok);
         assert(s.writer().write(b).value == 2);
         v.fault = fault;
         assert(s.commit() == (fault == Fault::None ? F::Ok : F::IoError));
@@ -157,7 +157,7 @@ void testFaults() {
         put(v, kOriginal, 1);
         v.calls = 0;
         v.cut = cut;
-        assert(s.begin(v, kOriginal, M::CreateAlways, BackupPolicy::Remove) == F::Ok);
+        assert(s.begin(v, kOriginal, M::CreateAlways, io::fs::BackupPolicy::Remove) == F::Ok);
         assert(s.writer().write(b).value == 2 && s.commit() == F::Ok);
         Volume restart(1);
         assert(restart.mount() == F::Ok);

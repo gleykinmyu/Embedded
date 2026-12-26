@@ -1,6 +1,6 @@
 #pragma once
 #include "codec.hpp"
-#include "fs.hpp"
+#include "fs/fs.hpp"
 
 namespace io {
 enum class WriteMode : std::uint8_t { CreateNew, Replace };
@@ -22,8 +22,8 @@ enum class Phase : std::uint8_t {
 template <class T> struct [[nodiscard]] StorageResult {
     Outcome outcome = Outcome::Failed;
     Phase phase = Phase::Prepare;
-    FResult file = FResult::InvalidArgument;
-    FResult cleanup = FResult::Ok;
+    fs::Status file = fs::Status::InvalidArgument;
+    fs::Status cleanup = fs::Status::Ok;
     Status sync = Status::Ok;
     CodecResult codec{};
     typename CodecTraits<T>::Diagnostic diagnostic{};

@@ -42,13 +42,13 @@ struct Owner {
 };
 int main() {
   Temp dir;
-  fs::create_directory(dir.root / "second");
+  hostfs::create_directory(dir.root / "second");
   Volume a(dir.root.c_str()), b((dir.root / "second").c_str());
-  CHECK(a.mount() == FResult::Ok && b.mount() == FResult::Ok);
+  CHECK(a.mount() == io::fs::Status::Ok && b.mount() == io::fs::Status::Ok);
   File f;
   Codec codec;
-  FileStorage<Record> one(a, f, codec, BackupPolicy::Remove),
-      two(b, f, codec, BackupPolicy::Remove);
+  FileStorage<Record> one(a, f, codec, io::fs::BackupPolicy::Remove),
+      two(b, f, codec, io::fs::BackupPolicy::Remove);
   Source source;
   Record buffer;
   Manager m(source, buffer);
@@ -87,7 +87,7 @@ int main() {
   source.edit();
   CHECK(run() == SavedWithWarning && m.modified() && dir.content("a") == "BB");
   a.noRemove = false;
-  fs::remove(dir.root / "a.bak");
+  hostfs::remove(dir.root / "a.bak");
   CHECK(m.prepareSave() == Ok && run() == Ok && !m.modified());
   CHECK(m.prepareSave() == Ok);
   a.noRemove = true;
@@ -165,5 +165,5 @@ int main() {
           !m.modified());
     CHECK(dir.content("second/b") == "EB");
   }
-  CHECK(a.unmount() == FResult::Ok && b.unmount() == FResult::Ok);
+  CHECK(a.unmount() == io::fs::Status::Ok && b.unmount() == io::fs::Status::Ok);
 }

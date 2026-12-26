@@ -1,9 +1,9 @@
 #include "fat.hpp"
 #include <diskio.h>
-#include <io/browser.hpp>
+#include <io/fs/browser.hpp>
 #include <io/buffer.hpp>
 namespace io::example {
-FResult save(IVolume &, IFile &, ConstBytes) noexcept;
+io::fs::Status save(io::fs::IVolume &, io::fs::IFile &, ConstBytes) noexcept;
 }
 // Link check only. No physical storage access.
 DSTATUS disk_initialize(BYTE) { return STA_NOINIT; }
@@ -23,15 +23,15 @@ int main() {
     uint8_t sample[]{1, 2, 3};
     if (out.write(sample).value != 3 || out.sync() != Status::Ok)
         return 1;
-    FatVolume volume(0);
-    FatDirectory dir;
-    FatFile file;
-    StaticFileBrowser<3, 96> browser(dir);
-    if (volume.mount() != FResult::Ok)
+    io::fs::FatVolume volume(0);
+    io::fs::FatDirectory dir;
+    io::fs::FatFile file;
+    io::fs::StaticFileBrowser<3, 96> browser(dir);
+    if (volume.mount() != io::fs::Status::Ok)
         return 2;
-    if (browser.open(volume, "/") != FResult::Ok)
+    if (browser.open(volume, "/") != io::fs::Status::Ok)
         return 3;
-    if (browser.load({0, 3}).result != FResult::Ok)
+    if (browser.load({0, 3}).result != io::fs::Status::Ok)
         return 4;
     return int(example::save(volume, file, sample));
 }

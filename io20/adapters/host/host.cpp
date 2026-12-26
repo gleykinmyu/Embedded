@@ -2,9 +2,9 @@
 #include "ticks.hpp"
 #include "../resize.hpp"
 #include <cwchar>
-namespace io {
-using F = FResult;
-using S = Status;
+namespace io::fs {
+using F = Status;
+using S = io::Status;
 namespace {
 F error(DWORD e = GetLastError()) noexcept {
     switch (e) {
@@ -372,4 +372,4 @@ F HostDirectory::next(DirEntry &o) noexcept {
         return e;
     }
 }
-} // namespace io
+} // namespace io::fs

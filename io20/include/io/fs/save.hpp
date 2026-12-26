@@ -1,7 +1,7 @@
 #pragma once
 #include "fs.hpp"
 #include "path.hpp"
-namespace io {
+namespace io::fs {
 
 enum class BackupPolicy : std::uint8_t { Remove, Keep };
 enum class SaveVersion : std::uint8_t { Original, Temporary, Backup };
@@ -9,11 +9,11 @@ enum class SaveVersion : std::uint8_t { Original, Temporary, Backup };
 enum class SavePhase : std::uint8_t { Sync, Close, Rotate, Publish, Cleanup };
 struct SaveDetails {
     SavePhase phase{SavePhase::Sync};
-    Status sync{Status::Ok};
-    FResult cleanup{FResult::Ok};
+    io::Status sync{io::Status::Ok};
+    Status cleanup{Status::Ok};
 };
 
-class SafeSave : private detail::Fixed {
+class SafeSave : private io::detail::Fixed {
     IFile &_file;
     Path &_original, &_work;
     IVolume *_volume{};
@@ -27,26 +27,26 @@ class SafeSave : private detail::Fixed {
 
   public:
     SafeSave(IFile &f, Path &o, Path &w) noexcept : _file(f), _original(o), _work(w) {}
-    [[nodiscard]] static FResult makePath(Path &dst, std::string_view s, SaveVersion v) noexcept {
+    [[nodiscard]] static Status makePath(Path &dst, std::string_view s, SaveVersion v) noexcept {
         if (!detail::valid(s) || v > SaveVersion::Backup ||
             (s == "/" && v != SaveVersion::Original))
-            return FResult::InvalidPath;
+            return Status::InvalidPath;
         if (s.size() >= dst.capacity() ||
             dst.capacity() - s.size() < (v == SaveVersion::Original ? 1u : 5u))
-            return FResult::NoSpace;
+            return Status::NoSpace;
         (void)dst.assign(s);
         if (v != SaveVersion::Original)
             (void)dst.addSuffix(v == SaveVersion::Backup ? ".bak" : ".tmp");
-        return FResult::Ok;
+        return Status::Ok;
     }
     [[nodiscard]] bool isActive() const noexcept { return _volume != nullptr; }
     [[nodiscard]] bool published() const noexcept { return _published; }
     IByteWriter &writer() noexcept { return _file; }
-    [[nodiscard]] FResult begin(IVolume &, const char *, OpenMode,
+    [[nodiscard]] Status begin(IVolume &, const char *, OpenMode,
                                 BackupPolicy = BackupPolicy::Keep) noexcept;
-    [[nodiscard]] FResult commit() noexcept;
-    [[nodiscard]] FResult commit(SaveDetails &) noexcept;
-    [[nodiscard]] FResult cancel() noexcept;
+    [[nodiscard]] Status commit() noexcept;
+    [[nodiscard]] Status commit(SaveDetails &) noexcept;
+    [[nodiscard]] Status cancel() noexcept;
 };
 namespace detail {
 template <std::size_t N> struct Paths {
@@ -57,4 +57,4 @@ template <std::size_t N> class StaticSafeSave final : private detail::Paths<N>, 
   public:
     explicit StaticSafeSave(IFile &f) noexcept : SafeSave(f, this->original, this->work) {}
 };
-} // namespace io
+} // namespace io::fs
