@@ -35,6 +35,11 @@ jobs:
             cmake --build "build/$module" -j 2
             ctest --test-dir "build/$module" --output-on-failure --no-tests=error
           done
+      - name: Run host examples
+        run: |
+          cmake -S examples -B build/examples -DEMBEDDED_ETL_INCLUDE="$PWD/build/etl/include"
+          cmake --build build/examples -j 2
+          ctest --test-dir build/examples --output-on-failure --no-tests=error
       - name: Validate protocol literals and invalid programs
         if: matrix.compiler == 'clang++'
         working-directory: Nextion
