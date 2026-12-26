@@ -68,7 +68,36 @@ local alias to `hostfs`.
 - `io::fs::SaveDetails::sync` carries a stream status. Its cleanup field
   carries a filesystem status. Keep both when reporting a failure.
 - The browser keeps the result, count, range and hasMore fields on the
-  corresponding records. Storage operations still use `io::FileStorage`
-  and `io::StorageResult` at this stage.
+  corresponding records.
 
 The file format, backup policy and IO_OFFSET_BITS setting are unchanged.
+
+## Document storage and config20
+
+Use `<io/storage/storage.hpp>` for contracts and
+`<io/storage/file_storage.hpp>` for the file-backed implementation.
+Keep the CMake targets and rebuild callers, job callbacks and concrete stores.
+
+| Previous name | Current name |
+| --- | --- |
+| io::Outcome | io::storage::Status |
+| io::Phase | io::storage::Phase |
+| io::WriteMode | io::storage::WriteMode |
+| io::StorageResult<T> | io::storage::Result<T> |
+| io::StorageOperation<T> | io::storage::Operation<T> |
+| io::IStorage<T> | io::storage::IStorage<T> |
+| io::FileStorage<T, N> | io::storage::FileStorage<T, N> |
+| result.outcome | result.status |
+
+A default storage result starts at Failed and Prepare. The result stores
+diagnostics selected by T. Keep the document, store and path alive until the
+operation finishes. Only use the destination after a Loaded result.
+
+Check published() for writes. Saved and SavedWithWarning both mean the new
+document was published. On a cleanup warning, report the diagnostic and
+avoid repeating the write. The file and cleanup fields carry io::fs::Status,
+sync carries io::Status, and codec and diagnostic preserve format details.
+
+Pass the result to ConfigManager::complete once on the owning thread.
+After a load, check for conflicts before applying the staged document and
+call accept with the installed revision. Discard the staged data if rejected.

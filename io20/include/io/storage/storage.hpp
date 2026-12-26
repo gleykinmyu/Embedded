@@ -1,10 +1,10 @@
 #pragma once
-#include "codec.hpp"
-#include "fs/fs.hpp"
+#include <io/codec.hpp>
+#include <io/fs/fs.hpp>
 
-namespace io {
+namespace io::storage {
 enum class WriteMode : std::uint8_t { CreateNew, Replace };
-enum class Outcome : std::uint8_t { Failed, Loaded, Saved, SavedWithWarning };
+enum class Status : std::uint8_t { Failed, Loaded, Saved, SavedWithWarning };
 enum class Phase : std::uint8_t {
     Prepare,
     Open,
@@ -19,29 +19,32 @@ enum class Phase : std::uint8_t {
     Done
 };
 
-template <class T> struct [[nodiscard]] StorageResult {
-    Outcome outcome = Outcome::Failed;
+// T selects codec diagnostics. The caller owns the document buffer.
+// A cleanup warning still represents a published write.
+template <class T> struct [[nodiscard]] Result {
+    Status status = Status::Failed;
     Phase phase = Phase::Prepare;
     fs::Status file = fs::Status::InvalidArgument;
     fs::Status cleanup = fs::Status::Ok;
-    Status sync = Status::Ok;
+    io::Status sync = io::Status::Ok;
     CodecResult codec{};
     typename CodecTraits<T>::Diagnostic diagnostic{};
-    [[nodiscard]] bool published() const noexcept {
-        return outcome == Outcome::Saved || outcome == Outcome::SavedWithWarning;
+    [[nodiscard]] constexpr bool published() const noexcept {
+        return status == Status::Saved || status == Status::SavedWithWarning;
     }
 };
 
-template <class T> class IStorage : private detail::Fixed {
+template <class T> class IStorage : private io::detail::Fixed {
   public:
-    virtual StorageResult<T> read(std::string_view, T &) = 0;
-    virtual StorageResult<T> write(std::string_view, const T &, WriteMode) = 0;
+    virtual Result<T> read(std::string_view, T &) = 0;
+    virtual Result<T> write(std::string_view, const T &, WriteMode) = 0;
 
   protected:
     ~IStorage() = default;
 };
 
-template <class T> class StorageOperation final : private detail::Fixed {
+// Borrowed inputs and destination must outlive execute().
+template <class T> class Operation final : private io::detail::Fixed {
     IStorage<T> *_storage{};
     std::string_view _name;
     T *_destination{};
@@ -69,7 +72,7 @@ template <class T> class StorageOperation final : private detail::Fixed {
         _mode = mode;
     }
     void prepareWrite(IStorage<T> &, std::string_view, const T &&, WriteMode) = delete;
-    [[nodiscard]] StorageResult<T> execute() const {
+    [[nodiscard]] Result<T> execute() const {
         if (!_storage)
             return {};
         if (_destination)
@@ -77,4 +80,4 @@ template <class T> class StorageOperation final : private detail::Fixed {
         return _storage->write(_name, *_source, _mode);
     }
 };
-} // namespace io
+} // namespace io::storage

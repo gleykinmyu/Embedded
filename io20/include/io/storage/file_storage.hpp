@@ -1,7 +1,7 @@
 #pragma once
-#include "fs/save.hpp"
+#include <io/fs/save.hpp>
 #include "storage.hpp"
-namespace io {
+namespace io::storage {
 template <class T, std::size_t N = 256> class FileStorage final : public IStorage<T> {
     fs::IVolume &_volume;
     fs::IFile &_file;
@@ -30,8 +30,8 @@ template <class T, std::size_t N = 256> class FileStorage final : public IStorag
   public:
     FileStorage(fs::IVolume &v, fs::IFile &f, ICodec<T> &codec, fs::BackupPolicy policy = fs::BackupPolicy::Keep)
         : _volume(v), _file(f), _codec(codec), _policy(policy), _save(f, _name, _work) {}
-    StorageResult<T> read(std::string_view name, T &dst) override {
-        StorageResult<T> r;
+    Result<T> read(std::string_view name, T &dst) override {
+        Result<T> r;
         r.file = path(name);
         if (r.file != fs::Status::Ok)
             return r;
@@ -49,12 +49,12 @@ template <class T, std::size_t N = 256> class FileStorage final : public IStorag
             r.file = close;
         } else {
             r.phase = Phase::Done;
-            r.outcome = Outcome::Loaded;
+            r.status = Status::Loaded;
         }
         return r;
     }
-    StorageResult<T> write(std::string_view name, const T &src, WriteMode mode) override {
-        StorageResult<T> r;
+    Result<T> write(std::string_view name, const T &src, WriteMode mode) override {
+        Result<T> r;
         if (mode > WriteMode::Replace)
             return r;
         r.file = path(name);
@@ -79,10 +79,10 @@ template <class T, std::size_t N = 256> class FileStorage final : public IStorag
         r.cleanup = details.cleanup;
         if (published) {
             if (r.file == fs::Status::Ok) {
-                r.outcome = Outcome::Saved;
+                r.status = Status::Saved;
                 r.phase = Phase::Done;
             } else {
-                r.outcome = Outcome::SavedWithWarning;
+                r.status = Status::SavedWithWarning;
                 r.phase = Phase::Cleanup;
             }
         } else {
@@ -107,4 +107,4 @@ template <class T, std::size_t N = 256> class FileStorage final : public IStorag
         return r;
     }
 };
-} // namespace io
+} // namespace io::storage

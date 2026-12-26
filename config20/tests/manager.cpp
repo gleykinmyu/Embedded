@@ -32,11 +32,11 @@ struct Slot final : job::IJobQueue {
 struct Owner {
   Manager &m;
   Slot input, done;
-  using Job = job::Job<StorageOperation<Record>>;
+  using Job = job::Job<io::storage::Operation<Record>>;
   Job task{m.operation(), input, done,
            Job::Callback::create<Owner, &Owner::receive>(*this)};
   explicit Owner(Manager &manager) : m(manager) {}
-  void receive(const StorageResult<Record> &r) {
+  void receive(const io::storage::Result<Record> &r) {
     CHECK(task.busy() && m.complete(r) == Ok);
   }
 };
@@ -47,7 +47,7 @@ int main() {
   CHECK(a.mount() == io::fs::Status::Ok && b.mount() == io::fs::Status::Ok);
   File f;
   Codec codec;
-  FileStorage<Record> one(a, f, codec, io::fs::BackupPolicy::Remove),
+  io::storage::FileStorage<Record> one(a, f, codec, io::fs::BackupPolicy::Remove),
       two(b, f, codec, io::fs::BackupPolicy::Remove);
   Source source;
   Record buffer;

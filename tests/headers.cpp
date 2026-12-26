@@ -2,7 +2,7 @@
 #include <config/manager.hpp>
 #include <io/fs/browser.hpp>
 #include <io/fs/save.hpp>
-#include <io/file_storage.hpp>
+#include <io/storage/file_storage.hpp>
 #include <motion20/motion20.hpp>
 #include <serial/port.hpp>
 #include <timing/clock.hpp>
