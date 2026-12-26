@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 project(Embedded20 LANGUAGES CXX)
 
 # Keep standalone builds and relative include paths working.
-foreach(lib IN ITEMS mem20 time20 motion20 serial20)
+foreach(lib IN ITEMS misc20 mem20 time20 motion20 serial20)
     add_subdirectory(${lib})
 endforeach()
 
@@ -35,6 +35,7 @@ if(EMBEDDED_HOST_TESTS)
         target_link_libraries(${name} PRIVATE ${ARGN} Threads::Threads)
         add_test(NAME ${name} COMMAND ${name})
     endfunction()
+    embedded_test(misc_contracts misc20/tests/contracts.cpp misc20)
     foreach(unit IN ITEMS reader writer codec streams)
         embedded_test(io_${unit} io20/tests/${unit}.cpp io20_storage)
     endforeach()

@@ -1,0 +1,15 @@
+cmake_minimum_required(VERSION 3.16)
+project(misc20 LANGUAGES CXX)
+
+add_library(misc20 INTERFACE)
+target_include_directories(misc20 INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_compile_features(misc20 INTERFACE cxx_std_20)
+
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+    include(CTest)
+    if(BUILD_TESTING)
+        add_executable(misc_contracts tests/contracts.cpp)
+        target_link_libraries(misc_contracts PRIVATE misc20)
+        add_test(NAME misc_contracts COMMAND misc_contracts)
+    endif()
+endif()
