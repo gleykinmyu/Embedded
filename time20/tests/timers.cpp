@@ -8,6 +8,27 @@ static_assert(sizeof(Timeout) == 4);
 static_assert(sizeof(Stopwatch) <= 8);
 static_assert(sizeof(PeriodicTimer) == 8);
 
+constexpr bool checkBudget(std::uint32_t start, std::uint32_t duration) {
+    Timeout timer;
+    if (timer.remaining(start)) return false;
+    timer.startOnce(start, duration);
+    const auto copy = timer;
+    const auto budget = duration + (start + duration == 0);
+    const auto end = start + budget;
+    timer.startOnce(start, 42);
+    if (timer.remaining(start) != budget || copy.remaining(start) != budget) return false;
+    if (budget && timer.remaining(end - 1) != 1) return false;
+    if (timer.remaining(end) || timer.remaining(end + 1) || !timer.isRunning()) return false;
+    timer.stop();
+    return !timer.remaining(start) && copy.remaining(start) == budget;
+}
+
+static_assert(checkBudget(0, 0));
+static_assert(checkBudget(1, 0));
+static_assert(checkBudget(UINT32_MAX, 1));
+static_assert(checkBudget(0, 0x7fffffffu));
+static_assert(checkBudget(0x80000001u, 0x7fffffffu));
+
 constexpr int exercise(std::uint32_t now)
 {
     Timeout timeout;
@@ -58,6 +79,8 @@ int main()
     // Vary both the position of the wrap and the polling jitter at runtime.
     for (std::uint32_t i = 0; i < 1024; ++i) {
         const auto start = UINT32_MAX - i;
+        if (!checkBudget(start, i) || !checkBudget(start, i + 1)
+            || !checkBudget(start, i + 2)) return 22;
         if (const int error = exercise(start)) return error;
         PeriodicTimer timer;
         const auto period = i % 37 + 1;

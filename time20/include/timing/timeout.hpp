@@ -21,5 +21,10 @@ public:
     [[nodiscard]] constexpr bool timedOut(std::uint32_t now) const noexcept {
         return isRunning() && (now - expires_) < (std::uint32_t{1} << 31);
     }
+    // Remaining milliseconds to the stored deadline, including the tick-zero
+    // adjustment made by start(). Stopped and expired timers have no budget.
+    [[nodiscard]] constexpr std::uint32_t remaining(std::uint32_t now) const noexcept {
+        return isRunning() && !timedOut(now) ? expires_ - now : 0;
+    }
 };
 } // namespace timing
