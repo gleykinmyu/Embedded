@@ -37,8 +37,8 @@ int main() {
     c.fail = true;
     f.noClose = true;
     auto saved = write();
-    CHECK(!saved.published() && saved.phase == Phase::Encode && saved.cleanup == io::fs::Status::Busy &&
-          saved.codec.offset == 1);
+    CHECK(!saved.published() && saved.phase == Phase::Encode &&
+          saved.cleanup == io::fs::Status::Busy && saved.codec.offset == 1);
     f.noClose = c.fail = false;
     intact();
     CHECK(saved.diagnostic.code == 17);
@@ -80,12 +80,15 @@ int main() {
     CHECK(dir.content("ab") == "CD" && dir.content("ab.bak") == "AB");
     v.noRemove = false;
     storage::FileStorage<Record, 4> keep(v, f, c);
-    CHECK(keep.write("/ab", old, storage::WriteMode::Replace).published() && dir.content("ab.bak") == "CD");
+    CHECK(keep.write("/ab", old, storage::WriteMode::Replace).published() &&
+          dir.content("ab.bak") == "CD");
     hostfs::resize_file(dir.root / "ab", 1);
     f.noClose = true;
     auto bad = op.execute();
-    CHECK(bad.phase == Phase::Decode && bad.codec.offset == 1 && bad.cleanup == io::fs::Status::Busy);
+    CHECK(bad.phase == Phase::Decode && bad.codec.offset == 1 &&
+          bad.cleanup == io::fs::Status::Busy);
     f.noClose = false;
-    CHECK(write().published() && op.execute().status == storage::Status::Loaded && dst.bytes[0] == 67);
+    CHECK(write().published() && op.execute().status == storage::Status::Loaded &&
+          dst.bytes[0] == 67);
     CHECK(v.unmount() == io::fs::Status::Ok);
 }

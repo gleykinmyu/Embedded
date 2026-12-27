@@ -16,13 +16,13 @@ static void check(bool ok, int line) {
 struct Source final : IByteReader {
     std::size_t capacity{}, limit{}, next{}, calls{};
     S status = S::Ok;
-    std::uint8_t *target = nullptr;
+    std::uint8_t* target = nullptr;
 
     Result<std::size_t> read(Bytes dst) noexcept override {
         CHECK(dst.size() == capacity);
         ++calls;
         target = dst.data();
-        for (auto &byte : dst.first(std::min(limit, capacity)))
+        for (auto& byte : dst.first(std::min(limit, capacity)))
             byte = std::uint8_t(next++);
         return {status, limit};
     }

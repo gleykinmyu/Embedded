@@ -14,8 +14,7 @@ static_assert(isLeapYear(2028) && !isLeapYear(2100) && isLeapYear(2400));
 static_assert(!daysInMonth(2024, Month(13)) && !daysInMonth(1, Month::None));
 static_assert(valid({2400, Month::February, 29}) && !valid({2100, Month::February, 29}));
 
-void check(Timestamp t, Calendar expected)
-{
+void check(Timestamp t, Calendar expected) {
     const auto c = toCalendar(t);
     assert(c.year == expected.year && c.month == expected.month && c.day == expected.day);
     assert(c.hour == expected.hour && c.minute == expected.minute && c.second == expected.second);
@@ -25,8 +24,7 @@ void check(Timestamp t, Calendar expected)
     assert(toTimestamp(expected) == t);
 }
 
-void calendarTests()
-{
+void calendarTests() {
     for (auto c : {Calendar{}, Calendar{2024, Month::April, 31}, Calendar{2000, Month(13), 1},
                    Calendar{2024, Month::May, 0}, Calendar{2024, Month::May, 1, 24},
                    Calendar{2024, Month::May, 1, 0, 60}, Calendar{2024, Month::May, 1, 0, 0, 60}})
@@ -45,14 +43,14 @@ void calendarTests()
     check(4294967296ull, next);
     check(13574563200ull, {2400, Month::February, 29, 0, 0, 0, Weekday::Tuesday});
     check(2005949145599ull, {65535, Month::December, 31, 23, 59, 59, Weekday::Tuesday});
-    for (Timestamp t : {Timestamp{2005949145600ull}, Timestamp{UINT64_MAX},
-                        (Timestamp{1} << 32) * 86400 + 1}) {
+    for (Timestamp t :
+         {Timestamp{2005949145600ull}, Timestamp{UINT64_MAX}, (Timestamp{1} << 32) * 86400 + 1}) {
         const Calendar c = toCalendar(t);
-        assert(!c.year && c.month == Month::None && !c.day && !c.hour &&
-               !c.minute && !c.second && c.weekday == Weekday::None);
+        assert(!c.year && c.month == Month::None && !c.day && !c.hour && !c.minute && !c.second &&
+               c.weekday == Weekday::None);
     }
     // Walk every civil day independently of the March-based conversion.
-    constexpr unsigned kLengths[] = {31,28,31,30,31,30,31,31,30,31,30,31};
+    constexpr unsigned kLengths[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
     Timestamp noon = 43200;
     unsigned weekday = 4;
     for (unsigned y = 1970; y <= 65535; ++y) {
@@ -60,14 +58,14 @@ void calendarTests()
         for (unsigned m = 1; m <= 12; ++m) {
             const unsigned length = kLengths[m - 1] + (m == 2 && leap);
             for (unsigned day = 1; day <= length; ++day) {
-                check(noon, {std::uint16_t(y), Month(m), std::uint8_t(day),
-                             12, 0, 0, Weekday(weekday)});
+                check(noon,
+                      {std::uint16_t(y), Month(m), std::uint8_t(day), 12, 0, 0, Weekday(weekday)});
                 noon += 86400;
                 weekday = weekday % 7 + 1;
             }
         }
         const Calendar end{std::uint16_t(y), Month::December, 31, 23, 59, 59};
-        const auto t = (365ull*y + y/4 - y/100 + y/400 - 719162)*86400 - 1;
+        const auto t = (365ull * y + y / 4 - y / 100 + y / 400 - 719162) * 86400 - 1;
         assert(toTimestamp(end) == t && toCalendar(t).year == y);
         if (y < 65535)
             assert(toCalendar(t + 1).year == y + 1);
@@ -90,8 +88,7 @@ void calendarTests()
         compare(random());
 }
 
-void clockTests()
-{
+void clockTests() {
     SoftwareClock clock;
     IAdjustableClock& api = clock;
     assert(!NullClock{}.now() && !api.now());
@@ -109,9 +106,9 @@ void clockTests()
     assert(api.now() == 11);
     clock.process(1499);
     clock.process(1498);
-    assert(api.now() == 11 + (UINT32_MAX + 999ull)/1000);
+    assert(api.now() == 11 + (UINT32_MAX + 999ull) / 1000);
     clock.process(2204);
-    assert(api.now() == 11 + (UINT32_MAX + 1705ull)/1000);
+    assert(api.now() == 11 + (UINT32_MAX + 1705ull) / 1000);
     assert(api.set(0));
     clock.process(21000);
     assert(!api.now() && api.set(2));
@@ -120,7 +117,7 @@ void clockTests()
     for (int i = 0; i < 50000; ++i) {
         total += random() % 10000000;
         clock.process(std::uint32_t(21000 + total));
-        assert(api.now() == 2 + total/1000);
+        assert(api.now() == 2 + total / 1000);
     }
     assert(clock.set(std::numeric_limits<Timestamp>::max(), 0));
     clock.process(999);
@@ -151,10 +148,9 @@ void clockTests()
     assert(uninitialized.now() == 2 && uninitialized.set(0, 30) && !uninitialized.now());
 }
 
-void readers()
-{
+void readers() {
     SoftwareClock clock;
-    constexpr Timestamp kA = std::numeric_limits<Timestamp>::max()/3;
+    constexpr Timestamp kA = std::numeric_limits<Timestamp>::max() / 3;
     constexpr Timestamp kB = kA * 2;
     assert(clock.set(kA));
     std::atomic<int> ready{0};
@@ -190,8 +186,7 @@ void readers()
     c.join();
 }
 
-int main()
-{
+int main() {
     calendarTests();
     clockTests();
     readers();

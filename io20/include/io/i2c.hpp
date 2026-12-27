@@ -9,7 +9,8 @@ class II2cDevice : public ITransfer {
 private:
     Status doTransfer(Segments segments, misc::Millis timeoutMs) noexcept final {
         for (const auto& segment : segments)
-            if (segment.isExchange()) return Status::Unsupported;
+            if (segment.isExchange())
+                return Status::Unsupported;
         return doI2cTransfer(segments, timeoutMs);
     }
     virtual Status doI2cTransfer(Segments segments, misc::Millis timeoutMs) noexcept = 0;

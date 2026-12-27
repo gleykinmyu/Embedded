@@ -23,31 +23,46 @@ constexpr std::size_t D = MOTION_DRIVES;
 [[gnu::section(".layout"), gnu::used]]
 #endif
 static constexpr std::uint32_t layout[] = {
-    PAIR(ResourceConfig), PAIR(decltype(ResourceConfig::nominalMotorRpm)), PAIR(DriveConfig),
-    PAIR(ResourceTarget), PAIR(DriveTarget), PAIR(ResourceIndex), PAIR(DriveIndex),
-    PAIR(ResourceSet<R>), PAIR(DriveSet<D>), PAIR(Signal<R>),
-    PAIR(decltype(Measurements<R>::values)), PAIR(decltype(Measurements<R>::quality)),
-    PAIR(Measurements<R>), PAIR(Measurements<D>), PAIR(ResourceState<R>), PAIR(DriveState<D>),
-    PAIR(ResourcePool<R>), PAIR(DrivePool<D>), PAIR(Inputs<Sample>), PAIR(Inputs<bool>),
-    PAIR(Measurement), PAIR(Classification<R>), PAIR(std::optional<ResourceIndex>),
+    PAIR(ResourceConfig),
+    PAIR(decltype(ResourceConfig::nominalMotorRpm)),
+    PAIR(DriveConfig),
+    PAIR(ResourceTarget),
+    PAIR(DriveTarget),
+    PAIR(ResourceIndex),
+    PAIR(DriveIndex),
+    PAIR(ResourceSet<R>),
+    PAIR(DriveSet<D>),
+    PAIR(Signal<R>),
+    PAIR(decltype(Measurements<R>::values)),
+    PAIR(decltype(Measurements<R>::quality)),
+    PAIR(Measurements<R>),
+    PAIR(Measurements<D>),
+    PAIR(ResourceState<R>),
+    PAIR(DriveState<D>),
+    PAIR(ResourcePool<R>),
+    PAIR(DrivePool<D>),
+    PAIR(Inputs<Sample>),
+    PAIR(Inputs<bool>),
+    PAIR(Measurement),
+    PAIR(Classification<R>),
+    PAIR(std::optional<ResourceIndex>),
     PAIR(std::optional<DriveIndex>),
 };
 #undef PAIR
 #ifdef MOTION_PRINT
-int main()
-{
+int main() {
     for (auto n : layout)
         std::printf("%u\n", static_cast<unsigned>(n));
 }
 #endif
 #else
 // Synthetic lifecycle of one pair in caller-owned pools. Keep results observable.
-extern "C" std::size_t motion20_probe(
-    ResourcePool<R>& resources, DrivePool<D>& drives, ResourceConfig config,
-    DriveConfig drive, Inputs<bool> support, Inputs<Sample> inputs,
-    ResourceTarget target, Measurement speed, Measurement rpm,
-    bool offline, bool fault, ResourceSet<R> requested, Classification<R>& result)
-{
+extern "C" std::size_t motion20_probe(ResourcePool<R>& resources, DrivePool<D>& drives,
+                                      ResourceConfig config, DriveConfig drive,
+                                      Inputs<bool> support, Inputs<Sample> inputs,
+                                      ResourceTarget target, Measurement speed, Measurement rpm,
+                                      bool offline, bool fault, ResourceSet<R> requested,
+                                      Classification<R>& result) {
     const auto ri = resources.allocate(config, support);
     if (!ri)
         return 0;

@@ -12,8 +12,7 @@ namespace {
 constexpr ResourceConfig config{Coordinate::Linear, 50, 1500};
 
 template<class F>
-void measure(F operation)
-{
+void measure(F operation) {
     using Clock = std::chrono::steady_clock;
     constexpr unsigned iterations = 100000;
     std::array<double, 9> times{};
@@ -25,16 +24,15 @@ void measure(F operation)
             const auto value = operation(i);
             asm volatile("" : : "g"(value) : "memory");
         }
-        elapsed = std::chrono::duration<double, std::nano>(Clock::now() - start).count()
-                  / iterations;
+        elapsed =
+            std::chrono::duration<double, std::nano>(Clock::now() - start).count() / iterations;
     }
     std::sort(times.begin(), times.end());
     std::printf(" %.2f", times[times.size() / 2]);
 }
 
 template<std::size_t R, std::size_t D>
-void profile()
-{
+void profile() {
     ResourcePool<R> resources;
     DrivePool<D> drives;
     ResourceSet<R> group{};
@@ -70,8 +68,8 @@ void profile()
         return resources.updateInputs(ResourceIndex{i % R}, data);
     });
     measure([&](unsigned) {
-        const auto result = resources.state().inputs.workLimits.pos.classify(
-            group, resources.allocated());
+        const auto result =
+            resources.state().inputs.workLimits.pos.classify(group, resources.allocated());
         asm volatile("" : : "m"(result) : "memory");
         return result.active.any();
     });
@@ -96,8 +94,7 @@ void profile()
 }
 } // namespace
 
-int main()
-{
+int main() {
     std::puts("R D empty config group inputs classify speed faults allocate+release (ns)");
     profile<1, 1>();
     profile<3, 1>();

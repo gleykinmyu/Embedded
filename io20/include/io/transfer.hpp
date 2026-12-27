@@ -24,7 +24,8 @@ public:
         return {nullptr, dst.data(), dst.size()};
     }
     [[nodiscard]] static constexpr Transfer exchange(ConstBytes src, Bytes dst) noexcept {
-        if (src.size() != dst.size()) return {nullptr, nullptr, 0};
+        if (src.size() != dst.size())
+            return {nullptr, nullptr, 0};
         return {src.data(), dst.data(), dst.size()};
     }
 
@@ -35,13 +36,13 @@ public:
     [[nodiscard]] constexpr ConstBytes tx() const noexcept {
         return tx_ ? ConstBytes{tx_, size_} : ConstBytes{};
     }
-    [[nodiscard]] constexpr Bytes rx() const noexcept {
-        return rx_ ? Bytes{rx_, size_} : Bytes{};
-    }
+    [[nodiscard]] constexpr Bytes rx() const noexcept { return rx_ ? Bytes{rx_, size_} : Bytes{}; }
 
     [[nodiscard]] constexpr bool valid() const noexcept {
-        if (!size_ || (!tx_ && !rx_)) return false;
-        if (!isExchange() || tx_ == rx_) return true;
+        if (!size_ || (!tx_ && !rx_))
+            return false;
+        if (!isExchange() || tx_ == rx_)
+            return true;
         // Separate buffers or exact in-place exchange. Avoid end-address overflow.
         const auto a = reinterpret_cast<std::uintptr_t>(tx_);
         const auto b = reinterpret_cast<std::uintptr_t>(rx_);
@@ -58,9 +59,11 @@ public:
     virtual ~ITransfer() = default;
 
     [[nodiscard]] Status transfer(Segments segments, misc::Millis timeoutMs) noexcept {
-        if (segments.empty() || timeoutMs > kMaxTimeout) return Status::InvalidArgument;
+        if (segments.empty() || timeoutMs > kMaxTimeout)
+            return Status::InvalidArgument;
         for (const auto& segment : segments)
-            if (!segment.valid()) return Status::InvalidArgument;
+            if (!segment.valid())
+                return Status::InvalidArgument;
         return doTransfer(segments, timeoutMs);
     }
     [[nodiscard]] Status transfer(std::initializer_list<Transfer> segments,

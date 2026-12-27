@@ -56,8 +56,7 @@ static_assert(std::ranges::forward_range<View>);
 static_assert(std::ranges::forward_range<ReadOnly>);
 static_assert(!std::ranges::contiguous_range<View>);
 
-int main()
-{
+int main() {
     View empty;
     std::array<Derived, 0> none{};
     if (!empty.empty() || empty.begin() != empty.end() || empty.tryAt(0) || !View{none}.empty())
@@ -88,8 +87,8 @@ int main()
     if (mem::findIndex(view, [](const Base& b) { return b.value == 4; }) != 2)
         return 7;
     mem::forEachIndexed(tail, [](Base& b, std::size_t i) { b.value += int(i); });
-    if (!mem::forEachSelected(view, std::bitset<3>{5}, [](Base& b, std::size_t) { ++b.value; })
-        || bank[0].value != 1 || bank[1].value != 2 || bank[2].value != 6)
+    if (!mem::forEachSelected(view, std::bitset<3>{5}, [](Base& b, std::size_t) { ++b.value; }) ||
+        bank[0].value != 1 || bank[1].value != 2 || bank[2].value != 6)
         return 8;
 
     Virtual objects[2]{};

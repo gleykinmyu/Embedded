@@ -7,8 +7,8 @@
 #include <cstdlib>
 namespace task::detail {
 inline void require(bool ok) noexcept {
-  if (!ok)
-    std::abort();
+    if (!ok)
+        std::abort();
 }
 } // namespace task::detail
 #endif

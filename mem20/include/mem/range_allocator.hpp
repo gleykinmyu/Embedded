@@ -32,8 +32,7 @@ public:
     [[nodiscard]] constexpr bool valid() const noexcept { return valid_; }
 
 private:
-    constexpr bool checkLayout() const noexcept
-    {
+    constexpr bool checkLayout() const noexcept {
         if (capacity() > std::numeric_limits<Index>::max())
             return false;
         for (std::size_t i = 0; i < ranges_.size(); ++i) {
@@ -51,8 +50,7 @@ private:
     }
 
 public:
-    [[nodiscard]] constexpr std::size_t used() const noexcept
-    {
+    [[nodiscard]] constexpr std::size_t used() const noexcept {
         if (!valid_)
             return 0;
         std::size_t total = 0;
@@ -61,10 +59,11 @@ public:
         return total;
     }
 
-    [[nodiscard]] constexpr std::size_t available() const noexcept { return valid_ ? capacity() - used() : 0; }
+    [[nodiscard]] constexpr std::size_t available() const noexcept {
+        return valid_ ? capacity() - used() : 0;
+    }
 
-    [[nodiscard]] constexpr std::size_t tailFree() const noexcept
-    {
+    [[nodiscard]] constexpr std::size_t tailFree() const noexcept {
         if (!valid_)
             return 0;
         std::size_t top = 0;
@@ -74,25 +73,19 @@ public:
         return capacity() - top;
     }
 
-    [[nodiscard]] constexpr std::span<T> view(std::size_t index) noexcept
-    {
+    [[nodiscard]] constexpr std::span<T> view(std::size_t index) noexcept {
         return getView(data_, index);
     }
 
-    [[nodiscard]] constexpr std::span<const T> view(std::size_t index) const noexcept
-    {
+    [[nodiscard]] constexpr std::span<const T> view(std::size_t index) const noexcept {
         return getView(std::span<const T>{data_}, index);
     }
 
-    [[nodiscard]] constexpr bool release(std::size_t index) noexcept
-    {
-        return resize(index, 0);
-    }
+    [[nodiscard]] constexpr bool release(std::size_t index) noexcept { return resize(index, 0); }
 
     // Preflight all failures before the first write. New slots retain unspecified values.
     [[nodiscard]] constexpr bool resize(std::size_t index, std::size_t count,
-                                         Growth growth = Growth::AllowCompaction) noexcept
-    {
+                                        Growth growth = Growth::AllowCompaction) noexcept {
         if (index >= ranges_.size() || count > capacity() || !valid())
             return false;
         auto& target = ranges_[index];
@@ -137,8 +130,7 @@ public:
         return true;
     }
 
-    [[nodiscard]] constexpr bool compact() noexcept
-    {
+    [[nodiscard]] constexpr bool compact() noexcept {
         if (!valid())
             return false;
         pack();
@@ -147,8 +139,7 @@ public:
 
 private:
     template<class U>
-    constexpr std::span<U> getView(std::span<U> data, std::size_t index) const noexcept
-    {
+    constexpr std::span<U> getView(std::span<U> data, std::size_t index) const noexcept {
         if (!valid_ || index >= ranges_.size())
             return {};
         const auto& r = ranges_[index];
@@ -156,8 +147,7 @@ private:
     }
 
     // Descriptors may be in any order. Find the next block without scratch storage.
-    constexpr RangeType* nextRange(std::size_t from) noexcept
-    {
+    constexpr RangeType* nextRange(std::size_t from) noexcept {
         RangeType* next = nullptr;
         for (auto& r : ranges_)
             if (!r.empty() && r.first >= from && (!next || r.first < next->first))
@@ -165,8 +155,7 @@ private:
         return next;
     }
 
-    constexpr std::size_t pack() noexcept
-    {
+    constexpr std::size_t pack() noexcept {
         std::size_t dst = 0;
         while (auto* r = nextRange(dst)) {
             if (r->first != dst) {

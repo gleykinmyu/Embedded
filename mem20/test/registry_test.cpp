@@ -4,7 +4,13 @@
 #include <cstdio>
 #include <ranges>
 
-#define CHECK(expr) do { if (!(expr)) { std::printf("line %d: %s\n", __LINE__, #expr); return 1; } } while (false)
+#define CHECK(expr)                                                                                \
+    do {                                                                                           \
+        if (!(expr)) {                                                                             \
+            std::printf("line %d: %s\n", __LINE__, #expr);                                         \
+            return 1;                                                                              \
+        }                                                                                          \
+    } while (false)
 
 struct Page {
     int id;
@@ -22,8 +28,7 @@ static_assert(!std::is_copy_constructible_v<Reg> && !std::is_move_constructible_
 static_assert(std::is_same_v<decltype(std::declval<const Reg&>().tryAt(0)), const Page*>);
 static_assert(int(S::Ok) == 0 && int(S::Occupied) == 2 && int(S::NotFound) == 5);
 
-int main()
-{
+int main() {
     Page a{10}, b{20}, c{30}, d{40};
     std::array<Page*, 3> slots{std::addressof(a)};
     Reg reg{slots};
@@ -46,7 +51,10 @@ int main()
     auto it = std::ranges::find(reg, 10, &Page::id);
     CHECK(it != reg.end() && it.index() == 2 && it->id == 10);
     int calls = 0;
-    reg.forEach([&](Page&) { ++calls; return true; });
+    reg.forEach([&](Page&) {
+        ++calls;
+        return true;
+    });
     CHECK(calls == 1);
     CHECK(reg.registerAuto(c) == S::Ok && reg.full());
     CHECK(reg.registerAuto(a) == S::Ok && reg.registerAuto(d) == S::NoFreeSlot);

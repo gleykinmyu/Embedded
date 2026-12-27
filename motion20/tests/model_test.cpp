@@ -13,13 +13,16 @@ namespace {
 using namespace motion20;
 using Q = MeasurementQuality;
 
-[[noreturn]] void fail(const char* test, int line)
-{
+[[noreturn]] void fail(const char* test, int line) {
     std::fprintf(stderr, "model_test.cpp:%d: %s\n", line, test);
     std::abort();
 }
 
-#define CHECK(...) do { if (!(__VA_ARGS__)) fail(#__VA_ARGS__, __LINE__); } while (false)
+#define CHECK(...)                                                                                 \
+    do {                                                                                           \
+        if (!(__VA_ARGS__))                                                                        \
+            fail(#__VA_ARGS__, __LINE__);                                                          \
+    } while (false)
 
 static_assert(!std::is_convertible_v<ResourceIndex, DriveIndex>);
 static_assert(!std::is_convertible_v<DriveIndex, ResourceIndex>);
@@ -32,8 +35,7 @@ constexpr Sample stale{false, true};
 constexpr Inputs<bool> allInputs{{true, true}, {true, true}, true};
 
 template<std::size_t N, class Pool, class Config, class Index>
-void capacity(Pool& pool, Config config, Index last)
-{
+void capacity(Pool& pool, Config config, Index last) {
     using Mask = std::bitset<N>;
     CHECK(pool.allocated().none());
     Mask seen;
@@ -88,8 +90,7 @@ void capacity(Pool& pool, Config config, Index last)
 }
 
 template<std::size_t R, std::size_t D>
-void profile()
-{
+void profile() {
     ResourcePool<R> resources;
     DrivePool<D> drives;
     capacity<R>(resources, linear, ResourceIndex{R - 1});
@@ -109,8 +110,7 @@ void profile()
     CHECK(!drives.updateRpm({0}, {1, Q::Measured}));
 }
 
-void classification()
-{
+void classification() {
     Signal<1> bounded{};
     bounded.configure(1, true);
     bounded.update(1, on);
@@ -131,8 +131,7 @@ void classification()
     CHECK((empty.active | empty.inactive | empty.unknown | empty.unsupported).none());
 }
 
-void signalGroups()
-{
+void signalGroups() {
     ResourcePool<129> pool;
     for (unsigned n = 0; n < 129; ++n)
         CHECK(pool.allocate(linear, allInputs));
@@ -157,7 +156,8 @@ void signalGroups()
     CHECK(group.unsupported.count() == 1 && group.unsupported[64]);
     CHECK((pool.faults() & requested) == group.unknown);
     const auto& inputs = pool.state().inputs;
-    const auto both = group.active & inputs.emergencyLimits.neg.classify(requested, pool.allocated()).active;
+    const auto both =
+        group.active & inputs.emergencyLimits.neg.classify(requested, pool.allocated()).active;
     CHECK(both.count() == 1 && both[128]);
     CHECK(pool.updateInputs({128}, {{stale, off}, {off, on}, on}));
     CHECK(pool.invalidInputs()[128] && pos.classify(requested, pool.allocated()).unknown[128]);
@@ -168,8 +168,7 @@ void signalGroups()
     CHECK(!pool.updateInputs({32}, {{on, on}, {on, on}, on}));
 }
 
-void chainOnly()
-{
+void chainOnly() {
     ResourcePool<1> pool;
     CHECK(pool.allocate(rotary, {{}, {}, true}));
     CHECK(pool.invalidInputs().all());
@@ -185,10 +184,10 @@ void chainOnly()
     CHECK(io.emergencyChain.classify(all, all).unknown.all());
 }
 
-void diagnostics()
-{
+void diagnostics() {
     DrivePool<3> drives;
-    CHECK(drives.allocate(driveConfig) && drives.allocate(driveConfig) && drives.allocate(driveConfig));
+    CHECK(drives.allocate(driveConfig) && drives.allocate(driveConfig) &&
+          drives.allocate(driveConfig));
     CHECK(drives.updateDiagnostics({0}, true, true));
     CHECK(drives.updateDiagnostics({2}, false, true));
     CHECK(drives.state().driveOffline == DriveSet<3>{1});
@@ -201,8 +200,7 @@ void diagnostics()
     CHECK(drives.updateDiagnostics({0}, false, false) && drives.faults().none());
 }
 
-void fixedSpeedFeedback()
-{
+void fixedSpeedFeedback() {
     ResourcePool<2> resources;
     DrivePool<1> drives;
     CHECK(resources.allocate(rotary) && resources.allocate(linear, allInputs));
@@ -219,7 +217,8 @@ void fixedSpeedFeedback()
     CHECK(resources.updateSpeed(r, {-87, Q::Measured}));
     CHECK(resources.updatePosition(r, {-230, Q::Estimated}));
     CHECK(drives.updateRpm(d, {-1300, Q::Measured}));
-    for (std::int32_t speed : std::array<std::int32_t, 4>{99, -101, 1, std::numeric_limits<std::int32_t>::min()}) {
+    for (std::int32_t speed :
+         std::array<std::int32_t, 4>{99, -101, 1, std::numeric_limits<std::int32_t>::min()}) {
         CHECK(!setFixedSpeedTarget(resources, r, drives, d, {speed}));
         CHECK(resources.target(r)->speed == -100 && drives.target(d)->rpm == -1450);
     }
@@ -257,19 +256,22 @@ void fixedSpeedFeedback()
     CHECK(drives.updateRpm(d, {1000, Q::Estimated}));
     CHECK(resources.release(r) && drives.release(d));
     CHECK(resources.allocate(rotary) == r && drives.allocate({750}) == d);
-    CHECK(resources.config(r)->coordinate == Coordinate::Angular && drives.config(d)->maxRpm == 750);
+    CHECK(resources.config(r)->coordinate == Coordinate::Angular &&
+          drives.config(d)->maxRpm == 750);
     CHECK(!resources.target(r)->speed && !drives.target(d)->rpm);
-    CHECK(!state.inputs.workLimits.neg.supported.any() && !state.inputs.emergencyLimits.pos.valid.any());
-    CHECK(!state.inputs.emergencyChain.values.any() && resources.faults().none() && drives.faults().none());
+    CHECK(!state.inputs.workLimits.neg.supported.any() &&
+          !state.inputs.emergencyLimits.pos.valid.any());
+    CHECK(!state.inputs.emergencyChain.values.any() && resources.faults().none() &&
+          drives.faults().none());
     CHECK(state.position.values[1] == 0 && state.position.quality[1] == Q::Unavailable);
-    CHECK(state.speed.quality[1] == Q::Unavailable && rpm.quality[0] == Q::Unavailable && !rpm.values[0]);
+    CHECK(state.speed.quality[1] == Q::Unavailable && rpm.quality[0] == Q::Unavailable &&
+          !rpm.values[0]);
     CHECK(setFixedSpeedTarget(resources, r, drives, d, {30}) && drives.target(d)->rpm == 750);
     CHECK(setFixedSpeedTarget(resources, r, drives, d, {0}));
     CHECK(!resources.target(r)->speed && !drives.target(d)->rpm);
 }
 
-void configuration()
-{
+void configuration() {
     ResourcePool<1> resources;
     DrivePool<1> drives;
     CHECK(!resources.allocate({Coordinate::Angular, 0, 1}));
@@ -288,8 +290,7 @@ void configuration()
     CHECK(drives.target({0})->rpm == -max);
 }
 
-void rejectedPair()
-{
+void rejectedPair() {
     ResourcePool<2> resources;
     DrivePool<2> drives;
     CHECK(resources.allocate(linear) && resources.allocate(rotary));
@@ -307,8 +308,7 @@ void rejectedPair()
 }
 } // namespace
 
-int main()
-{
+int main() {
     profile<1, 3>();
     profile<3, 1>();
     profile<4, 4>();

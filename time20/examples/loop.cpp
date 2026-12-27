@@ -1,8 +1,7 @@
 #include <timing/software_clock.hpp>
 #include <timing/calendar.hpp>
 
-int main()
-{
+int main() {
     timing::SoftwareClock clock;
     if (!clock.set(timing::toTimestamp({2024, timing::Month::January, 1})))
         return 1;

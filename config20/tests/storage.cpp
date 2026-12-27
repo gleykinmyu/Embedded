@@ -54,24 +54,35 @@ int main() {
     Source source;
     Document staging{};
     config::ConfigManager<Document, Source, 16> manager(source, staging);
-    if (manager.prepareSaveAs(store, "/a") != C::Ok) return 1;
+    if (manager.prepareSaveAs(store, "/a") != C::Ok)
+        return 1;
     const auto warning = manager.operation().execute();
-    if (!warning.published() || manager.complete(warning) != C::SavedWithWarning) return 2;
-    if (manager.busy() || manager.modified() || manager.path() != "/a") return 3;
-    if (manager.complete(warning) != C::InvalidState || store.writes != 1) return 4;
+    if (!warning.published() || manager.complete(warning) != C::SavedWithWarning)
+        return 2;
+    if (manager.busy() || manager.modified() || manager.path() != "/a")
+        return 3;
+    if (manager.complete(warning) != C::InvalidState || store.writes != 1)
+        return 4;
 
-    if (manager.prepareLoad(store, "/b") != C::Ok) return 5;
-    if (manager.complete(manager.operation().execute()) != C::Failed) return 6;
+    if (manager.prepareLoad(store, "/b") != C::Ok)
+        return 5;
+    if (manager.complete(manager.operation().execute()) != C::Failed)
+        return 6;
     if (manager.buffer() || manager.busy() || manager.path() != "/a" || source.current != 42)
         return 7;
 
     store.failRead = false;
-    if (manager.prepareLoad(store, "/b") != C::Ok) return 8;
+    if (manager.prepareLoad(store, "/b") != C::Ok)
+        return 8;
     const auto loaded = manager.operation().execute();
-    if (loaded.published() || manager.complete(loaded) != C::Ok) return 9;
-    if (!manager.buffer() || *manager.buffer() != 73 || manager.path() != "/a") return 10;
+    if (loaded.published() || manager.complete(loaded) != C::Ok)
+        return 9;
+    if (!manager.buffer() || *manager.buffer() != 73 || manager.path() != "/a")
+        return 10;
     source.current = *manager.buffer();
-    if (manager.accept(++source.version) != C::Ok || manager.path() != "/b") return 11;
-    if (manager.accept(source.version) != C::InvalidState || manager.buffer()) return 12;
+    if (manager.accept(++source.version) != C::Ok || manager.path() != "/b")
+        return 11;
+    if (manager.accept(source.version) != C::InvalidState || manager.buffer())
+        return 12;
     return 0;
 }

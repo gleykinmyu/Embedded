@@ -2,10 +2,11 @@
 #include <io/fs/save.hpp>
 #include "storage.hpp"
 namespace io::storage {
-template <class T, std::size_t N = 256> class FileStorage final : public IStorage<T> {
-    fs::IVolume &_volume;
-    fs::IFile &_file;
-    ICodec<T> &_codec;
+template<class T, std::size_t N = 256>
+class FileStorage final : public IStorage<T> {
+    fs::IVolume& _volume;
+    fs::IFile& _file;
+    ICodec<T>& _codec;
     fs::BackupPolicy _policy;
     fs::StaticPath<N> _name;
     fs::StaticPath<N + fs::detail::maxSuffixSize> _work;
@@ -16,16 +17,18 @@ template <class T, std::size_t N = 256> class FileStorage final : public IStorag
         return fs::SafeSave::makePath(_name, name, fs::SaveVersion::Original);
     }
 
-  public:
-    FileStorage(fs::IVolume &v, fs::IFile &f, ICodec<T> &codec, fs::BackupPolicy policy = fs::BackupPolicy::Keep)
+public:
+    FileStorage(fs::IVolume& v, fs::IFile& f, ICodec<T>& codec,
+                fs::BackupPolicy policy = fs::BackupPolicy::Keep)
         : _volume(v), _file(f), _codec(codec), _policy(policy), _save(f, _name, _work) {}
-    Result<T> read(std::string_view name, T &dst) override {
+    Result<T> read(std::string_view name, T& dst) override {
         Result<T> r;
         r.file = path(name);
         if (r.file != fs::Status::Ok)
             return r;
         r.phase = Phase::Open;
-        r.file = _file.open(_volume, _name.c_str(), fs::FileAccess::Read, fs::OpenMode::OpenExisting);
+        r.file =
+            _file.open(_volume, _name.c_str(), fs::FileAccess::Read, fs::OpenMode::OpenExisting);
         if (r.file != fs::Status::Ok)
             return r;
         r.codec = _codec.decode(_file, dst, &r.diagnostic);
@@ -42,7 +45,7 @@ template <class T, std::size_t N = 256> class FileStorage final : public IStorag
         }
         return r;
     }
-    Result<T> write(std::string_view name, const T &src, WriteMode mode) override {
+    Result<T> write(std::string_view name, const T& src, WriteMode mode) override {
         Result<T> r;
         if (mode > WriteMode::Replace)
             return r;
@@ -50,9 +53,10 @@ template <class T, std::size_t N = 256> class FileStorage final : public IStorag
         if (r.file != fs::Status::Ok)
             return r;
         r.phase = Phase::Begin;
-        r.file = _save.begin(
-            _volume, _name.c_str(),
-            mode == WriteMode::CreateNew ? fs::OpenMode::CreateNew : fs::OpenMode::CreateAlways, _policy);
+        r.file = _save.begin(_volume, _name.c_str(),
+                             mode == WriteMode::CreateNew ? fs::OpenMode::CreateNew
+                                                          : fs::OpenMode::CreateAlways,
+                             _policy);
         if (r.file != fs::Status::Ok)
             return r;
         r.codec = _codec.encode(_save.writer(), src, &r.diagnostic);

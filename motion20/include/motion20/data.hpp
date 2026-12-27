@@ -56,8 +56,7 @@ struct Signal {
     ResourceSet<N> valid{};
     ResourceSet<N> values{};
 
-    void configure(std::size_t i, bool supportedFlag) noexcept
-    {
+    void configure(std::size_t i, bool supportedFlag) noexcept {
         if (i >= N)
             return;
         supported[i] = supportedFlag;
@@ -65,22 +64,17 @@ struct Signal {
         values[i] = false;
     }
 
-    void update(std::size_t i, Sample sample) noexcept
-    {
+    void update(std::size_t i, Sample sample) noexcept {
         if (i >= N)
             return;
         valid[i] = supported[i] && sample.valid;
         values[i] = supported[i] && sample.values;
     }
 
-    [[nodiscard]] ResourceSet<N> unknown() const noexcept
-    {
-        return supported & ~valid;
-    }
+    [[nodiscard]] ResourceSet<N> unknown() const noexcept { return supported & ~valid; }
 
     [[nodiscard]] Classification<N> classify(const ResourceSet<N>& requested,
-                                              const ResourceSet<N>& allocated) const noexcept
-    {
+                                             const ResourceSet<N>& allocated) const noexcept {
         const auto selected = requested & allocated;
         const auto check = selected & supported;
         const auto known = check & valid;
@@ -88,12 +82,7 @@ struct Signal {
     }
 };
 
-enum class MeasurementQuality : std::uint8_t {
-    Unavailable,
-    Invalid,
-    Estimated,
-    Measured
-};
+enum class MeasurementQuality : std::uint8_t { Unavailable, Invalid, Estimated, Measured };
 
 struct Measurement {
     std::int32_t value{};
@@ -106,8 +95,7 @@ struct Measurements {
     std::array<std::int32_t, N> values{};
     std::array<MeasurementQuality, N> quality{};
 
-    constexpr bool update(std::size_t i, Measurement sample) noexcept
-    {
+    constexpr bool update(std::size_t i, Measurement sample) noexcept {
         if (i >= N || sample.quality > MeasurementQuality::Measured)
             return false;
         values[i] = sample.value;

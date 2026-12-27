@@ -24,15 +24,14 @@ static_assert(sizeof(misc::Millis) == 4 && sizeof(misc::Micros) == 4);
 static_assert(std::is_same_v<misc::MicrosFn, misc::Micros (*)() noexcept>);
 static_assert(std::is_same_v<misc::DelayUsFn, void (*)(misc::Micros) noexcept>);
 misc::Millis tick = UINT32_MAX;
-constexpr misc::TimeFunctions clockFns{
-    []() noexcept { return tick; },
-    [](misc::Millis ms) noexcept { tick += ms; }
-};
+constexpr misc::TimeFunctions clockFns{[]() noexcept { return tick; },
+                                       [](misc::Millis ms) noexcept { tick += ms; }};
 } // namespace
 
 int main() {
     clockFns.delayMs(0);
-    if (clockFns.millis() != UINT32_MAX) return 1;
+    if (clockFns.millis() != UINT32_MAX)
+        return 1;
     clockFns.delayMs(2);
     return clockFns.millis() == 1 ? 0 : 2;
 }

@@ -6,9 +6,17 @@
 #include <ranges>
 #include <utility>
 
-#define CHECK(expr) do { if (!(expr)) { std::printf("line %d: %s\n", __LINE__, #expr); return false; } } while (false)
+#define CHECK(expr)                                                                                \
+    do {                                                                                           \
+        if (!(expr)) {                                                                             \
+            std::printf("line %d: %s\n", __LINE__, #expr);                                         \
+            return false;                                                                          \
+        }                                                                                          \
+    } while (false)
 
-struct Prefix { int pad = 42; };
+struct Prefix {
+    int pad = 42;
+};
 struct Job : Prefix, mem::ListNode {
     explicit Job(int id) : id(id) {}
     int id;
@@ -17,6 +25,7 @@ using List = mem::IntrusiveList<Job>;
 
 class Service : private mem::ListNode {
     friend class mem::IntrusiveList<Service>;
+
 public:
     int calls{};
 };
@@ -31,14 +40,13 @@ static_assert(std::is_convertible_v<List::iterator, List::const_iterator>);
 static_assert(!std::is_convertible_v<List::const_iterator, List::iterator>);
 static_assert(std::same_as<std::ranges::range_reference_t<const List>, const Job&>);
 
-bool order(const List& list, std::initializer_list<int> expected)
-{
-    return std::ranges::equal(list, expected, {}, &Job::id)
-        && std::ranges::equal(list | std::views::reverse, expected | std::views::reverse, {}, &Job::id);
+bool order(const List& list, std::initializer_list<int> expected) {
+    return std::ranges::equal(list, expected, {}, &Job::id) &&
+           std::ranges::equal(list | std::views::reverse, expected | std::views::reverse, {},
+                              &Job::id);
 }
 
-bool basics()
-{
+bool basics() {
     Job a{1}, b{2}, c{3};
     List jobs, other;
     CHECK(jobs.empty() && !jobs.front() && !jobs.back() && !jobs.popFront() && !jobs.popBack());
@@ -56,8 +64,7 @@ bool basics()
     return true;
 }
 
-bool lifetime()
-{
+bool lifetime() {
     Job survivor{1};
     {
         List list;
@@ -78,8 +85,7 @@ bool lifetime()
     return true;
 }
 
-bool iterators()
-{
+bool iterators() {
     List jobs;
     Job a{1}, b{2}, c{3}, d{4};
     CHECK(jobs.pushBack(a) && jobs.pushBack(b) && jobs.pushBack(c) && jobs.pushBack(d));
@@ -95,8 +101,7 @@ bool iterators()
     return true;
 }
 
-bool splice()
-{
+bool splice() {
     List left, right;
     Job a{1}, b{2}, c{3}, d{4};
     left.spliceBack(right);
@@ -118,18 +123,19 @@ bool splice()
     return true;
 }
 
-bool delivery()
-{
+bool delivery() {
     List active, done, queued, batch;
     Job a{1}, b{2}, c{3};
     CHECK(active.pushBack(a) && active.pushBack(b) && active.pushBack(c));
     int calls = 0;
-    std::as_const(active).forEach([&](const Job& job) { ++calls; return job.id == 2; });
+    std::as_const(active).forEach([&](const Job& job) {
+        ++calls;
+        return job.id == 2;
+    });
     CHECK(calls == 2);
     bool ok = true;
     active.forEach([&](Job& job) {
-        ok = ok && active.remove(job)
-            && (job.id == 2 ? queued.pushFront(job) : done.pushBack(job));
+        ok = ok && active.remove(job) && (job.id == 2 ? queued.pushFront(job) : done.pushBack(job));
     });
     CHECK(ok && active.empty() && order(done, {1, 3}) && order(queued, {2}));
     batch.spliceBack(done);
@@ -145,7 +151,6 @@ bool delivery()
     return true;
 }
 
-int main()
-{
+int main() {
     return basics() && lifetime() && iterators() && splice() && delivery() ? 0 : 1;
 }

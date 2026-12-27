@@ -11,19 +11,19 @@
 namespace task {
 #ifdef TASK20_FREERTOS
 class Mutex {
-  StaticSemaphore_t _storage{};
-  SemaphoreHandle_t _handle = xSemaphoreCreateMutexStatic(&_storage);
+    StaticSemaphore_t _storage{};
+    SemaphoreHandle_t _handle = xSemaphoreCreateMutexStatic(&_storage);
 
 public:
-  Mutex() { detail::require(_handle != nullptr); }
-  Mutex(const Mutex &) = delete;
-  Mutex &operator=(const Mutex &) = delete;
-  ~Mutex() { vSemaphoreDelete(_handle); }
-  void lock() {
-    while (xSemaphoreTake(_handle, portMAX_DELAY) != pdTRUE) {
+    Mutex() { detail::require(_handle != nullptr); }
+    Mutex(const Mutex&) = delete;
+    Mutex& operator=(const Mutex&) = delete;
+    ~Mutex() { vSemaphoreDelete(_handle); }
+    void lock() {
+        while (xSemaphoreTake(_handle, portMAX_DELAY) != pdTRUE) {
+        }
     }
-  }
-  void unlock() { detail::require(xSemaphoreGive(_handle) == pdTRUE); }
+    void unlock() { detail::require(xSemaphoreGive(_handle) == pdTRUE); }
 };
 #else
 using Mutex = std::mutex;

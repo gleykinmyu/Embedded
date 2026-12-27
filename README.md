@@ -59,3 +59,24 @@ For standalone tests configure misc20, mem20, time20, motion20, serial20 or Next
 ## Licensing
 
 No general license has been granted for the original code. Third-party files retain their terms. See the notices in [FatFs](third_party/FatFs/ff.c), [ST's syscall example](third_party/FatFs/option/syscall.c) and [Nextion2Text](Nextion/syncHMI/Nextion2Text.py) ([MPL 2.0](Nextion/syncHMI/MPL-2.0.txt)). Import formatting changes are limited to whitespace.
+
+## C++ formatting
+
+Use clang-format 23.1.6 for reproducible checks. The root style uses four spaces,
+a 100-column target, attached braces, `T&` and `T*`. It preserves include order.
+The formatting scope excludes Nextion and third-party sources.
+
+Run from the repository root in PowerShell. Replace `--dry-run --Werror` with
+`-i` to apply the style.
+
+```powershell
+$files = git ls-files -- '*.cpp' '*.hpp' '*.c' '*.h' ':!Nextion' ':!third_party'
+clang-format --dry-run --Werror $files
+```
+
+On Linux or macOS use the same path filters with null-delimited filenames.
+
+```sh
+git ls-files -z -- '*.cpp' '*.hpp' '*.c' '*.h' ':!Nextion' ':!third_party' |
+    xargs -0 clang-format --dry-run --Werror
+```

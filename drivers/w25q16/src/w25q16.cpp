@@ -35,17 +35,21 @@ constexpr auto command(Byte opcode, std::uint32_t addr) noexcept {
 Status Flash::begin(Timeout& timer, misc::Millis timeoutMs, Operation operation) noexcept {
     if (!time_.millis || !time_.delayMs || timeoutMs > io::ITransfer::kMaxTimeout)
         return Status::InvalidArgument;
-    if (!timeoutMs) return Status::Timeout;
-    if (operation == Operation::Access && !identified_) return Status::NotReady;
+    if (!timeoutMs)
+        return Status::Timeout;
+    if (operation == Operation::Access && !identified_)
+        return Status::NotReady;
     timer.start(time_.millis(), timeoutMs);
     return waitReady(timer, readyPollMs, WaitPhase::BeforeCommand);
 }
 
 Status Flash::send(Timeout timer, io::ITransfer::Segments parts) noexcept {
     const auto remainingMs = timer.remaining(time_.millis());
-    if (!remainingMs) return Status::Timeout;
+    if (!remainingMs)
+        return Status::Timeout;
     const auto result = spi_.transfer(parts, remainingMs);
-    if (result != Status::Ok) return result;
+    if (result != Status::Ok)
+        return result;
     return timer.timedOut(time_.millis()) ? Status::Timeout : Status::Ok;
 }
 
@@ -59,12 +63,14 @@ Status Flash::waitReady(Timeout timer, misc::Millis pollIntervalMs, WaitPhase ph
     for (;;) {
         Byte flags{};
         const auto result = readStatusRegister(timer, flags);
-        if (result != Status::Ok) return result;
+        if (result != Status::Ok)
+            return result;
         if (!(flags & busy))
-            return phase == WaitPhase::AfterWrite && (flags & wel)
-                ? Status::AccessDenied : Status::Ok;
+            return phase == WaitPhase::AfterWrite && (flags & wel) ? Status::AccessDenied
+                                                                   : Status::Ok;
         const auto remainingMs = timer.remaining(time_.millis());
-        if (!remainingMs) return Status::Timeout;
+        if (!remainingMs)
+            return Status::Timeout;
         time_.delayMs(std::min(pollIntervalMs, remainingMs));
     }
 }
@@ -73,12 +79,14 @@ Status Flash::probe(misc::Millis timeoutMs) noexcept {
     identified_ = false;
     Timeout timer;
     auto result = begin(timer, timeoutMs, Operation::Probe);
-    if (result != Status::Ok) return result;
+    if (result != Status::Ok)
+        return result;
     const Byte instruction = opcode::readId;
     std::array<Byte, jedecId.size()> id{};
     const Transfer parts[]{Transfer::write({&instruction, 1}), Transfer::read(id)};
     result = send(timer, parts);
-    if (result != Status::Ok) return result;
+    if (result != Status::Ok)
+        return result;
     identified_ = id == jedecId;
     return identified_ ? Status::Ok : Status::Unsupported;
 }
@@ -90,8 +98,10 @@ Status Flash::readData(Timeout timer, std::uint32_t address, io::Bytes dst) noex
 }
 
 Status Flash::read(std::uint32_t address, io::Bytes dst, misc::Millis timeoutMs) noexcept {
-    if (dst.empty()) return Status::InvalidArgument;
-    if (address >= capacity || dst.size() > capacity - address) return Status::OutOfRange;
+    if (dst.empty())
+        return Status::InvalidArgument;
+    if (address >= capacity || dst.size() > capacity - address)
+        return Status::OutOfRange;
     Timeout timer;
     const auto result = begin(timer, timeoutMs, Operation::Access);
     return result == Status::Ok ? readData(timer, address, dst) : result;
@@ -101,10 +111,12 @@ Status Flash::enableWrite(Timeout timer) noexcept {
     const Byte instruction = opcode::writeEnable;
     const Transfer parts[]{Transfer::write({&instruction, 1})};
     auto result = send(timer, parts);
-    if (result != Status::Ok) return result;
+    if (result != Status::Ok)
+        return result;
     Byte flags{};
     result = readStatusRegister(timer, flags);
-    if (result != Status::Ok) return result;
+    if (result != Status::Ok)
+        return result;
     return (flags & (busy | wel)) == wel ? Status::Ok : Status::AccessDenied;
 }
 
@@ -115,43 +127,55 @@ Status Flash::verify(Timeout timer, std::uint32_t address, io::ConstBytes data) 
     for (std::size_t pos = 0; pos < size;) {
         const auto n = std::min<std::size_t>(size - pos, sizeof buffer);
         auto result = readData(timer, address + static_cast<std::uint32_t>(pos), {buffer, n});
-        if (result != Status::Ok) return result;
+        if (result != Status::Ok)
+            return result;
         for (std::size_t i = 0; i < n; ++i)
-            if (buffer[i] != (data.empty() ? erasedByte : data[pos + i])) return Status::DataError;
+            if (buffer[i] != (data.empty() ? erasedByte : data[pos + i]))
+                return Status::DataError;
         pos += n;
     }
     return timer.timedOut(time_.millis()) ? Status::Timeout : Status::Ok;
 }
 
-Status Flash::programPage(std::uint32_t address, io::ConstBytes src, misc::Millis timeoutMs) noexcept {
-    if (src.empty()) return Status::InvalidArgument;
+Status Flash::programPage(std::uint32_t address, io::ConstBytes src,
+                          misc::Millis timeoutMs) noexcept {
+    if (src.empty())
+        return Status::InvalidArgument;
     if (address >= capacity || src.size() > pageSize - address % pageSize)
         return Status::OutOfRange;
     Timeout timer;
     auto result = begin(timer, timeoutMs, Operation::Access);
-    if (result != Status::Ok) return result;
+    if (result != Status::Ok)
+        return result;
     result = enableWrite(timer);
-    if (result != Status::Ok) return result;
+    if (result != Status::Ok)
+        return result;
     const auto commandBytes = command(opcode::pageProgram, address);
     const Transfer parts[]{Transfer::write(commandBytes), Transfer::write(src)};
     result = send(timer, parts);
-    if (result != Status::Ok) return result;
+    if (result != Status::Ok)
+        return result;
     result = waitReady(timer, programPollMs, WaitPhase::AfterWrite);
     return result == Status::Ok ? verify(timer, address, src) : result;
 }
 
 Status Flash::eraseSector(std::uint32_t address, misc::Millis timeoutMs) noexcept {
-    if (address >= capacity) return Status::OutOfRange;
-    if (address % sectorSize) return Status::InvalidArgument;
+    if (address >= capacity)
+        return Status::OutOfRange;
+    if (address % sectorSize)
+        return Status::InvalidArgument;
     Timeout timer;
     auto result = begin(timer, timeoutMs, Operation::Access);
-    if (result != Status::Ok) return result;
+    if (result != Status::Ok)
+        return result;
     result = enableWrite(timer);
-    if (result != Status::Ok) return result;
+    if (result != Status::Ok)
+        return result;
     const auto commandBytes = command(opcode::sectorErase, address);
     const Transfer parts[]{Transfer::write(commandBytes)};
     result = send(timer, parts);
-    if (result != Status::Ok) return result;
+    if (result != Status::Ok)
+        return result;
     result = waitReady(timer, erasePollMs, WaitPhase::AfterWrite);
     return result == Status::Ok ? verify(timer, address, {}) : result;
 }

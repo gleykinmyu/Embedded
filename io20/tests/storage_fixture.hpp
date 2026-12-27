@@ -16,7 +16,8 @@ namespace hostfs = std::filesystem;
 struct Record {
     std::uint8_t bytes[2]{};
 };
-template <> struct io::CodecTraits<Record> {
+template<>
+struct io::CodecTraits<Record> {
     struct Diagnostic {
         int code{};
     };
@@ -26,7 +27,7 @@ using namespace io;
 struct Codec final : ICodec<Record> {
     bool fail{};
     int reads{};
-    CodecResult encode(IByteWriter &w, const Record &r, Diagnostic *d) noexcept override {
+    CodecResult encode(IByteWriter& w, const Record& r, Diagnostic* d) noexcept override {
         auto t = w.write(ConstBytes(r.bytes, fail ? 1 : 2));
         d->code = fail ? 17 : 1;
         return {fail                ? CResult::InvalidValue
@@ -34,7 +35,7 @@ struct Codec final : ICodec<Record> {
                                     : CResult::StreamError,
                 t.status, static_cast<StreamOffset>(t.value)};
     }
-    CodecResult decode(IByteReader &r, Record &dst, Diagnostic *d) noexcept override {
+    CodecResult decode(IByteReader& r, Record& dst, Diagnostic* d) noexcept override {
         ++reads;
         auto t = r.read(dst.bytes);
         d->code = 2;
@@ -46,12 +47,12 @@ struct Volume : io::fs::HostVolume {
     using io::fs::HostVolume::HostVolume;
     int moves{}, failAt{};
     bool rollback{}, noRemove{};
-    io::fs::Status rename(const char *a, const char *b) noexcept override {
+    io::fs::Status rename(const char* a, const char* b) noexcept override {
         if (++moves == failAt || (rollback && moves == 3))
             return io::fs::Status::IoError;
         return io::fs::HostVolume::rename(a, b);
     }
-    io::fs::Status remove(const char *p) noexcept override {
+    io::fs::Status remove(const char* p) noexcept override {
         return noRemove ? io::fs::Status::AccessDenied : io::fs::HostVolume::remove(p);
     }
 };
@@ -71,7 +72,7 @@ struct Temp {
         hostfs::temp_directory_path() / ("storage-" + std::to_string(GetCurrentProcessId()));
     Temp() { CHECK(hostfs::create_directory(root)); }
     ~Temp() { hostfs::remove_all(root); }
-    std::string content(const char *p) {
+    std::string content(const char* p) {
         std::ifstream f(root / p, std::ios::binary);
         CHECK(f.good());
         return {std::istreambuf_iterator<char>(f), {}};

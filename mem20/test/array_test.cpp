@@ -20,14 +20,11 @@ struct Owner {
     std::array<Channel, 3> channels;
 
     explicit Owner(int& count)
-        : live(count), channels(mem::makeArray<3>([this](std::size_t i) {
-              return Channel{live, i};
-          }))
-    {}
+        : live(count),
+          channels(mem::makeArray<3>([this](std::size_t i) { return Channel{live, i}; })) {}
 };
 
-int main()
-{
+int main() {
     int live = 0;
     const auto empty = mem::makeArray<0>([&](std::size_t i) { return Channel{live, i}; });
     if (!empty.empty() || live != 0)

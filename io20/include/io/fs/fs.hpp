@@ -48,28 +48,28 @@ class HostVolume;
 class FatVolume;
 struct IVolume : private io::detail::Fixed {
     virtual ~IVolume() = default;
-    virtual HostVolume *host() noexcept { return nullptr; }
-    virtual FatVolume *fat() noexcept { return nullptr; }
+    virtual HostVolume* host() noexcept { return nullptr; }
+    virtual FatVolume* fat() noexcept { return nullptr; }
     [[nodiscard]] virtual bool isMounted() const noexcept = 0;
     [[nodiscard]] virtual Status mount() noexcept = 0;
     [[nodiscard]] virtual Status unmount() noexcept = 0;
-    [[nodiscard]] virtual Status mkdir(const char *) noexcept = 0;
-    [[nodiscard]] virtual Status rename(const char *, const char *) noexcept = 0;
-    [[nodiscard]] virtual Status remove(const char *) noexcept = 0;
-    [[nodiscard]] virtual Status stat(const char *, FileInfo &) noexcept = 0;
-    [[nodiscard]] virtual Status info(VolumeInfo &) noexcept = 0;
+    [[nodiscard]] virtual Status mkdir(const char*) noexcept = 0;
+    [[nodiscard]] virtual Status rename(const char*, const char*) noexcept = 0;
+    [[nodiscard]] virtual Status remove(const char*) noexcept = 0;
+    [[nodiscard]] virtual Status stat(const char*, FileInfo&) noexcept = 0;
+    [[nodiscard]] virtual Status info(VolumeInfo&) noexcept = 0;
 };
 struct IFile : ISeekableStream, private io::detail::Fixed {
-    [[nodiscard]] virtual Status open(IVolume &, const char *, FileAccess,
-                                       OpenMode = OpenMode::OpenExisting) noexcept = 0;
+    [[nodiscard]] virtual Status open(IVolume&, const char*, FileAccess,
+                                      OpenMode = OpenMode::OpenExisting) noexcept = 0;
     [[nodiscard]] virtual Status resize(StreamOffset) noexcept = 0;
     [[nodiscard]] virtual Status close() noexcept = 0;
     [[nodiscard]] virtual bool isOpen() const noexcept = 0;
 };
 struct IDirectory : private io::detail::Fixed {
     virtual ~IDirectory() = default;
-    [[nodiscard]] virtual Status open(IVolume &, const char *) noexcept = 0;
-    [[nodiscard]] virtual Status next(DirEntry &) noexcept = 0;
+    [[nodiscard]] virtual Status open(IVolume&, const char*) noexcept = 0;
+    [[nodiscard]] virtual Status next(DirEntry&) noexcept = 0;
     [[nodiscard]] virtual Status rewind() noexcept = 0;
     [[nodiscard]] virtual Status close() noexcept = 0;
     [[nodiscard]] virtual bool isOpen() const noexcept = 0;

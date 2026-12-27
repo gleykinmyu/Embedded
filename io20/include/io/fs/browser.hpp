@@ -21,24 +21,24 @@ struct [[nodiscard]] LoadResult {
 };
 struct IFileFilter {
     virtual ~IFileFilter() = default;
-    [[nodiscard]] virtual bool accept(const DirEntry &) const noexcept = 0;
+    [[nodiscard]] virtual bool accept(const DirEntry&) const noexcept = 0;
 };
 class ExtensionFilter final : public IFileFilter {
     std::string_view _ext;
 
-  public:
+public:
     explicit ExtensionFilter(std::string_view e) noexcept : _ext(e) {}
-    [[nodiscard]] bool accept(const DirEntry &e) const noexcept override {
+    [[nodiscard]] bool accept(const DirEntry& e) const noexcept override {
         if (e.info.type == FileType::Directory)
             return true;
         return detail::equalAsciiIgnoreCase(detail::ext(e.name), _ext);
     }
 };
 class FileBrowser : private io::detail::Fixed {
-    IDirectory &_dir;
+    IDirectory& _dir;
     std::span<BrowserEntry> _entries;
     std::span<char> _names;
-    const IFileFilter *_filter{};
+    const IFileFilter* _filter{};
     Range _cache{}, _last{};
     bool _more{}, _valid{}, _positioned{}, _held{};
     std::size_t _index{};
@@ -51,10 +51,10 @@ class FileBrowser : private io::detail::Fixed {
     Status position(std::size_t) noexcept;
     LoadResult fill(Range) noexcept;
 
-  public:
-    FileBrowser(IDirectory &d, std::span<BrowserEntry> e, std::span<char> n) noexcept
+public:
+    FileBrowser(IDirectory& d, std::span<BrowserEntry> e, std::span<char> n) noexcept
         : _dir(d), _entries(e), _names(n) {}
-    [[nodiscard]] Status open(IVolume &v, const char *p) noexcept {
+    [[nodiscard]] Status open(IVolume& v, const char* p) noexcept {
         if (isOpen())
             return Status::Busy;
         reset();
@@ -68,7 +68,7 @@ class FileBrowser : private io::detail::Fixed {
         reset();
         return _dir.close();
     }
-    void setFilter(const IFileFilter *f) noexcept {
+    void setFilter(const IFileFilter* f) noexcept {
         _filter = f;
         reset();
     }
@@ -76,7 +76,7 @@ class FileBrowser : private io::detail::Fixed {
     [[nodiscard]] DirEntry entry(std::size_t i) const noexcept {
         if (i < _cache.first || i >= _cache.end())
             return {};
-        auto &e = _entries[i - _cache.first];
+        auto& e = _entries[i - _cache.first];
         return {e.info, {_names.data() + e.name.first, e.name.count}};
     }
     ScanResult scan() noexcept;
@@ -87,15 +87,16 @@ class FileBrowser : private io::detail::Fixed {
     }
 };
 namespace detail {
-template <std::size_t N, std::size_t M> struct Cache {
+template<std::size_t N, std::size_t M>
+struct Cache {
     std::array<BrowserEntry, N> entries;
     std::array<char, M> names;
 };
 } // namespace detail
-template <std::size_t N, std::size_t M>
+template<std::size_t N, std::size_t M>
 class StaticFileBrowser final : private detail::Cache<N, M>, public FileBrowser {
-  public:
-    explicit StaticFileBrowser(IDirectory &d) noexcept
+public:
+    explicit StaticFileBrowser(IDirectory& d) noexcept
         : FileBrowser(d, this->entries, this->names) {}
 };
 } // namespace io::fs

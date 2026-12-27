@@ -15,10 +15,10 @@ struct Volume : io::fs::FatVolume {
     int cut{};
     Fault fault{};
     int calls{};
-    F stat(const char *p, io::fs::FileInfo &i) noexcept override {
+    F stat(const char* p, io::fs::FileInfo& i) noexcept override {
         return fault == Fault::Stat ? F::IoError : io::fs::FatVolume::stat(p, i);
     }
-    F rename(const char *p, const char *q) noexcept override {
+    F rename(const char* p, const char* q) noexcept override {
         ++calls;
         if ((fault == Fault::Rotate && calls == 1) || (fault == Fault::Publish && calls == 2) ||
             (fault == Fault::Rollback && calls >= 2))
@@ -30,14 +30,14 @@ struct Volume : io::fs::FatVolume {
             snapshotRam();
         return result;
     }
-    F remove(const char *p) noexcept override {
+    F remove(const char* p) noexcept override {
         return fault == Fault::Remove ? F::IoError : io::fs::FatVolume::remove(p);
     }
 };
 struct File : io::fs::FatFile {
     int closes{};
     Fault fault{};
-    F open(io::fs::IVolume &v, const char *p, A a, M m) noexcept override {
+    F open(io::fs::IVolume& v, const char* p, A a, M m) noexcept override {
         return fault == Fault::Open ? F::IoError : io::fs::FatFile::open(v, p, a, m);
     }
     Result<std::size_t> write(ConstBytes b) noexcept override {
@@ -52,17 +52,18 @@ struct File : io::fs::FatFile {
     F close() noexcept override {
         ++closes;
         auto e = io::fs::FatFile::close();
-        if (fault == Fault::Both) return F::Busy;
+        if (fault == Fault::Both)
+            return F::Busy;
         return fault == Fault::Close ? F::IoError : e;
     }
 };
 constexpr auto kOriginal = "/s", kTmp = "/s.tmp", kBackup = "/s.bak";
-void put(Volume &v, const char *p, uint8_t n) {
+void put(Volume& v, const char* p, uint8_t n) {
     io::fs::FatFile f;
     assert(f.open(v, p, A::Write, M::CreateNew) == F::Ok);
     assert(f.write({&n, 1}).value == 1 && f.close() == F::Ok);
 }
-void expect(Volume &v, const char *p, int n) {
+void expect(Volume& v, const char* p, int n) {
     io::fs::FatFile f;
     auto e = f.open(v, p, A::Read);
     if (!n) {
@@ -85,8 +86,9 @@ void testFaults() {
     assert(s.begin(v, kOriginal, M::OpenAlways) == F::InvalidArgument);
     io::fs::StaticSafeSave<6> small(f);
     assert(small.begin(v, kOriginal, M::CreateNew) == F::NoSpace);
-    for (auto failure : {Fault::Both, Fault::Stat, Fault::Open, Fault::Write, Fault::Sync, Fault::Close,
-                         Fault::Rotate, Fault::Publish, Fault::Rollback, Fault::Remove}) {
+    for (auto failure :
+         {Fault::Both, Fault::Stat, Fault::Open, Fault::Write, Fault::Sync, Fault::Close,
+          Fault::Rotate, Fault::Publish, Fault::Rollback, Fault::Remove}) {
         put(v, kOriginal, 1);
         if (failure == Fault::Remove)
             put(v, kBackup, 4);

@@ -33,7 +33,8 @@ F error(DWORD e = GetLastError()) noexcept {
         return F::IoError;
     }
 }
-template <class T> F metadata(const T &d, FileInfo &out) noexcept {
+template<class T>
+F metadata(const T& d, FileInfo& out) noexcept {
     auto attr = d.dwFileAttributes;
     if (attr & FILE_ATTRIBUTE_REPARSE_POINT)
         return F::InvalidPath;
@@ -42,15 +43,15 @@ template <class T> F metadata(const T &d, FileInfo &out) noexcept {
         n = 0;
     if (n > kMaxOffset)
         return F::OutOfRange;
-    auto ticks = (std::uint64_t(d.ftLastWriteTime.dwHighDateTime) << 32) |
-                 d.ftLastWriteTime.dwLowDateTime;
+    auto ticks =
+        (std::uint64_t(d.ftLastWriteTime.dwHighDateTime) << 32) | d.ftLastWriteTime.dwLowDateTime;
     out = {StreamOffset(n), detail::fromTicks(ticks),
            attr & FILE_ATTRIBUTE_DIRECTORY ? FileType::Directory : FileType::File,
            FileAttr(attr & 7)};
     return F::Ok;
 }
 } // namespace
-HostVolume::HostVolume(const wchar_t *r) noexcept {
+HostVolume::HostVolume(const wchar_t* r) noexcept {
     if (!r || !*r)
         return;
     auto n = GetFullPathNameW(r, MAX_PATH, _root, nullptr);
@@ -76,7 +77,7 @@ F HostVolume::unmount() noexcept {
     _mounted = false;
     return F::Ok;
 }
-F HostVolume::resolve(const char *p, wchar_t *out, bool root) const noexcept {
+F HostVolume::resolve(const char* p, wchar_t* out, bool root) const noexcept {
     if (!_mounted)
         return F::NotMounted;
     if (!p || !detail::valid(p) || (!root && !p[1]))
@@ -134,14 +135,14 @@ F HostVolume::resolve(const char *p, wchar_t *out, bool root) const noexcept {
     }
     return F::Ok;
 }
-F HostVolume::mkdir(const char *p) noexcept {
+F HostVolume::mkdir(const char* p) noexcept {
     wchar_t b[MAX_PATH];
     auto e = resolve(p, b);
     if (e != F::Ok)
         return e;
     return CreateDirectoryW(b, nullptr) ? F::Ok : error();
 }
-F HostVolume::stat(const char *p, FileInfo &i) noexcept {
+F HostVolume::stat(const char* p, FileInfo& i) noexcept {
     wchar_t b[MAX_PATH];
     auto e = resolve(p, b, true);
     if (e != F::Ok)
@@ -149,7 +150,7 @@ F HostVolume::stat(const char *p, FileInfo &i) noexcept {
     WIN32_FILE_ATTRIBUTE_DATA d;
     return GetFileAttributesExW(b, GetFileExInfoStandard, &d) ? metadata(d, i) : error();
 }
-F HostVolume::rename(const char *p, const char *q) noexcept {
+F HostVolume::rename(const char* p, const char* q) noexcept {
     wchar_t b[MAX_PATH], c[MAX_PATH];
     auto e = resolve(p, b);
     if (e != F::Ok)
@@ -161,7 +162,7 @@ F HostVolume::rename(const char *p, const char *q) noexcept {
         return F::AlreadyExists;
     return MoveFileExW(b, c, 0) ? F::Ok : error();
 }
-F HostVolume::remove(const char *p) noexcept {
+F HostVolume::remove(const char* p) noexcept {
     wchar_t b[MAX_PATH];
     auto e = resolve(p, b);
     if (e != F::Ok)
@@ -171,7 +172,7 @@ F HostVolume::remove(const char *p) noexcept {
         return error();
     return (a & FILE_ATTRIBUTE_DIRECTORY ? RemoveDirectoryW(b) : DeleteFileW(b)) ? F::Ok : error();
 }
-F HostVolume::info(VolumeInfo &i) noexcept {
+F HostVolume::info(VolumeInfo& i) noexcept {
     if (!_mounted)
         return F::NotMounted;
     ULARGE_INTEGER total, avail;
@@ -184,7 +185,7 @@ F HostVolume::info(VolumeInfo &i) noexcept {
     i = {total.QuadPart, avail.QuadPart, bool(flags & FILE_READ_ONLY_VOLUME)};
     return F::Ok;
 }
-F HostFile::open(IVolume &v, const char *p, FileAccess a, OpenMode m) noexcept {
+F HostFile::open(IVolume& v, const char* p, FileAccess a, OpenMode m) noexcept {
     if (isOpen())
         return F::Busy;
     auto h = v.host();
@@ -302,7 +303,7 @@ Result<std::size_t> HostFile::write(ConstBytes b) noexcept {
     }
     return {S::Ok, n};
 }
-F HostDirectory::open(IVolume &v, const char *p) noexcept {
+F HostDirectory::open(IVolume& v, const char* p) noexcept {
     if (isOpen())
         return F::Busy;
     auto h = v.host();
@@ -343,7 +344,7 @@ F HostDirectory::close() noexcept {
     _volume = nullptr;
     return CloseHandle(_lock) ? e : error();
 }
-F HostDirectory::next(DirEntry &o) noexcept {
+F HostDirectory::next(DirEntry& o) noexcept {
     o = {};
     if (!isOpen())
         return F::NotOpen;
