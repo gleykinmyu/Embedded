@@ -163,6 +163,11 @@ public:
     [[nodiscard]] ResourceSet<N> faults() const noexcept { return invalidInputs(); }
 };
 
+struct DriveDiagnostics {
+    bool offline{};
+    bool fault{};
+};
+
 template<std::size_t N>
 class DrivePool final : public detail::Slots<N, DriveIndex, DriveConfig, DriveTarget> {
     DriveState<N> state_{};
@@ -184,7 +189,7 @@ public:
         if (!this->isAllocated(i))
             return false;
         state_.rpm.update(i.value, {});
-        updateDiagnostics(i, false, false);
+        (void)setDiagnostics(i, {});
         this->erase(i);
         return true;
     }
@@ -196,13 +201,18 @@ public:
         return this->isAllocated(i) && state_.rpm.update(i.value, sample);
     }
 
-    bool updateDiagnostics(DriveIndex i, bool offline, bool fault) noexcept
+    [[nodiscard]] bool setDiagnostics(DriveIndex drive, DriveDiagnostics diagnostics) noexcept
     {
-        if (!this->isAllocated(i))
+        if (!this->isAllocated(drive))
             return false;
-        state_.driveOffline[i.value] = offline;
-        state_.driveFault[i.value] = fault;
+        state_.driveOffline[drive.value] = diagnostics.offline;
+        state_.driveFault[drive.value] = diagnostics.fault;
         return true;
+    }
+
+    bool updateDiagnostics(DriveIndex drive, bool offline, bool fault) noexcept
+    {
+        return setDiagnostics(drive, {.offline = offline, .fault = fault});
     }
 
     [[nodiscard]] DriveSet<N> faults() const noexcept

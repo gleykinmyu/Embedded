@@ -5,11 +5,15 @@
 #include <span>
 
 namespace stm32f4::gpio {
+// Logical polarity for the inverted argument of Pin.
+inline constexpr bool ActiveHigh = false;
+inline constexpr bool ActiveLow = true;
+
 class Pin {
     std::uint32_t code_;
 public:
     // Compile-time wiring, usable by value in runtime arrays.
-    consteval Pin(std::uint32_t base, unsigned index, bool inverted = false)
+    consteval Pin(std::uint32_t base, unsigned index, bool inverted = ActiveHigh)
         : code_(base | index | (inverted ? 16u : 0u)) {
         if (index >= 16) std::abort();
         switch (base) {

@@ -19,7 +19,7 @@ is available if the selected lines overlap debug functions.
 #include <array>
 #include <stm32f4/spi.hpp>
 namespace gpio = stm32f4::gpio;
-constexpr gpio::Pin cs{GPIOA_BASE, 15, true};
+constexpr gpio::Pin cs{GPIOA_BASE, 15, gpio::ActiveLow};
 constexpr std::array pins{gpio::Pin{GPIOB_BASE, 3}, gpio::Pin{GPIOB_BASE, 4},
                           gpio::Pin{GPIOB_BASE, 5}};
 constexpr GPIO_InitTypeDef af{0, GPIO_MODE_AF_PP, GPIO_NOPULL,
