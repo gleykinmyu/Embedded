@@ -114,3 +114,56 @@ sync carries io::Status, and codec and diagnostic preserve format details.
 Pass the result to ConfigManager::complete once on the owning thread.
 After a load, check for conflicts before applying the staged document and
 call accept with the installed revision. Discard the staged data if rejected.
+
+## Block devices and FatFs R0.12c
+
+Include `io/block.hpp` for the independent device contract. Addresses are
+logical block indices. A nonempty byte span must cover an integral number
+of blocks. The driver must validate the range and accept byte-aligned buffers.
+Read and write borrow the span until return. A failed write may be partial.
+
+To use the passive adapter, compile `io20/adapters/fatfs/diskio.cpp` once
+with the same FatFs headers and ffconf.h as ff.c. Omit it if the application
+already provides disk_*. The adapter supports one physical disk per table
+index. The FatFs configuration determines the logical volume mapping.
+
+```cpp
+#include "diskio.hpp"
+#include "fat.hpp"
+#include <array>
+
+extern io::block::IBlockDevice& card; // Application-owned slot
+const std::array disks{io::fatfs::Disk{card, 500}};
+io::fs::FatVolume volume{0};
+
+// Once at startup, after constructing the devices
+io::Status configure() {
+    return io::fatfs::bind(disks);
+}
+
+// On insertion, only after a successful bind and teardown of the old volume
+bool connectCard() {
+    if (card.initialize(2000) != io::Status::Ok)
+        return false;
+    if (volume.mount() == io::fs::Status::Ok)
+        return true;
+    card.deinitialize();
+    return false;
+}
+```
+
+Keep the table and devices alive for the entire session. Serialize all calls.
+A second bind returns AccessDenied. Each read, write and CTRL_SYNC receives
+its own timeout in milliseconds. The adapter forwards multi-sector requests
+intact. GET_BLOCK_SIZE reports one sector when erase geometry is unknown.
+Use a compatible logical sector size and disable optional TRIM.
+
+The owner handles card detection. Both disk_status and disk_initialize only
+inspect local state and layout. Neither starts hardware nor retries an error.
+For planned shutdown, stop new requests, flush and close files, verify sync,
+unmount and then deinitialize. After removal or fault, block stale requests
+and invalidate the old volume before reusing the slot. Never flush stale data
+to a replacement card. The table stays bound across media changes.
+
+The host fixture in `io20/tests/ram.cpp` supplies two 4 MiB devices and
+exercises the same adapter with the real FatFs implementation.

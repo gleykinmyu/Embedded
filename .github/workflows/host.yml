@@ -132,4 +132,6 @@ jobs:
             -DCMSIS_DEVICE="$PWD/build/device/Include" \
             -DHAL="$PWD/build/hal" -DKERNEL="$PWD/build/kernel"
           cmake --build build/arm -j 2
-          arm-none-eabi-size build/arm/f407 build/arm/freertos
+          cmake --build build/arm --target sd_probe -j 2
+          arm-none-eabi-size build/arm/f407 build/arm/freertos build/arm/sd407 build/arm/sd_probe
+          arm-none-eabi-nm build/arm/libcube.a | grep -E ' U embedded_sd_cmd55$'

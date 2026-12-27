@@ -1,5 +1,6 @@
 // Compile public headers together using only transitive include directories.
 #include <config/manager.hpp>
+#include <io/block.hpp>
 #include <io/fs/browser.hpp>
 #include <io/fs/save.hpp>
 #include <io/storage/file_storage.hpp>
