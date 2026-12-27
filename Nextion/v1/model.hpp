@@ -40,12 +40,13 @@ template <size_t N> struct String {
   char data[N]{};
   View view() const & { return View(data); }
   View view() const && = delete;
-  operator View() const { return View(data); }
+  operator View() const & { return view(); }
+  operator View() const && = delete;
   bool assign(View v) {
     if (v.size() >= N || v.find(char(0)) != View::npos)
       return false;
     if (v.size())
-      std::memcpy(data, v.data(), v.size());
+      std::memmove(data, v.data(), v.size());
     data[v.size()] = 0;
     return true;
   }

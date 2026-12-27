@@ -10,6 +10,10 @@ static void record(const char *line) {
 }
 
 int main() {
+  String<8> name;
+  REQUIRE(name.assign("abcde"));
+  REQUIRE(name.assign(name.view().substr(1)));
+  REQUIRE(name.view() == "bcde");
   Panel p;
   suite::Suite bench(p, Panel::idle, record);
   REQUIRE(bench.go(12).error == Error::Disconnected);
@@ -27,6 +31,7 @@ int main() {
   p.silent = true;
   REQUIRE(bench.go(12).error == Error::Disconnected);
   auto state = bench.app.protocolSnapshot();
+  REQUIRE(state.stats.uptimeMs > 0 && state.stats.fifoPeak > 0);
   REQUIRE(state.failure.cause == Error::Timeout && state.failure.page == 11);
   REQUIRE(state.stats.disconnects == 1 && state.stats.timeouts == 1);
   REQUIRE(output.find("\"page\":255") != std::string::npos);

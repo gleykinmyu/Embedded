@@ -99,9 +99,15 @@ int main() {
   REQUIRE(app.statistics().last == Error::Unsafe);
   text = "okay";
   text = View("a\0b", 3);
-  REQUIRE(View(text.snapshot()) == "okay");
+  {
+    const auto copy = text.snapshot();
+    REQUIRE(copy.view() == "okay");
+  }
   text.write("too long");
-  REQUIRE(View(text.snapshot()) == "okay");
+  {
+    const auto copy = text.snapshot();
+    REQUIRE(copy.view() == "okay");
+  }
   Descriptor<int32_t> invalid{{nullptr}};
   REQUIRE(app.get(invalid).error == Error::Invalid);
   app.stop();

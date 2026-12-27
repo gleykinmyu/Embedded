@@ -91,7 +91,10 @@ void lifecycle() {
   panel.hold = false;
   panel.inject({112, 'o', 'l', 'd'});
   tr.join();
-  REQUIRE(View(text.snapshot()) == "new");
+  {
+    const auto copy = text.snapshot();
+    REQUIRE(copy.view() == "new");
+  }
   int32_t a = 0, d = 0, e = 0, f = 0;
   REQUIRE(app.readAll(sys, a, sys, d, b, e, last, f) == Error::Panel);
   REQUIRE(app.statistics().panelCode == PanelStatus::Invalid_VarName_Attr);
