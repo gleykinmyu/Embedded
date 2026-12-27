@@ -40,6 +40,12 @@ jobs:
           cmake -S examples -B build/examples -DEMBEDDED_ETL_INCLUDE="$PWD/build/etl/include"
           cmake --build build/examples -j 2
           ctest --test-dir build/examples --output-on-failure --no-tests=error
+      - name: Verify Nextion public dependencies with 64-bit timestamps
+        if: matrix.compiler == 'clang++'
+        run: |
+          cmake -S examples -B build/nextion64 -DTIME20_TIMESTAMP64=ON
+          cmake --build build/nextion64 --target page_query -j 2
+          ctest --test-dir build/nextion64 -R '^page_query$' --output-on-failure --no-tests=error
       - name: Validate protocol literals and invalid programs
         if: matrix.compiler == 'clang++'
         working-directory: Nextion

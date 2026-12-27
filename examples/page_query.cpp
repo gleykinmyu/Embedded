@@ -1,7 +1,13 @@
 #include <nexEvent.hpp>
 #include <serial/simulator.hpp>
+#include <timing/timestamp.hpp>
 #include <array>
 #include <cstdio>
+
+// Only Nextion::Event is linked, so its public dependencies must carry the clock configuration.
+#ifdef EXPECT_TIMESTAMP_BYTES
+static_assert(sizeof(timing::Timestamp) == EXPECT_TIMESTAMP_BYTES);
+#endif
 
 int main() {
     serial::Simulator uart;
