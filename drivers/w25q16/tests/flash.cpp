@@ -88,6 +88,10 @@ int main() {
     CHECK(flash.programPage(base, page, 100) == Status::NotReady);
     CHECK(flash.probe(0) == Status::Timeout && !model.operations);
     CHECK(flash.probe(UINT32_MAX) == Status::InvalidArgument);
+    constexpr auto maxMs = io::ITransfer::kMaxTimeout;
+    CHECK(flash.probe(maxMs + 1) == Status::InvalidArgument && !model.operations);
+    tick = UINT32_MAX - maxMs + 1; // The first deadline lands exactly on tick zero.
+    CHECK(flash.probe(maxMs) == Status::Ok);
     model.wrongId = true;
     CHECK(flash.probe(50) == Status::Unsupported);
     CHECK(flash.eraseSector(base, 100) == Status::NotReady);

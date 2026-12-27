@@ -65,7 +65,10 @@ exchange with Unsupported before starting the transaction.
   setup and all segments against that budget from adapter entry. Do not
   restart it per segment. Zero permits immediate completion only. Return
   Timeout without starting work that needs waiting. The common entry point
-  rejects values above 0x7fffffff ms, including infinite waits.
+  rejects values above `timing::Timeout::kMaxDuration` (0x3fffffff ms),
+  including infinite waits. This replaces the former 0x7fffffff ms limit.
+  Direct timer starts saturate at the maximum. Transactions reject oversized
+  budgets before calling the device.
 - Return Ok only on complete success. On any return, release the bus and
   stop all access to descriptors and buffers, including DMA. Safe cleanup
   may exceed the requested duration. A failure after starting can leave

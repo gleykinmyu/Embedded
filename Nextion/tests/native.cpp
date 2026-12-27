@@ -235,6 +235,15 @@ void checkRxRecovery() {
         CHECK(std::get<nex::msg::evPage>(message).page == 7);
     }
 
+    // A partial frame expires exactly at tick zero, even across wrap.
+    stream.rx = {0x71, 0x11};
+    CHECK(!gateway.receive(message, UINT32_MAX - 9, 10, budget));
+    CHECK(!gateway.receive(message, UINT32_MAX, 10, budget));
+    CHECK(gateway.getStatus() == Status::OK);
+    CHECK(!gateway.receive(message, 0, 10, budget));
+    CHECK(gateway.getStatus() == Status::RxTimeout);
+    gateway.clearError();
+
     stream.rx = {0x71, 0x11};
     constexpr auto nearWrap = std::numeric_limits<std::uint32_t>::max() - 4;
     CHECK(!gateway.receive(message, nearWrap, 10, budget));

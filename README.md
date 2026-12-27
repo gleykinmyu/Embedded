@@ -32,6 +32,20 @@ For the HMI generator run `python3 Nextion/syncHMI/hmi2config.py --help`. Supply
 
 See the [io20 migration guide](io20/MIGRATION.md) for the new result fields, filesystem namespaces and include paths.
 
+## Millisecond timeouts
+
+`timing::Timeout` and its Nextion alias `nex::MsTimer` occupy four bytes.
+The high bit records whether the timer is armed. Use the same monotonic
+clock for start and polling. Both the maximum duration and the maximum
+lateness of a poll are `Timeout::kMaxDuration` (0x3fffffff ms, about 12.43 days).
+Review longer waits when migrating from the previous 0x7fffffff ms limit.
+
+A default timer is stopped. `Timeout{now, ms}`, `start` and `startOnce` clamp
+oversized durations to the limit. Zero expires immediately. A deadline on
+tick zero now expires exactly on that tick. Expiry keeps the timer armed,
+so `startOnce` only starts it again after `stop()`. Device transactions
+and W25Q16 reject oversized budgets with `InvalidArgument`.
+
 ## Tests
 
 ```sh

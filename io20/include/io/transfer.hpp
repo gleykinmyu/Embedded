@@ -3,6 +3,7 @@
 #include "status.hpp"
 #include <initializer_list>
 #include <misc/time.hpp>
+#include <timing/timeout.hpp>
 
 namespace io {
 
@@ -53,7 +54,7 @@ public:
 class ITransfer {
 public:
     using Segments = std::span<const Transfer>;
-    static constexpr misc::Millis kMaxTimeout = 0x7fffffffu;
+    static constexpr misc::Millis kMaxTimeout = timing::Timeout::kMaxDuration;
     virtual ~ITransfer() = default;
 
     [[nodiscard]] Status transfer(Segments segments, misc::Millis timeoutMs) noexcept {

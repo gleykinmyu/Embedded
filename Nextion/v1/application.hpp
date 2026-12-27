@@ -1,4 +1,5 @@
 #pragma once
+#include "../core/nexTimeout.hpp"
 #include "../core/nexMessages.hpp"
 #include "system.hpp"
 #include <optional>
@@ -149,6 +150,13 @@ class Application final : public Port, public SystemApi<Application<C>> {
   bool waveFence = false;
   Error waveError = Error::Ok;
   bool measuringBoot = false, firstProbe = false;
+  uint32_t drainTimeoutMs() const {
+    // Allow the last drain tick, then expire on the next one.
+    constexpr auto limit = MsTimer::kMaxDuration;
+    if (C::stallMs >= limit || drainMs >= limit - C::stallMs)
+      return limit;
+    return C::stallMs + drainMs + 1u;
+  }
   void note(Error e) {
     if (e == Error::Ok || e == Error::Sent || e == Error::Disconnected ||
         e == Error::Stopped)
@@ -648,7 +656,7 @@ class Application final : public Port, public SystemApi<Application<C>> {
         if (parser.takeError() != RxFramer::Error::None)
           parser.reset();
       }
-      if (!asleep && now - progress >= stats.retryMs) {
+      if (!asleep && MsTimer{progress, stats.retryMs}.timedOut(now)) {
         wire::clear(io);
         beginSync(now);
       }
@@ -659,7 +667,7 @@ class Application final : public Port, public SystemApi<Application<C>> {
       return;
     }
     if (phase != Phase::Idle && !waiting && offset == tx.used) {
-      if (drained ? drained(io) : now - progress >= drainMs) {
+      if (drained ? drained(io) : MsTimer{progress, drainMs}.timedOut(now)) {
         waiting = true;
         sent = now;
         switch (phase) {
@@ -695,7 +703,7 @@ class Application final : public Port, public SystemApi<Application<C>> {
         default:
           break;
         }
-      } else if (now - progress > C::stallMs + drainMs) {
+      } else if (MsTimer{progress, drainTimeoutMs()}.timedOut(now)) {
         disconnect(Error::Timeout, now);
         return;
       } else
@@ -728,7 +736,8 @@ class Application final : public Port, public SystemApi<Application<C>> {
     if (waiting) {
       const bool restarting =
           phase == Phase::Operation && active.expect == Ready;
-      if (now - sent >= (restarting ? C::bootTimeoutMs : C::timeoutMs)) {
+      const auto responseMs = restarting ? C::bootTimeoutMs : C::timeoutMs;
+      if (MsTimer{sent, responseMs}.timedOut(now)) {
         if (phase == Phase::Ping && ++missed < C::misses) {
           lastRx = now;
           phase = Phase::Idle;
@@ -756,7 +765,7 @@ class Application final : public Port, public SystemApi<Application<C>> {
         stats.txBytes += uint32_t(n);
         offset += n;
         progress = now;
-      } else if (now - progress >= C::stallMs)
+      } else if (MsTimer{progress, C::stallMs}.timedOut(now))
         disconnect(Error::Timeout, now);
     }
   }
@@ -1054,7 +1063,7 @@ public:
       if (stale(c) || !currentRoute(c.page))
         return fail(Error::PageChanged);
       if constexpr (C::fifoWaitMs != 0) {
-        if (blocked && C::now() - since >= C::fifoWaitMs)
+        if (blocked && MsTimer{since, C::fifoWaitMs}.timedOut(C::now()))
           return fail(Error::Busy);
       }
       if (fifo.count < C::fifo)

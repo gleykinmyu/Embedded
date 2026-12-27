@@ -437,7 +437,7 @@ bool Gateway::receive(Message& out, std::uint32_t now_ms, std::uint32_t timeout_
         return false;
     }
 
-    if (_rxFramer.pending() && now_ms - _lastRxByteAt >= timeout_ms) {
+    if (_rxFramer.pending() && MsTimer{_lastRxByteAt, timeout_ms}.timedOut(now_ms)) {
         _rxFramer.reset();
         _status = Status::RxTimeout;
         return false;
