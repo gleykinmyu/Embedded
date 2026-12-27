@@ -95,6 +95,8 @@ int main() {
     CHECK(spi.exchange(dst, work, 20) == Status::InvalidArgument);
     CHECK(spi.exchange({work, 3}, {work + 1, 3}, 20) == Status::InvalidArgument);
     CHECK(spi.exchange({work + 1, 3}, {work, 3}, 20) == Status::InvalidArgument);
+    static_assert(io::ITransfer::kMaxTimeout == timing::Timeout::kMaxDuration);
+    CHECK(spi.read(dst, io::ITransfer::kMaxTimeout + 1) == Status::InvalidArgument);
     CHECK(spi.read(dst, UINT32_MAX) == Status::InvalidArgument);
     CHECK(spi.read(dst, 0x80000000u) == Status::InvalidArgument);
     CHECK(!spi.calls && !spi.selected);

@@ -13,21 +13,28 @@ constexpr bool checkBudget(std::uint32_t start, std::uint32_t duration) {
     if (timer.remaining(start)) return false;
     timer.startOnce(start, duration);
     const auto copy = timer;
-    const auto budget = duration + (start + duration == 0);
-    const auto end = start + budget;
+    const auto end = start + duration;
     timer.startOnce(start, 42);
-    if (timer.remaining(start) != budget || copy.remaining(start) != budget) return false;
-    if (budget && timer.remaining(end - 1) != 1) return false;
+    if (timer.remaining(start) != duration || copy.remaining(start) != duration) return false;
+    if (duration && timer.remaining(end - 1) != 1) return false;
     if (timer.remaining(end) || timer.remaining(end + 1) || !timer.isRunning()) return false;
+    timer.startOnce(end, 42);
+    if (!timer.timedOut(end) || !timer.timedOut(end + Timeout::kMaxDuration)) return false;
     timer.stop();
-    return !timer.remaining(start) && copy.remaining(start) == budget;
+    return !timer.remaining(start) && copy.remaining(start) == duration;
 }
 
 static_assert(checkBudget(0, 0));
 static_assert(checkBudget(1, 0));
 static_assert(checkBudget(UINT32_MAX, 1));
-static_assert(checkBudget(0, 0x7fffffffu));
-static_assert(checkBudget(0x80000001u, 0x7fffffffu));
+static_assert(Timeout::kMaxDuration == 0x3fffffffu);
+static_assert(checkBudget(0, Timeout::kMaxDuration));
+static_assert(checkBudget(0x40000001u, Timeout::kMaxDuration));
+static_assert(checkBudget(0xc0000001u, Timeout::kMaxDuration));
+static_assert(checkBudget(0x7fffffffu, 1));
+static_assert(Timeout{0, 0}.timedOut(0));
+static_assert(Timeout{0, Timeout::kMaxDuration + 1}.remaining(0) == Timeout::kMaxDuration);
+static_assert(Timeout{UINT32_MAX, UINT32_MAX}.remaining(UINT32_MAX) == Timeout::kMaxDuration);
 
 constexpr int exercise(std::uint32_t now)
 {
@@ -35,15 +42,14 @@ constexpr int exercise(std::uint32_t now)
     if (timeout.isRunning() || timeout.timedOut(now)) return 1;
     timeout.startOnce(now, 25);
     timeout.startOnce(now + 5, 100);
-    const bool adjusted = (now + 25u == 0);
-    if (timeout.timedOut(now + 24) || timeout.timedOut(now + 25) == adjusted) return 2;
+    if (timeout.timedOut(now + 24) || !timeout.timedOut(now + 25)) return 2;
     if (!timeout.timedOut(now + 26) || !timeout.isRunning()) return 3;
     timeout.stop();
     if (timeout.timedOut(now + 30)) return 4;
     timeout.start(UINT32_MAX, 1);
-    if (timeout.timedOut(0) || !timeout.timedOut(1)) return 5;
+    if (!timeout.timedOut(0) || !timeout.timedOut(1)) return 5;
     timeout.start(42, 0);
-    if (!timeout.timedOut(42) || timeout.timedOut(42 + 0x80000000u)) return 6;
+    if (!timeout.timedOut(42) || !timeout.timedOut(42 + Timeout::kMaxDuration)) return 6;
 
     Stopwatch watch;
     if (watch.isRunning() || watch.elapsed(now) || watch.stop(now)) return 7;

@@ -30,9 +30,10 @@ three-byte SPI mode, a 2 MiB device and nonempty buffers.
 
 Every operation takes a finite millisecond budget including initial readiness.
 Zero returns Timeout for a valid ready device without SPI traffic. Polls release
-CS before delayMs. The clock must advance while waiting. The time20 deadline
-at tick zero is adjusted to tick one. Scheduling and safe bus cleanup can
-also delay return.
+CS before delayMs. The clock must advance while waiting. Deadlines are exact across tick
+zero. Budgets above `io::ITransfer::kMaxTimeout` (0x3fffffff ms) return
+`InvalidArgument` before SPI traffic. Scheduling and safe bus cleanup can
+delay return.
 
 Program and erase check WEL, wait for WIP to clear and verify the entire
 requested range in 64-byte reads. Include verification in the budget. A

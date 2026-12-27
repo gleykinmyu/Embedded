@@ -1,4 +1,5 @@
 #pragma once
+#include "../core/nexTimeout.hpp"
 #include "../core/nexTransferProtocol.hpp"
 #include "model.hpp"
 namespace nex::v1 {
@@ -74,13 +75,13 @@ Result<PanelInfo> discover(wire::Port &io, uint32_t original,
     if (!wire::discardRx(io))
       break;
     constexpr auto &query = transfer::probe;
-    auto start = os::now();
+    const MsTimer timer{os::now(), timeoutMs};
     size_t pos = 0, used = 0;
     constexpr size_t replyCapacity = 160;
     char line[replyCapacity];
     unsigned ff = 0;
     bool invalid = false, failed = false;
-    while (os::now() - start < timeoutMs) {
+    while (!timer.timedOut(os::now())) {
       if (!io.isOpen()) {
         failed = true;
         break;
