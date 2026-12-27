@@ -15,7 +15,9 @@ io::Status SpiDevice::doTransfer(Segments segments, misc::Millis ms) noexcept {
         cfg.TIMode != SPI_TIMODE_DISABLE)
         return Status::Unsupported;
 
-    std::uint8_t scratch[32];
+    // Larger chunks reduce HAL calls at the cost of stack space.
+    constexpr std::size_t scratchSize = 32;
+    std::uint8_t scratch[scratchSize];
     if (HAL_GetTick() - start >= ms) return Status::Timeout;
     cs_.write(true);
     struct Release {

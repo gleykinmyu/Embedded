@@ -8,22 +8,11 @@ template <class T, std::size_t N = 256> class FileStorage final : public IStorag
     ICodec<T> &_codec;
     fs::BackupPolicy _policy;
     fs::StaticPath<N> _name;
-    fs::StaticPath<N + 4> _work;
+    fs::StaticPath<N + fs::detail::maxSuffixSize> _work;
     fs::SafeSave _save;
     fs::Status path(std::string_view name) {
-        if (name == "/")
+        if (name == "/" || fs::detail::reservedSuffix(name))
             return fs::Status::InvalidPath;
-        // Reserve both suffixes even on case-insensitive volumes.
-        if (name.size() >= 4) {
-            auto ext = name.substr(name.size() - 4);
-            if (ext[0] == '.') {
-                auto match = [&](char a, char b, char c) {
-                    return (ext[1] | 32) == a && (ext[2] | 32) == b && (ext[3] | 32) == c;
-                };
-                if (match('t', 'm', 'p') || match('b', 'a', 'k'))
-                    return fs::Status::InvalidPath;
-            }
-        }
         return fs::SafeSave::makePath(_name, name, fs::SaveVersion::Original);
     }
 

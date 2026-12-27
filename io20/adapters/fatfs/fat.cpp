@@ -1,11 +1,11 @@
 #include "fat.hpp"
 #include "../resize.hpp"
 #include <diskio.h>
+#include <iterator>
 namespace io::fs {
 using F = Status;
 using S = io::Status;
 namespace {
-using Native = TCHAR[512];
 F result(FRESULT r) noexcept {
     switch (r) {
     case FR_OK:
@@ -69,7 +69,7 @@ F FatVolume::unmount() noexcept {
         _mounted = false;
     return e;
 }
-F FatVolume::path(const char *p, TCHAR *b, bool root) const noexcept {
+F FatVolume::path(const char *p, Native &b, bool root) const noexcept {
     if (!_mounted)
         return F::NotMounted;
     if (!p || !detail::valid(p) || (!root && !p[1]))
@@ -80,7 +80,7 @@ F FatVolume::path(const char *p, TCHAR *b, bool root) const noexcept {
     b[1] = ':';
     while (!s.empty()) {
         std::uint32_t c;
-        if (!detail::decode(s, c) || c > 65535 || c < 32 || n >= 511)
+        if (!detail::decode(s, c) || c > UINT16_MAX || c < 32 || n >= std::size(b) - 1)
             return F::InvalidPath;
         if (c == '/')
             len = 0;
@@ -104,7 +104,7 @@ F FatVolume::info(VolumeInfo &i) noexcept {
     return F::Ok;
 }
 F FatVolume::stat(const char *p, FileInfo &i) noexcept {
-    Native b;
+    FatVolume::Native b;
     auto e = path(p, b, true);
     if (e != F::Ok)
         return e;
@@ -117,12 +117,12 @@ F FatVolume::stat(const char *p, FileInfo &i) noexcept {
     return e == F::Ok ? metadata(d, i) : e;
 }
 F FatVolume::mkdir(const char *p) noexcept {
-    Native b;
+    FatVolume::Native b;
     auto e = path(p, b);
     return e == F::Ok ? result(f_mkdir(b)) : e;
 }
 F FatVolume::rename(const char *p, const char *q) noexcept {
-    Native b, c;
+    FatVolume::Native b, c;
     auto e = path(p, b);
     if (e != F::Ok)
         return e;
@@ -138,7 +138,7 @@ F FatVolume::rename(const char *p, const char *q) noexcept {
     return result(f_rename(b, c));
 }
 F FatVolume::remove(const char *p) noexcept {
-    Native b;
+    FatVolume::Native b;
     auto e = path(p, b);
     if (e != F::Ok)
         return e;
@@ -161,7 +161,7 @@ F FatFile::open(IVolume &v, const char *p, FileAccess a, OpenMode m) noexcept {
     auto h = v.fat();
     if (!h || !detail::allowed(a, m))
         return F::InvalidArgument;
-    Native b;
+    FatVolume::Native b;
     auto e = h->path(p, b);
     if (e != F::Ok)
         return e;
@@ -260,7 +260,7 @@ F FatDirectory::open(IVolume &v, const char *p) noexcept {
     auto h = v.fat();
     if (!h)
         return F::InvalidArgument;
-    Native b;
+    FatVolume::Native b;
     auto e = h->path(p, b, true);
     if (e != F::Ok)
         return e;

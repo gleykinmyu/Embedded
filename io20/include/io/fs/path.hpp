@@ -50,6 +50,15 @@ inline bool valid(std::string_view s) noexcept {
         s.remove_prefix(n);
     } while (true);
 }
+inline constexpr bool equalAsciiIgnoreCase(std::string_view a, std::string_view b) noexcept {
+    if (a.size() != b.size())
+        return false;
+    constexpr auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? char(c + ('a' - 'A')) : c; };
+    for (std::size_t i = 0; i < a.size(); ++i)
+        if (lower(a[i]) != lower(b[i]))
+            return false;
+    return true;
+}
 inline std::string_view ext(std::string_view s) noexcept {
     auto i = s.rfind('.');
     return i && i != s.npos ? s.substr(i) : std::string_view{};

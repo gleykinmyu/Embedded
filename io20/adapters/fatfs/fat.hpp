@@ -11,7 +11,8 @@ class FatVolume : public IVolume {
     bool _mounted{};
     FATFS _fs{};
     TCHAR _drive[4]{};
-    Status path(const char *, TCHAR *, bool = false) const noexcept;
+    using Native = TCHAR[512];
+    Status path(const char *, Native &, bool = false) const noexcept;
 
   public:
     explicit FatVolume(unsigned d) noexcept {
