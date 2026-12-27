@@ -46,3 +46,84 @@ jobs:
         run: |
           python3 -B tests/protocol_literals.py
           python3 -B tests/negative.py "$CXX"
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ETLCPP/etl
+          ref: 081e920302e4062dbd122fc3c86255825ccaa666
+          path: build/etl
+          persist-credentials: false
+      - name: Build and test Windows storage, configuration and examples
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:CC = 'gcc'
+          $env:CXX = 'g++'
+          $etl = (Resolve-Path build/etl/include).Path
+          cmake -G Ninja -S . -B build/host -DEMBEDDED_HOST_TESTS=ON "-DEMBEDDED_ETL_INCLUDE=$etl"
+          cmake -G Ninja -S examples -B build/examples "-DEMBEDDED_ETL_INCLUDE=$etl"
+          foreach ($build in 'build/host', 'build/examples') {
+            cmake --build $build -j 2
+            ctest --test-dir $build --output-on-failure --no-tests=error
+          }
+
+  stm32f407:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ETLCPP/etl
+          ref: 081e920302e4062dbd122fc3c86255825ccaa666
+          path: build/etl
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ARM-software/CMSIS_5
+          ref: 2b7495b8535bdcb306dac29b9ded4cfb679d7e5c # 5.9.0
+          sparse-checkout: CMSIS/Core/Include
+          path: build/cmsis
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: STMicroelectronics/cmsis-device-f4
+          ref: 5f41fb29d22773896c780052bf61e47fc924d524 # v2.6.10
+          path: build/device
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: STMicroelectronics/stm32f4xx-hal-driver
+          ref: c2e1406d7ea4b73aa42b98ddeb75a8670b1a5a16 # v1.8.3
+          path: build/hal
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: FreeRTOS/FreeRTOS-Kernel
+          ref: 0adc196d4bd52a2d91102b525b0aafc1e14a2386 # V11.2.0
+          path: build/kernel
+          persist-credentials: false
+      - name: Install Arm embedded toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-dev
+      - name: Compile and link STM32 HAL and FreeRTOS checks
+        run: |
+          cmake -S tests/arm -B build/arm \
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/tests/arm/toolchain.cmake" \
+            -DEMBEDDED_ETL_INCLUDE="$PWD/build/etl/include" \
+            -DCMSIS_CORE="$PWD/build/cmsis/CMSIS/Core/Include" \
+            -DCMSIS_DEVICE="$PWD/build/device/Include" \
+            -DHAL="$PWD/build/hal" -DKERNEL="$PWD/build/kernel"
+          cmake --build build/arm -j 2
+          arm-none-eabi-size build/arm/f407 build/arm/freertos
