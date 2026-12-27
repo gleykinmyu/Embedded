@@ -185,7 +185,8 @@ void Device::deinitialize() noexcept {
     }
 }
 
-Status Device::waitReady(const Operation& op) noexcept {
+Status Device::waitReady(const Operation& op, void (*pause)() noexcept) noexcept {
+    unsigned fastPolls = 3;
     SDIO_CmdInitTypeDef cmd{};
     cmd.Argument = handle_.SdCard.RelCardAdd << kRcaShift;
     cmd.CmdIndex = SDMMC_CMD_SEND_STATUS;
@@ -215,6 +216,8 @@ Status Device::waitReady(const Operation& op) noexcept {
         if (cardState != HAL_SD_CARD_PROGRAMMING && cardState != HAL_SD_CARD_RECEIVING &&
             cardState != HAL_SD_CARD_SENDING && cardState != HAL_SD_CARD_TRANSFER)
             return fail(op, Status::IoError, true);
+        if (pause && (!fastPolls || --fastPolls == 0) && op.remaining() > 1)
+            pause();
     }
 }
 

@@ -18,6 +18,9 @@ public:
         return Dma(buffer, Wait::create<Events, &Events::waitForNotification>(events),
                    Notify::create<Events, &Events::template signalFromISR<Bit>>(events));
     }
+    // Opt in only with a board fail-stop handler. It must never return.
+    void enableDirect(void (&onStuck)() noexcept) noexcept { stuck_ = &onStuck; }
+    void setReadyPause(void (*pause)() noexcept) noexcept { pause_ = pause; }
     void readCompleteFromISR() noexcept;
     void writeCompleteFromISR() noexcept;
     void errorFromISR() noexcept;
@@ -30,6 +33,8 @@ private:
     io::Bytes buffer_;
     Wait wait_;
     Notify notify_;
+    void (*stuck_)() noexcept {};
+    void (*pause_)() noexcept {};
     void complete(Stage expected) noexcept;
     static io::Status run(Device&, Device::Operation&, std::uint8_t*) noexcept;
 };

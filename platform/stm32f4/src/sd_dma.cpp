@@ -24,8 +24,10 @@ bool valid(const SD_HandleTypeDef& h, io::Bytes buffer) {
                d->Init.MemBurst == DMA_MBURST_INC4 && d->Init.PeriphBurst == DMA_PBURST_INC4 &&
                d->State == HAL_DMA_STATE_READY && !(d->Instance->CR & DMA_SxCR_EN);
     };
-    return stream(h.hdmarx, DMA2_Stream3, DMA_PERIPH_TO_MEMORY) &&
-           stream(h.hdmatx, DMA2_Stream6, DMA_MEMORY_TO_PERIPH);
+    return (stream(h.hdmarx, DMA2_Stream3, DMA_PERIPH_TO_MEMORY) &&
+            stream(h.hdmatx, DMA2_Stream6, DMA_MEMORY_TO_PERIPH)) ||
+           (stream(h.hdmarx, DMA2_Stream6, DMA_PERIPH_TO_MEMORY) &&
+            stream(h.hdmatx, DMA2_Stream3, DMA_MEMORY_TO_PERIPH));
 }
 
 // Exclusive streams. No stale IRQ may escape into the next transaction.
@@ -92,12 +94,14 @@ Status Dma::run(Device& owner, Device::Operation& op, std::uint8_t* bytes) noexc
     const bool read = op.phase == Phase::Read;
     auto& stream = *(read ? h.hdmarx : h.hdmatx);
     auto remaining = op.count;
-    auto* data = d.buffer_.data();
-    const auto capacity = static_cast<uint32_t>(d.buffer_.size() / sector);
+    const bool direct = d.stuck_ && !(p & 15u) && p >= 0x20000000u && p < 0x20020000u &&
+                        remaining <= (0x20020000u - p) / sector;
+    const auto capacity = direct ? remaining : static_cast<uint32_t>(d.buffer_.size() / sector);
     while (remaining) {
         op.count = remaining < capacity ? remaining : capacity;
         auto n = op.count * sector;
-        if (!read)
+        auto* data = direct ? bytes : d.buffer_.data();
+        if (!read && !direct)
             std::memcpy(data, bytes, n);
         if (!op.remaining())
             return owner.fail(op, Status::Timeout);
@@ -121,6 +125,11 @@ Status Dma::run(Device& owner, Device::Operation& op, std::uint8_t* bytes) noexc
                                                                 : Device::classify(rc, h.ErrorCode);
             const auto flags = h.Instance->STA;
             stop(h, stream);
+            __DSB();
+            if (direct && (stream.Instance->CR & DMA_SxCR_EN)) {
+                d.stuck_();
+                __builtin_trap();
+            }
             const auto status = owner.fail(op, error);
             owner.failure_.flags |= flags;
             return status;
@@ -131,10 +140,10 @@ Status Dma::run(Device& owner, Device::Operation& op, std::uint8_t* bytes) noexc
         h.Instance->ICR = SDIO_STATIC_DATA_FLAGS;
         __DSB();
         NVIC_ClearPendingIRQ(SDIO_IRQn);
-        const auto status = owner.waitReady(op);
+        const auto status = owner.waitReady(op, read ? nullptr : d.pause_);
         if (status != Status::Ok)
             return status;
-        if (read)
+        if (read && !direct)
             std::memcpy(bytes, data, n);
         bytes += n;
         remaining -= op.count;

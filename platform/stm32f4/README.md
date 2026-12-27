@@ -149,7 +149,7 @@ Index 0 stays available for that task's normal work. For bare metal use
 `Dma dma(buffer);` with IRQs and a running clock. The owner spins until the
 same callbacks update the transfer state. Supply both delegates or neither.
 
-The board initializes dedicated DMA2 streams 3 (RX) and 6 (TX), channel 4,
+The board initializes dedicated DMA2 streams 3 and 6, channel 4 (one each for RX and TX),
 word alignment, memory increment, fixed peripheral, PFCTRL, full FIFO,
 INC4 bursts and very high priority. Link both handles before calling the
 device. Forward SDIO and both stream IRQs to HAL. Forward SD RX/TX complete
@@ -159,7 +159,7 @@ Use the same syscall-safe preemption priority on all three vectors. See the
 these IRQ enables during recovery. Do not share the streams or their IRQs.
 
 Reserve a dedicated, 16-byte aligned, whole-sector workspace in F407
-0x20000000..0x2001ffff for the entire peripheral lifetime. All transfers
+0x20000000..0x2001ffff for the entire peripheral lifetime. By default all transfers
 use staging, including aligned buffers. A 4096-byte workspace batches up
 to eight sectors per command. Caller buffers may be in CCM or unaligned.
 The workspace must never overlap them. No automatic write retry. A failed
@@ -167,7 +167,23 @@ multi-command operation may have committed a prefix. A late wake alone
 cannot complete a request. A fault requires teardown and initialization.
 If the stream cannot be stopped, leave its memory reserved and recover the
 peripheral at board level. HAL setup, IRQ handling and abort can exceed the
-nominal wait budget. CMD13 polling still runs on the CPU.
+nominal wait budget.
+
+Direct transfers are opt-in. Before initialization call `dma.enableDirect(onStuck)`
+with a non-returning board fault handler. It is called only if a direct
+transfer cannot be stopped, and must enter a safe state without recycling
+any DMA memory or resuming the caller. If this policy is unavailable, keep
+staging enabled. The direct path requires the entire user span inside
+internal F407 SRAM1/2, 16-byte alignment and exclusive use during the call.
+It bypasses the staging capacity. CCM, external memory and misaligned data
+still use the workspace. On failure the receive buffer may already have
+changed. A normal timeout return requires that the stream is disabled.
+
+Optional `dma.setReadyPause(pause)` calls a nonthrowing function after
+three busy CMD13 responses on DMA writes, then after each further busy
+response while more than 1 ms remains. Keep this pause short. The caller
+must tolerate scheduling overshoot. Default is continuous polling. These
+settings are exclusive to the owner and must stay fixed during a transfer.
 
 ### Automatic bus width
 

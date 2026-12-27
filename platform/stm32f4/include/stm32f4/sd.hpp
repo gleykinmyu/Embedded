@@ -63,7 +63,7 @@ private:
     io::Status selectWidth(Operation&) noexcept;
     io::Status transfer(Phase, io::block::Address, std::uint8_t*, std::size_t, misc::Millis,
                         Probe probe = Probe::None) noexcept;
-    io::Status waitReady(const Operation&) noexcept;
+    io::Status waitReady(const Operation&, void (*pause)() noexcept = nullptr) noexcept;
     io::Status fail(const Operation&, io::Status, bool polling = false) noexcept;
     SD_HandleTypeDef& handle_;
     io::block::State state_{io::block::State::Uninitialized};
