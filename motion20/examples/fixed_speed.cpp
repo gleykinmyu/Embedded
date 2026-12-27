@@ -1,7 +1,6 @@
 #include <motion20/motion20.hpp>
 
-int main()
-{
+int main() {
     using namespace motion20;
     ResourcePool<4> resources;
     DrivePool<1> drives;
@@ -19,9 +18,9 @@ int main()
     Inputs<Sample> image{};
     image.workLimits.pos = {true, true};
     image.emergencyChain = {true, false};
-    if (!resources.updateInputs(*r, image)
-        || !resources.updateSpeed(*r, {-97, MeasurementQuality::Measured})
-        || !drives.updateRpm(*d, {0, MeasurementQuality::Unavailable}))
+    if (!resources.updateInputs(*r, image) ||
+        !resources.updateSpeed(*r, {-97, MeasurementQuality::Measured}) ||
+        !drives.updateRpm(*d, {0, MeasurementQuality::Unavailable}))
         return 2;
 
     const auto& state = resources.state();
@@ -29,12 +28,13 @@ int main()
     const auto limits = state.inputs.workLimits.pos.classify(selected, selected);
     const auto chain = state.inputs.emergencyChain.classify(selected, selected);
     unsigned count = 0;
-    resources.forEach(limits.active & chain.inactive, [&](ResourceIndex i, const ResourceConfig& cfg) {
-        if (i == *r && cfg.nominalSpeed == 100 && resources.target(i)->speed == -100
-            && state.speed.quality[i.value] == MeasurementQuality::Measured
-            && state.speed.values[i.value] == -97)
-            ++count;
-    });
+    resources.forEach(
+        limits.active & chain.inactive, [&](ResourceIndex i, const ResourceConfig& cfg) {
+            if (i == *r && cfg.nominalSpeed == 100 && resources.target(i)->speed == -100 &&
+                state.speed.quality[i.value] == MeasurementQuality::Measured &&
+                state.speed.values[i.value] == -97)
+                ++count;
+        });
     if (count != 1 || !resources.invalidInputs()[other->value])
         return 3;
 
@@ -46,8 +46,8 @@ int main()
     if (!resources.release(*r) || !drives.release(*d))
         return 6;
     const auto next = resources.allocate(linear);
-    if (!next || *next != *r || resources.target(*next)->speed != 0
-        || state.speed.quality[next->value] != MeasurementQuality::Unavailable)
+    if (!next || *next != *r || resources.target(*next)->speed != 0 ||
+        state.speed.quality[next->value] != MeasurementQuality::Unavailable)
         return 7;
     return 0;
 }

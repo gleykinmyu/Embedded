@@ -10,9 +10,12 @@ using w25q16::Flash;
 misc::Millis tick;
 unsigned delays;
 bool selected;
-misc::Millis now() noexcept { return tick; }
+misc::Millis now() noexcept {
+    return tick;
+}
 void delay(misc::Millis ms) noexcept {
-    if (selected || !ms) std::abort();
+    if (selected || !ms)
+        std::abort();
     tick += ms;
     ++delays;
 }
@@ -23,18 +26,24 @@ struct Model final : io::ISpiDevice {
     unsigned polls{}, operations{}, programs{}, erases{};
     bool protocolError{};
     Status doTransfer(Segments parts, misc::Millis ms) noexcept override {
-        if (!ms || selected || !parts[0].isWrite()) return Status::InvalidArgument;
+        if (!ms || selected || !parts[0].isWrite())
+            return Status::InvalidArgument;
         selected = true;
-        struct Release { ~Release() { selected = false; } } release;
+        struct Release {
+            ~Release() { selected = false; }
+        } release;
         ++operations;
         ++tick;
-        if (fail) return Status::IoError;
+        if (fail)
+            return Status::IoError;
         auto cmd = parts.front().tx();
         auto op = cmd.front();
         if (op == 5) {
-            if (parts.size() != 2 || parts[1].rx().size() != 1) return Status::InvalidArgument;
+            if (parts.size() != 2 || parts[1].rx().size() != 1)
+                return Status::InvalidArgument;
             parts[1].rx()[0] = Byte((stuck || polls ? 1 : 0) | (wel ? 2 : 0));
-            if (polls) --polls;
+            if (polls)
+                --polls;
             return Status::Ok;
         }
         if (polls || stuck) {
@@ -42,43 +51,56 @@ struct Model final : io::ISpiDevice {
             return Status::IoError;
         }
         if (op == 0x9f) {
-            if (parts.size() != 2 || parts[1].rx().size() != 3) return Status::InvalidArgument;
+            if (parts.size() != 2 || parts[1].rx().size() != 3)
+                return Status::InvalidArgument;
             auto id = parts[1].rx();
-            id[0] = 0xef; id[1] = 0x40; id[2] = wrongId ? 0x16 : 0x15;
+            id[0] = 0xef;
+            id[1] = 0x40;
+            id[2] = wrongId ? 0x16 : 0x15;
             return Status::Ok;
         }
         if (op == 6 && parts.size() == 1) {
             wel = !locked;
             return Status::Ok;
         }
-        if (cmd.size() != 4) return Status::InvalidArgument;
+        if (cmd.size() != 4)
+            return Status::InvalidArgument;
         std::uint32_t addr = (cmd[1] << 16) | (cmd[2] << 8) | cmd[3];
         if (addr < Flash::capacity - Flash::sectorSize || addr >= Flash::capacity)
             return Status::OutOfRange;
         auto pos = addr % Flash::sectorSize;
         if (op == 3 && parts.size() == 2 && parts[1].isRead()) {
-            if (parts[1].size() > sector.size() - pos) return Status::OutOfRange;
+            if (parts[1].size() > sector.size() - pos)
+                return Status::OutOfRange;
             std::copy_n(sector.data() + pos, parts[1].size(), parts[1].rx().data());
             return Status::Ok;
         }
-        if (!wel) return Status::AccessDenied;
+        if (!wel)
+            return Status::AccessDenied;
         wel = false;
         polls = 2;
         if (op == 0x20 && parts.size() == 1 && !pos) {
             ++erases;
-            if (!drop) sector.fill(0xff);
+            if (!drop)
+                sector.fill(0xff);
         } else if (op == 2 && parts.size() == 2 && parts[1].isWrite()) {
             if (parts[1].size() > Flash::pageSize - pos % Flash::pageSize)
                 return Status::OutOfRange;
             ++programs;
             if (!drop)
-                for (auto b : parts[1].tx()) sector[pos++] &= b;
-        } else return Status::Unsupported;
+                for (auto b : parts[1].tx())
+                    sector[pos++] &= b;
+        } else
+            return Status::Unsupported;
         return Status::Ok;
     }
 };
 }
-#define CHECK(x) do { if (!(x)) return __LINE__; } while (false)
+#define CHECK(x)                                                                                   \
+    do {                                                                                           \
+        if (!(x))                                                                                  \
+            return __LINE__;                                                                       \
+    } while (false)
 int main() {
     Model model;
     Flash flash(model, {now, delay});

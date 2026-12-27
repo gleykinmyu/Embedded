@@ -30,14 +30,18 @@ struct Spi final : io::ISpiDevice {
         budget = ms;
         auto capacity = wire.size();
         for (auto part : parts) {
-            if (part.size() > capacity) return Status::OutOfRange;
+            if (part.size() > capacity)
+                return Status::OutOfRange;
             capacity -= part.size();
         }
-        if (!ms) return Status::Timeout;
+        if (!ms)
+            return Status::Timeout;
         timing::Timeout timer;
         timer.start(now, ms);
-        if (busy) ++now; // One tick spent acquiring the shared bus.
-        if (timer.timedOut(now)) return Status::Timeout;
+        if (busy)
+            ++now; // One tick spent acquiring the shared bus.
+        if (timer.timedOut(now))
+            return Status::Timeout;
         ++selected;
         struct Release {
             unsigned& count;
@@ -46,9 +50,11 @@ struct Spi final : io::ISpiDevice {
         bytes = 0;
         for (auto part : parts) {
             for (std::size_t i = 0; i < part.size(); ++i) {
-                if (timer.timedOut(now)) return Status::Timeout;
+                if (timer.timedOut(now))
+                    return Status::Timeout;
                 wire[bytes] = part.isRead() ? 0xff : part.tx()[i];
-                if (!part.isWrite()) part.rx()[i] = Byte(0xa0 + bytes);
+                if (!part.isWrite())
+                    part.rx()[i] = Byte(0xa0 + bytes);
                 ++bytes;
                 ++now;
             }
@@ -62,7 +68,8 @@ struct I2c final : io::II2cDevice {
     Byte reg{};
     Status doI2cTransfer(Segments parts, misc::Millis ms) noexcept override {
         ++calls;
-        if (!ms) return Status::Timeout;
+        if (!ms)
+            return Status::Timeout;
         bool read = parts.front().isRead();
         ++starts;
         for (auto part : parts) {
@@ -70,8 +77,10 @@ struct I2c final : io::II2cDevice {
                 read = part.isRead();
                 ++starts;
             }
-            for (auto b : part.tx()) reg = b;
-            for (auto& b : part.rx()) b = reg++;
+            for (auto b : part.tx())
+                reg = b;
+            for (auto& b : part.rx())
+                b = reg++;
         }
         ++stops;
         return Status::Ok;
@@ -79,7 +88,11 @@ struct I2c final : io::II2cDevice {
 };
 } // namespace
 
-#define CHECK(expr) do { if (!(expr)) return __LINE__; } while (false)
+#define CHECK(expr)                                                                                \
+    do {                                                                                           \
+        if (!(expr))                                                                               \
+            return __LINE__;                                                                       \
+    } while (false)
 int main() {
     Spi spi;
     io::ITransfer& device = spi;
@@ -130,8 +143,9 @@ int main() {
     CHECK(sensor.transfer({write, read}, 0) == Status::Timeout);
     CHECK(bus.calls == 1 && !bus.starts && !bus.stops);
     Byte reg = 0x10;
-    CHECK(sensor.transfer({Transfer::write({&reg, 1}), Transfer::read({dst, 1}),
-                           Transfer::read({dst + 1, 2})}, 10) == Status::Ok);
+    CHECK(sensor.transfer(
+              {Transfer::write({&reg, 1}), Transfer::read({dst, 1}), Transfer::read({dst + 1, 2})},
+              10) == Status::Ok);
     CHECK(bus.calls == 2 && bus.starts == 2 && bus.stops == 1);
     CHECK(dst[0] == 0x10 && dst[2] == 0x12);
     CHECK(sensor.writeRead({&reg, 1}, dst, 10) == Status::Ok);

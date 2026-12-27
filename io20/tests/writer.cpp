@@ -36,7 +36,8 @@ struct Sink final : IByteWriter {
     }
 };
 
-template <std::size_t N> void wrap() {
+template<std::size_t N>
+void wrap() {
     Sink sink;
     StaticBufferedWriter<N> writer(sink);
     std::uint8_t input[N]{};

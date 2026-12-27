@@ -17,7 +17,11 @@
 #define INCLUDE_xTaskGetCurrentTaskHandle 1
 #ifdef _WIN32
 #include <stdlib.h>
-#define configASSERT(x) do { if (!(x)) abort(); } while(0)
+#define configASSERT(x)                                                                            \
+    do {                                                                                           \
+        if (!(x))                                                                                  \
+            abort();                                                                               \
+    } while (0)
 #endif
 #ifdef STM32F407xx
 #define vPortSVCHandler SVC_Handler

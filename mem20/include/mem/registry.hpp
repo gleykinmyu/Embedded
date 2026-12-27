@@ -15,18 +15,28 @@ namespace mem {
 
 // Numeric values are also used in Nextion diagnostics.
 enum class RegStatus : std::uint8_t {
-    Ok = 0, OutOfRange = 1, Occupied = 2, NoFreeSlot = 3, Duplicate = 4, NotFound = 5
+    Ok = 0,
+    OutOfRange = 1,
+    Occupied = 2,
+    NoFreeSlot = 3,
+    Duplicate = 4,
+    NotFound = 5
 };
 
-[[nodiscard]] constexpr const char* cstr(RegStatus status) noexcept
-{
+[[nodiscard]] constexpr const char* cstr(RegStatus status) noexcept {
     switch (status) {
-    case RegStatus::Ok: return "Ok";
-    case RegStatus::OutOfRange: return "OutOfRange";
-    case RegStatus::Occupied: return "Occupied";
-    case RegStatus::NoFreeSlot: return "NoFreeSlot";
-    case RegStatus::Duplicate: return "Duplicate";
-    case RegStatus::NotFound: return "NotFound";
+    case RegStatus::Ok:
+        return "Ok";
+    case RegStatus::OutOfRange:
+        return "OutOfRange";
+    case RegStatus::Occupied:
+        return "Occupied";
+    case RegStatus::NoFreeSlot:
+        return "NoFreeSlot";
+    case RegStatus::Duplicate:
+        return "Duplicate";
+    case RegStatus::NotFound:
+        return "NotFound";
     }
     return "?";
 }
@@ -56,8 +66,7 @@ public:
     using size_type = std::size_t;
 
 protected:
-    explicit IRegistry(std::span<T*> storage) noexcept : storage_(storage)
-    {
+    explicit IRegistry(std::span<T*> storage) noexcept : storage_(storage) {
         for (auto& slot : storage_)
             slot = nullptr;
     }
@@ -76,36 +85,30 @@ public:
 
     [[nodiscard]] RegStatus regStatus() const noexcept { return status_; }
     [[nodiscard]] bool isOk() const noexcept { return status_ == RegStatus::Ok; }
-    void resetStatus() noexcept
-    {
+    void resetStatus() noexcept {
         if (valid_)
             status_ = RegStatus::Ok;
     }
 
-    [[nodiscard]] T* tryAt(size_type index) noexcept
-    {
+    [[nodiscard]] T* tryAt(size_type index) noexcept {
         return index < capacity() ? storage_[index] : nullptr;
     }
-    [[nodiscard]] const T* tryAt(size_type index) const noexcept
-    {
+    [[nodiscard]] const T* tryAt(size_type index) const noexcept {
         return index < capacity() ? storage_[index] : nullptr;
     }
 
-    [[nodiscard]] size_type indexOf(const T& object) const noexcept
-    {
+    [[nodiscard]] size_type indexOf(const T& object) const noexcept {
         for (size_type i = 0; i < capacity(); ++i)
             if (storage_[i] == std::addressof(object))
                 return i;
         return capacity();
     }
 
-    [[nodiscard]] bool contains(const T& object) const noexcept
-    {
+    [[nodiscard]] bool contains(const T& object) const noexcept {
         return indexOf(object) != capacity();
     }
 
-    RegStatus registerAuto(T& object) noexcept final
-    {
+    RegStatus registerAuto(T& object) noexcept final {
         if (!valid_)
             return RegStatus::OutOfRange;
         auto free = capacity();
@@ -118,8 +121,7 @@ public:
         return free == capacity() ? note(RegStatus::NoFreeSlot) : insert(free, object);
     }
 
-    RegStatus registerAtIndex(size_type index, T& object) noexcept
-    {
+    RegStatus registerAtIndex(size_type index, T& object) noexcept {
         if (index >= capacity())
             return note(RegStatus::OutOfRange);
         const auto previous = indexOf(object);
@@ -134,8 +136,7 @@ public:
 
     bool unregister(T& object) noexcept { return unregisterAtIndex(indexOf(object)); }
 
-    bool unregisterAtIndex(size_type index) noexcept
-    {
+    bool unregisterAtIndex(size_type index) noexcept {
         auto* object = tryAt(index);
         if (!object)
             return false;
@@ -145,8 +146,7 @@ public:
         return true;
     }
 
-    void clear() noexcept
-    {
+    void clear() noexcept {
         for (size_type i = 0; i < capacity() && !empty(); ++i)
             unregisterAtIndex(i);
     }
@@ -158,14 +158,12 @@ public:
         Owner* owner_{};
         size_type index_{};
 
-        void skip() noexcept
-        {
+        void skip() noexcept {
             while (index_ < owner_->capacity() && !owner_->tryAt(index_))
                 ++index_;
         }
 
-        Iterator(Owner& owner, size_type i) noexcept : owner_(std::addressof(owner)), index_(i)
-        {
+        Iterator(Owner& owner, size_type i) noexcept : owner_(std::addressof(owner)), index_(i) {
             skip();
         }
 
@@ -179,14 +177,12 @@ public:
         Iterator() noexcept = default;
         reference operator*() const noexcept { return *owner_->tryAt(index_); }
         pointer operator->() const noexcept { return owner_->tryAt(index_); }
-        Iterator& operator++() noexcept
-        {
+        Iterator& operator++() noexcept {
             ++index_;
             skip();
             return *this;
         }
-        Iterator operator++(int) noexcept
-        {
+        Iterator operator++(int) noexcept {
             auto old = *this;
             ++*this;
             return old;
@@ -203,20 +199,27 @@ public:
     const_iterator end() const noexcept { return {*this, capacity()}; }
 
     template<class Fn>
-    void forEach(Fn&& fn) { visit<false>(*this, fn); }
+    void forEach(Fn&& fn) {
+        visit<false>(*this, fn);
+    }
     template<class Fn>
-    void forEach(Fn&& fn) const { visit<false>(*this, fn); }
+    void forEach(Fn&& fn) const {
+        visit<false>(*this, fn);
+    }
     template<class Fn>
-    void forEachIndexed(Fn&& fn) { visit<true>(*this, fn); }
+    void forEachIndexed(Fn&& fn) {
+        visit<true>(*this, fn);
+    }
     template<class Fn>
-    void forEachIndexed(Fn&& fn) const { visit<true>(*this, fn); }
+    void forEachIndexed(Fn&& fn) const {
+        visit<true>(*this, fn);
+    }
 
 protected:
     // capacity() denotes removal. Hooks must not re-enter the registry.
     virtual void onSlotChanged(T&, size_type) noexcept {}
 
-    RegStatus note(RegStatus status) noexcept
-    {
+    RegStatus note(RegStatus status) noexcept {
         if (isOk())
             status_ = status;
         return status;
@@ -224,15 +227,13 @@ protected:
 
     // Invalid configuration is permanent. Never clear a rejected external table.
     IRegistry(std::span<T*> storage, bool valid) noexcept
-        : IRegistry(valid ? storage : std::span<T*>{})
-    {
+        : IRegistry(valid ? storage : std::span<T*>{}) {
         valid_ = valid;
         if (!valid)
             note(RegStatus::OutOfRange);
     }
 
-    RegStatus swapSlots(size_type from, size_type to) noexcept
-    {
+    RegStatus swapSlots(size_type from, size_type to) noexcept {
         if (from >= capacity() || to >= capacity())
             return note(RegStatus::OutOfRange);
         if (!storage_[from])
@@ -247,8 +248,7 @@ protected:
     }
 
 private:
-    RegStatus insert(size_type index, T& object) noexcept
-    {
+    RegStatus insert(size_type index, T& object) noexcept {
         storage_[index] = std::addressof(object);
         ++size_;
         onSlotChanged(object, index);
@@ -256,8 +256,7 @@ private:
     }
 
     template<bool Indexed, class Self, class Fn>
-    static void visit(Self& self, Fn& fn)
-    {
+    static void visit(Self& self, Fn& fn) {
         for (auto it = self.begin(); it != self.end(); ++it) {
             if constexpr (Indexed) {
                 if (detail::visit(fn, *it, it.index()))

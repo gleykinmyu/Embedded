@@ -21,7 +21,8 @@ constexpr auto kSecond = 10000000ULL;
 constexpr auto kEpoch = 11644473600ULL * kSecond;
 static_assert(io::fs::FileInfo{}.modified == timing::kUnknownTime);
 static_assert(io::fs::detail::fromTicks(0) == 0 && io::fs::detail::fromTicks(kEpoch - 1) == 0);
-static_assert(io::fs::detail::fromTicks(kEpoch) == 0 && io::fs::detail::fromTicks(kEpoch + kSecond) == 1);
+static_assert(io::fs::detail::fromTicks(kEpoch) == 0 &&
+              io::fs::detail::fromTicks(kEpoch + kSecond) == 1);
 static_assert(io::fs::detail::fromTicks(kEpoch + 2 * kSecond - 1) == 1);
 static_assert(io::fs::detail::fromTicks(kEpoch + 2147483648ULL * kSecond) == 2147483648ULL);
 static_assert(io::fs::detail::fromTicks(kEpoch + UINT32_MAX * kSecond) == UINT32_MAX);
@@ -29,7 +30,7 @@ static_assert(io::fs::detail::fromTicks(kEpoch + 4294967296ULL * kSecond) ==
               (sizeof(timing::Timestamp) == 8 ? 4294967296ULL : 0));
 struct BrokenDirectory : io::fs::FatDirectory {
     int calls{};
-    F next(io::fs::DirEntry &e) noexcept override {
+    F next(io::fs::DirEntry& e) noexcept override {
         if (++calls == 2) {
             e = {};
             return F::IoError;
@@ -37,10 +38,12 @@ struct BrokenDirectory : io::fs::FatDirectory {
         return io::fs::FatDirectory::next(e);
     }
 };
-namespace io::example { void roundtrip(io::fs::IVolume &, io::fs::IFile &, io::fs::IDirectory &); }
+namespace io::example {
+void roundtrip(io::fs::IVolume&, io::fs::IFile&, io::fs::IDirectory&);
+}
 void formatRam();
 void testFaults();
-void check(io::fs::IVolume &v, io::fs::IVolume &other, io::fs::IFile &f, io::fs::IDirectory &d) {
+void check(io::fs::IVolume& v, io::fs::IVolume& other, io::fs::IFile& f, io::fs::IDirectory& d) {
     io::fs::FileInfo info;
     io::fs::VolumeInfo vi;
     assert(v.stat("/", info) == F::NotMounted);
@@ -115,7 +118,8 @@ void check(io::fs::IVolume &v, io::fs::IVolume &other, io::fs::IFile &f, io::fs:
     assert(v.remove("/data/499.JSON") == F::Ok && v.remove("/data/498.txt") == F::Ok);
     assert(v.mkdir("/data/Каталог") == F::Ok);
     assert(f.open(v, "/data/Очень длинное зимнее название Снегурочка.JsOn", A::Write,
-                  M::CreateNew) == F::Ok && f.close() == F::Ok);
+                  M::CreateNew) == F::Ok &&
+           f.close() == F::Ok);
     // Independent enumeration in native order. Copy names before the next call.
     static std::string reference[500];
     size_t count = 0, total = 0;
@@ -135,7 +139,8 @@ void check(io::fs::IVolume &v, io::fs::IVolume &other, io::fs::IFile &f, io::fs:
         auto result = page.load({i, 16});
         assert(result.range.first == i && result.range.count);
         assert(result.result == (result.hasMore ? F::NoSpace : F::Ok));
-        if (!i) assert(page.scan().count == count);
+        if (!i)
+            assert(page.scan().count == count);
         for (auto end = result.range.end(); i < end; ++i)
             assert(page.entry(i).name == reference[i]);
         assert(result.hasMore == (i < count));
@@ -225,7 +230,9 @@ int main() {
         assert(i.modified == (sec > (std::numeric_limits<timing::Timestamp>::max)() ? 0 : sec));
         assert(hd.open(x, "/") == F::Ok);
         io::fs::DirEntry entry;
-        do { assert(hd.next(entry) == F::Ok); } while (entry.name != "stamp");
+        do {
+            assert(hd.next(entry) == F::Ok);
+        } while (entry.name != "stamp");
         assert(entry.info.modified == i.modified && hd.close() == F::Ok);
     }
     for (auto p : {"/../x", "/C:/x", "/a\\b", "/NUL", "/a."})
@@ -243,8 +250,9 @@ int main() {
     std::printf("offset %d Memory %zu Reader %zu Writer %zu Path %zu Browser %zu Entry %zu Save "
                 "%zu FatFile %zu FatDir %zu HostFile %zu HostDir %zu\n",
                 IO_OFFSET_BITS, sizeof(MemoryStream), sizeof(BufferedReader),
-                sizeof(BufferedWriter), sizeof(io::fs::Path), sizeof(io::fs::FileBrowser), sizeof(io::fs::BrowserEntry),
-                sizeof(io::fs::SafeSave), sizeof(io::fs::FatFile), sizeof(io::fs::FatDirectory), sizeof(io::fs::HostFile),
+                sizeof(BufferedWriter), sizeof(io::fs::Path), sizeof(io::fs::FileBrowser),
+                sizeof(io::fs::BrowserEntry), sizeof(io::fs::SafeSave), sizeof(io::fs::FatFile),
+                sizeof(io::fs::FatDirectory), sizeof(io::fs::HostFile),
                 sizeof(io::fs::HostDirectory));
 #endif
 }

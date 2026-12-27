@@ -10,7 +10,7 @@ std::uint8_t data[512], out[CHUNK];
 io::MemoryStream input{io::ConstBytes{data}};
 io::StaticBufferedReader<128> obj{input};
 
-[[gnu::noinline]] unsigned readBlock(io::IByteReader &reader) {
+[[gnu::noinline]] unsigned readBlock(io::IByteReader& reader) {
     auto r = reader.read(out);
     return r ? r.value : 0;
 }

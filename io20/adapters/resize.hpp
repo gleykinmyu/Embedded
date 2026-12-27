@@ -1,8 +1,8 @@
 #pragma once
 #include <io/fs/fs.hpp>
 namespace io::fs::detail {
-template <class Shrink>
-Status resizeFile(IFile &f, FileAccess access, StreamOffset n, Shrink shrink) noexcept {
+template<class Shrink>
+Status resizeFile(IFile& f, FileAccess access, StreamOffset n, Shrink shrink) noexcept {
     using F = Status;
     using S = io::Status;
     if (!f.isOpen())

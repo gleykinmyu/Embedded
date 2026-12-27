@@ -2,13 +2,13 @@
 #include "stream.hpp"
 namespace io {
 class BufferedReader : private detail::Fixed, public IByteReader {
-    IByteReader &_source;
+    IByteReader& _source;
     Bytes _buffer, _rest;
     Status _pending{};
 
     // Constant-size memcpy lets Cortex-M4 GCC inline unaligned-safe C++ copies
     // even at -Os. No typed pointer casts or reads beyond the valid prefix.
-    static void copy(std::uint8_t *dst, const std::uint8_t *src, std::size_t n) noexcept {
+    static void copy(std::uint8_t* dst, const std::uint8_t* src, std::size_t n) noexcept {
         while (n >= 4) {
             std::memcpy(dst, src, 4);
             dst += 4;
@@ -24,15 +24,15 @@ class BufferedReader : private detail::Fixed, public IByteReader {
             *dst = *src;
     }
 
-  public:
-    BufferedReader(IByteReader &s, Bytes b) noexcept : _source(s), _buffer(b) {}
+public:
+    BufferedReader(IByteReader& s, Bytes b) noexcept : _source(s), _buffer(b) {}
     [[nodiscard]] std::size_t available() const noexcept { return _rest.size(); }
     void discard() noexcept {
         _rest = {};
         _pending = Status::Ok;
     }
     Result<std::size_t> read(Bytes b) noexcept override {
-        auto *dst = b.data();
+        auto* dst = b.data();
         auto left = b.size();
         // Frequent small requests from a decoder can stay entirely in the cache.
         if (left <= available() && left <= 4) {
@@ -58,7 +58,8 @@ class BufferedReader : private detail::Fixed, public IByteReader {
                 if (r.value > size)
                     return {Status::DataError, b.size() - left};
                 if (!r.value)
-                    return {r.status == Status::Ok ? Status::WouldBlock : r.status, b.size() - left};
+                    return {r.status == Status::Ok ? Status::WouldBlock : r.status,
+                            b.size() - left};
                 // Deliver a status with data only when reading past the last byte.
                 _pending = r.status;
                 if (direct) {
@@ -83,13 +84,13 @@ class BufferedReader : private detail::Fixed, public IByteReader {
     }
 };
 class BufferedWriter : private detail::Fixed, public IByteWriter {
-    IByteWriter &_sink;
+    IByteWriter& _sink;
     Bytes _buffer;
     // Pending bytes form a ring. An empty ring always starts at offset zero.
     std::size_t _begin{}, _used{};
 
     // Drain one contiguous run at a time, advancing even on a short write with an error.
-    Status drain(const std::uint8_t *data) noexcept {
+    Status drain(const std::uint8_t* data) noexcept {
         while (_used) {
             const auto end = _begin + std::min(_used, _buffer.size() - _begin);
             auto pos = _begin;
@@ -113,8 +114,8 @@ class BufferedWriter : private detail::Fixed, public IByteWriter {
         return Status::Ok;
     }
 
-  public:
-    BufferedWriter(IByteWriter &s, Bytes b) noexcept : _sink(s), _buffer(b) {}
+public:
+    BufferedWriter(IByteWriter& s, Bytes b) noexcept : _sink(s), _buffer(b) {}
     [[nodiscard]] std::size_t pending() const noexcept { return _used; }
     void discard() noexcept { _begin = _used = 0; }
     [[nodiscard]] Status flush() noexcept { return drain(_buffer.data()); }
@@ -136,7 +137,7 @@ class BufferedWriter : private detail::Fixed, public IByteWriter {
             // Only bypass blocks that would have been flushed in this call.
             // An exact fit stays buffered until flush() or the next write.
             if (!_used && b.size() - n > _buffer.size()) {
-                const auto *data = b.data() + n;
+                const auto* data = b.data() + n;
                 _used = _buffer.size();
                 n += _used;
                 auto e = drain(data);
@@ -163,17 +164,17 @@ class BufferedWriter : private detail::Fixed, public IByteWriter {
         return e == Status::Ok ? _sink.sync() : e;
     }
 };
-template <std::size_t N>
+template<std::size_t N>
 class StaticBufferedReader final : private detail::Storage<std::uint8_t, N>, public BufferedReader {
-  public:
-    explicit StaticBufferedReader(IByteReader &s) noexcept : BufferedReader(s, this->data) {
+public:
+    explicit StaticBufferedReader(IByteReader& s) noexcept : BufferedReader(s, this->data) {
         static_assert(N > 0);
     }
 };
-template <std::size_t N>
+template<std::size_t N>
 class StaticBufferedWriter final : private detail::Storage<std::uint8_t, N>, public BufferedWriter {
-  public:
-    explicit StaticBufferedWriter(IByteWriter &s) noexcept : BufferedWriter(s, this->data) {
+public:
+    explicit StaticBufferedWriter(IByteWriter& s) noexcept : BufferedWriter(s, this->data) {
         static_assert(N > 0);
     }
 };

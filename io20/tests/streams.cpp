@@ -55,7 +55,8 @@ int main() {
     assert(MemoryStream(b, 513).sync() == S::InvalidArgument);
     Sink s;
     StaticBufferedWriter<512> w(s);
-    for (size_t i = 0; i < sizeof b; ++i) b[i] = uint8_t(i);
+    for (size_t i = 0; i < sizeof b; ++i)
+        b[i] = uint8_t(i);
     assert(w.write(b).value == 512);
     assert(w.flush() == S::WouldBlock && w.flush() == S::NoSpace && w.pending() == 212);
     assert(w.sync() == S::Timeout && s.total == 512);
@@ -73,14 +74,17 @@ int main() {
     assert(tail.status == S::EndOfStream && tail.value == 2);
     BufferedWriter empty(mid, {});
     assert(empty.write(byte).status == S::InvalidArgument && !empty.write({}).value);
-    { StaticBufferedWriter<4> lazy(mid); assert(lazy.write(byte).value == 1); }
+    {
+        StaticBufferedWriter<4> lazy(mid);
+        assert(lazy.write(byte).value == 1);
+    }
     assert(mid.tell().value == 4);
     StaticBufferedWriter<2> small(mid);
     auto partial = small.write(out);
     assert(partial.status == S::NoSpace && partial.value == 2 && small.pending() == 1);
     io::fs::StaticPath<5> exact;
     assert(exact.assign("/abc") && !exact.append("d") && exact.view() == "/abc");
-    auto &alias = exact;
+    auto& alias = exact;
     exact = alias;
     auto independent = exact;
     assert(exact.parent() && !exact.parent() && independent.view() == "/abc");

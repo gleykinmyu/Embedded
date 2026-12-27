@@ -11,8 +11,7 @@ volatile Timestamp g_input = 1709164800;
 volatile Timestamp g_output;
 Calendar g_result;
 
-[[gnu::noinline]] Calendar decodeTime(Timestamp t)
-{
+[[gnu::noinline]] Calendar decodeTime(Timestamp t) {
 #if MODE == 1
     return toCalendar(t);
 #elif MODE == 2
@@ -22,8 +21,7 @@ Calendar g_result;
 #endif
 }
 
-[[gnu::noinline]] Timestamp encodeTime(const Calendar& c)
-{
+[[gnu::noinline]] Timestamp encodeTime(const Calendar& c) {
 #if MODE == 1
     return toTimestamp(c);
 #elif MODE == 2
@@ -34,8 +32,7 @@ Calendar g_result;
 }
 
 #if MODE == 3
-[[gnu::noinline]] Timestamp readTime(const IClock& source)
-{
+[[gnu::noinline]] Timestamp readTime(const IClock& source) {
     return source.now();
 }
 #endif

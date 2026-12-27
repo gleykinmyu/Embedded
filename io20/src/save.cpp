@@ -1,7 +1,7 @@
 #include <io/fs/save.hpp>
 namespace io::fs {
 namespace {
-Status rotateOriginal(IVolume &volume, const char *original, const char *backup) noexcept {
+Status rotateOriginal(IVolume& volume, const char* original, const char* backup) noexcept {
     FileInfo info;
     auto status = volume.stat(original, info);
     if (status != Status::Ok)
@@ -23,10 +23,11 @@ Status rotateOriginal(IVolume &volume, const char *original, const char *backup)
 }
 } // namespace
 
-Status SafeSave::begin(IVolume &volume, const char *path, OpenMode mode, BackupPolicy policy) noexcept {
+Status SafeSave::begin(IVolume& volume, const char* path, OpenMode mode,
+                       BackupPolicy policy) noexcept {
     _published = false;
-    if ((mode != OpenMode::CreateNew && mode != OpenMode::CreateAlways) || policy > BackupPolicy::Keep ||
-        &_original == &_work)
+    if ((mode != OpenMode::CreateNew && mode != OpenMode::CreateAlways) ||
+        policy > BackupPolicy::Keep || &_original == &_work)
         return Status::InvalidArgument;
     if (isActive() || _file.isOpen())
         return Status::Busy;
@@ -51,7 +52,8 @@ Status SafeSave::begin(IVolume &volume, const char *path, OpenMode mode, BackupP
             return Status::AlreadyExists;
     } else if (status != Status::NotFound)
         return status;
-    status = _file.open(volume, version(SaveVersion::Temporary), FileAccess::Write, OpenMode::CreateNew);
+    status =
+        _file.open(volume, version(SaveVersion::Temporary), FileAccess::Write, OpenMode::CreateNew);
     if (status == Status::Ok) {
         _volume = &volume;
         _mode = mode;
@@ -74,11 +76,11 @@ Status SafeSave::commit() noexcept {
     return commit(details);
 }
 
-Status SafeSave::commit(SaveDetails &details) noexcept {
+Status SafeSave::commit(SaveDetails& details) noexcept {
     details = {};
     if (!_volume)
         return Status::NotOpen;
-    auto &volume = *_volume;
+    auto& volume = *_volume;
     details.sync = _file.sync();
     auto status = _file.close();
     if (details.sync != io::Status::Ok || status != Status::Ok) {

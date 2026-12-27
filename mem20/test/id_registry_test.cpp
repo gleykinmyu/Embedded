@@ -2,11 +2,18 @@
 
 #include <cstdio>
 
-#define CHECK(expr) do { if (!(expr)) { std::printf("line %d: %s\n", __LINE__, #expr); return 1; } } while (false)
+#define CHECK(expr)                                                                                \
+    do {                                                                                           \
+        if (!(expr)) {                                                                             \
+            std::printf("line %d: %s\n", __LINE__, #expr);                                         \
+            return 1;                                                                              \
+        }                                                                                          \
+    } while (false)
 
 struct Widget {
     using Registry = mem::IIdRegistry<Widget, std::uint8_t, 1, 0>;
     std::uint8_t id{};
+
 private:
     friend Registry;
     void setId(std::uint8_t value) noexcept { id = value; }
@@ -33,8 +40,7 @@ struct Wide {
     void setId(std::uint64_t value) noexcept { id = value; }
 };
 
-int main()
-{
+int main() {
     Widget a, b, c;
     Static reg;
     Widget::Registry& numbered = reg;
@@ -61,7 +67,10 @@ int main()
     int sum = 0;
     std::as_const(reg).forEachId([&](const Widget& w, std::uint8_t id) { sum += w.id + id; });
     CHECK(sum == 14);
-    reg.forEachId([&](Widget&, std::uint8_t id) { sum += id; return true; });
+    reg.forEachId([&](Widget&, std::uint8_t id) {
+        sum += id;
+        return true;
+    });
     CHECK(sum == 17);
     CHECK(base.unregisterAtIndex(2) && b.id == 0);
     CHECK(automatic.registerAuto(b) == S::Ok && b.id == 1);

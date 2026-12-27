@@ -38,10 +38,11 @@ struct ISeekableStream : IByteStream {
 namespace detail {
 struct Fixed {
     Fixed() = default;
-    Fixed(const Fixed &) = delete;
-    Fixed &operator=(const Fixed &) = delete;
+    Fixed(const Fixed&) = delete;
+    Fixed& operator=(const Fixed&) = delete;
 };
-template <class T, std::size_t N> struct Storage {
+template<class T, std::size_t N>
+struct Storage {
     std::array<T, N> data{};
 };
 } // namespace detail
@@ -56,7 +57,7 @@ class MemoryStream final : public ISeekableStream {
                                            : Status::Ok;
     }
 
-  public:
+public:
     explicit MemoryStream(ConstBytes b) noexcept : _data(b), _size(b.size()), _readonly(true) {}
     MemoryStream(Bytes b, std::size_t n) noexcept
         : _data(b), _write(b), _size(n), _readonly(false) {}

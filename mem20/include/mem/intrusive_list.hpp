@@ -25,10 +25,10 @@ public:
     [[nodiscard]] bool linked() const noexcept { return next_ != nullptr; }
 
 private:
-    template<class> friend class IntrusiveList;
+    template<class>
+    friend class IntrusiveList;
 
-    void unlink() noexcept
-    {
+    void unlink() noexcept {
         if (!linked())
             return;
         prev_->next_ = next_;
@@ -51,7 +51,8 @@ class IntrusiveList {
     template<bool Const>
     class Iterator {
         friend class IntrusiveList;
-        template<bool> friend class Iterator;
+        template<bool>
+        friend class Iterator;
         using Node = std::conditional_t<Const, const ListNode, ListNode>;
         Node* node_{};
 
@@ -65,29 +66,26 @@ class IntrusiveList {
         using pointer = std::conditional_t<Const, const T*, T*>;
 
         Iterator() noexcept = default;
-        template<bool Other> requires (Const && !Other)
+        template<bool Other>
+            requires(Const && !Other)
         Iterator(Iterator<Other> other) noexcept : node_(other.node_) {}
 
         reference operator*() const noexcept { return *cast(node_); }
         pointer operator->() const noexcept { return cast(node_); }
-        Iterator& operator++() noexcept
-        {
+        Iterator& operator++() noexcept {
             node_ = node_->next_;
             return *this;
         }
-        Iterator& operator--() noexcept
-        {
+        Iterator& operator--() noexcept {
             node_ = node_->prev_;
             return *this;
         }
-        Iterator operator++(int) noexcept
-        {
+        Iterator operator++(int) noexcept {
             auto old = *this;
             ++*this;
             return old;
         }
-        Iterator operator--(int) noexcept
-        {
+        Iterator operator--(int) noexcept {
             auto old = *this;
             --*this;
             return old;
@@ -110,8 +108,7 @@ public:
 
     [[nodiscard]] bool empty() const noexcept { return sentinel_.next_ == &sentinel_; }
 
-    [[nodiscard]] bool contains(const T& item) const noexcept
-    {
+    [[nodiscard]] bool contains(const T& item) const noexcept {
         const ListNode& node = item;
         if (!node.linked())
             return false;
@@ -122,9 +119,13 @@ public:
     }
 
     [[nodiscard]] T* front() noexcept { return empty() ? nullptr : cast(sentinel_.next_); }
-    [[nodiscard]] const T* front() const noexcept { return empty() ? nullptr : cast(sentinel_.next_); }
+    [[nodiscard]] const T* front() const noexcept {
+        return empty() ? nullptr : cast(sentinel_.next_);
+    }
     [[nodiscard]] T* back() noexcept { return empty() ? nullptr : cast(sentinel_.prev_); }
-    [[nodiscard]] const T* back() const noexcept { return empty() ? nullptr : cast(sentinel_.prev_); }
+    [[nodiscard]] const T* back() const noexcept {
+        return empty() ? nullptr : cast(sentinel_.prev_);
+    }
 
     [[nodiscard]] bool pushFront(T& item) noexcept { return insertBefore(*sentinel_.next_, item); }
     [[nodiscard]] bool pushBack(T& item) noexcept { return insertBefore(sentinel_, item); }
@@ -133,8 +134,7 @@ public:
     T* popBack() noexcept { return pop(sentinel_.prev_); }
 
     // O(N): an object may belong to another list.
-    bool remove(T& item) noexcept
-    {
+    bool remove(T& item) noexcept {
         if (!contains(item))
             return false;
         static_cast<ListNode&>(item).unlink();
@@ -142,16 +142,14 @@ public:
     }
 
     // O(1): position must be a dereferenceable iterator into this list.
-    iterator erase(iterator position) noexcept
-    {
+    iterator erase(iterator position) noexcept {
         auto* node = position.node_;
         ++position;
         node->unlink();
         return position;
     }
 
-    void clear() noexcept
-    {
+    void clear() noexcept {
         while (!empty())
             sentinel_.next_->unlink();
     }
@@ -165,21 +163,23 @@ public:
     const_iterator end() const noexcept { return const_iterator{&sentinel_}; }
 
     template<class Fn>
-    void forEach(Fn&& fn) { visit(*this, fn); }
+    void forEach(Fn&& fn) {
+        visit(*this, fn);
+    }
     template<class Fn>
-    void forEach(Fn&& fn) const { visit(*this, fn); }
+    void forEach(Fn&& fn) const {
+        visit(*this, fn);
+    }
 
 private:
     void reset() noexcept { sentinel_.next_ = sentinel_.prev_ = &sentinel_; }
 
-    static void join(ListNode* left, ListNode* right) noexcept
-    {
+    static void join(ListNode* left, ListNode* right) noexcept {
         left->next_ = right;
         right->prev_ = left;
     }
 
-    static bool insertBefore(ListNode& pos, ListNode& node) noexcept
-    {
+    static bool insertBefore(ListNode& pos, ListNode& node) noexcept {
         if (node.linked())
             return false;
         join(pos.prev_, &node);
@@ -187,16 +187,14 @@ private:
         return true;
     }
 
-    T* pop(ListNode* node) noexcept
-    {
+    T* pop(ListNode* node) noexcept {
         if (node == &sentinel_)
             return nullptr;
         node->unlink();
         return cast(node);
     }
 
-    void spliceBefore(ListNode& pos, IntrusiveList& source) noexcept
-    {
+    void spliceBefore(ListNode& pos, IntrusiveList& source) noexcept {
         if (&source == this || source.empty())
             return;
         join(pos.prev_, source.sentinel_.next_);
@@ -205,8 +203,7 @@ private:
     }
 
     template<class Self, class Fn>
-    static void visit(Self& self, Fn& fn)
-    {
+    static void visit(Self& self, Fn& fn) {
         for (auto it = self.begin(); it != self.end();) {
             // Only the current node may leave this list during the callback.
             auto current = it++;

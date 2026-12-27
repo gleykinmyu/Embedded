@@ -21,15 +21,13 @@ template class mem::StaticIdRegistry<Item, 8>;
 template class mem::IntrusiveList<Item>;
 template class mem::RangeAllocator<int>;
 
-int registerItem(mem::IRegistry<Item>& registry, Item& item)
-{
+int registerItem(mem::IRegistry<Item>& registry, Item& item) {
     const auto result = registry.registerAuto(item);
     registry.clear();
     return static_cast<int>(result);
 }
 
-extern "C" int mem20_probe(Item& item, std::size_t i)
-{
+extern "C" int mem20_probe(Item& item, std::size_t i) {
     std::array<Item*, 8> slots{};
     mem::Registry<Item> plain{slots};
     int result = registerItem(plain, item);

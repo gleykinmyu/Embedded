@@ -11,46 +11,60 @@ inline constexpr bool ActiveLow = true;
 
 class Pin {
     std::uint32_t code_;
+
 public:
     // Compile-time wiring, usable by value in runtime arrays.
     consteval Pin(std::uint32_t base, unsigned index, bool inverted = ActiveHigh)
         : code_(base | index | (inverted ? 16u : 0u)) {
-        if (index >= 16) std::abort();
+        if (index >= 16)
+            std::abort();
         switch (base) {
 #ifdef GPIOA_BASE
-        case GPIOA_BASE: break;
+        case GPIOA_BASE:
+            break;
 #endif
 #ifdef GPIOB_BASE
-        case GPIOB_BASE: break;
+        case GPIOB_BASE:
+            break;
 #endif
 #ifdef GPIOC_BASE
-        case GPIOC_BASE: break;
+        case GPIOC_BASE:
+            break;
 #endif
 #ifdef GPIOD_BASE
-        case GPIOD_BASE: break;
+        case GPIOD_BASE:
+            break;
 #endif
 #ifdef GPIOE_BASE
-        case GPIOE_BASE: break;
+        case GPIOE_BASE:
+            break;
 #endif
 #ifdef GPIOF_BASE
-        case GPIOF_BASE: break;
+        case GPIOF_BASE:
+            break;
 #endif
 #ifdef GPIOG_BASE
-        case GPIOG_BASE: break;
+        case GPIOG_BASE:
+            break;
 #endif
 #ifdef GPIOH_BASE
-        case GPIOH_BASE: break;
+        case GPIOH_BASE:
+            break;
 #endif
 #ifdef GPIOI_BASE
-        case GPIOI_BASE: break;
+        case GPIOI_BASE:
+            break;
 #endif
 #ifdef GPIOJ_BASE
-        case GPIOJ_BASE: break;
+        case GPIOJ_BASE:
+            break;
 #endif
 #ifdef GPIOK_BASE
-        case GPIOK_BASE: break;
+        case GPIOK_BASE:
+            break;
 #endif
-        default: std::abort(); // Invalid wiring fails constant evaluation.
+        default:
+            std::abort(); // Invalid wiring fails constant evaluation.
         }
     }
     constexpr std::uint32_t base() const noexcept { return code_ & ~31u; }

@@ -2,7 +2,13 @@
 #include <array>
 #include <cstdio>
 
-#define CHECK(expr) do { if (!(expr)) { std::printf("line %d: %s\n", __LINE__, #expr); return false; } } while (false)
+#define CHECK(expr)                                                                                \
+    do {                                                                                           \
+        if (!(expr)) {                                                                             \
+            std::printf("line %d: %s\n", __LINE__, #expr);                                         \
+            return false;                                                                          \
+        }                                                                                          \
+    } while (false)
 
 using mem::Growth;
 using mem::RangeAllocator;
@@ -16,8 +22,7 @@ struct Snapshot {
     std::array<R, 3> ranges{};
 };
 
-bool snapshots()
-{
+bool snapshots() {
     Snapshot show;
     Pool a{show.data, show.ranges};
     CHECK(a.resize(0, 4) && a.resize(1, 4));
@@ -36,8 +41,7 @@ bool snapshots()
     return true;
 }
 
-bool bounds()
-{
+bool bounds() {
     Pool empty{{}, {}};
     CHECK(empty.valid() && empty.compact() && !empty.resize(0, 0));
     CHECK(empty.view(0).empty() && !empty.release(0));
@@ -69,15 +73,13 @@ bool bounds()
 struct Item {
     int value{};
     Item& operator=(const Item&) = delete;
-    Item& operator=(Item&& other) noexcept
-    {
+    Item& operator=(Item&& other) noexcept {
         value = std::exchange(other.value, -1);
         return *this;
     }
 };
 
-bool overlappingMoves()
-{
+bool overlappingMoves() {
     std::array<Item, 10> data{};
     std::array<R, 2> ranges{R{4, 5}, R{1, 3}};
     RangeAllocator<Item> pool{data, ranges};
@@ -92,8 +94,7 @@ bool overlappingMoves()
 }
 
 // Enumerate all disjoint placements, including holes and arbitrary descriptor order.
-bool exhaustive()
-{
+bool exhaustive() {
     constexpr std::size_t n = 6;
     using Data = std::array<int, n>;
     using Table = std::array<R, 3>;
@@ -139,7 +140,8 @@ bool exhaustive()
                     }
                     for (int pass = 0; pass < 2; ++pass) {
                         if (pass)
-                            CHECK(pool.compact() && pool.valid() && pool.tailFree() == pool.available());
+                            CHECK(pool.compact() && pool.valid() &&
+                                  pool.tailFree() == pool.available());
                         auto imported = ranges;
                         CHECK(Pool(data, imported).valid());
                         for (std::size_t i = 0; i < layout.size(); ++i) {
@@ -156,7 +158,6 @@ bool exhaustive()
     return true;
 }
 
-int main()
-{
+int main() {
     return snapshots() && bounds() && overlappingMoves() && exhaustive() ? 0 : 1;
 }

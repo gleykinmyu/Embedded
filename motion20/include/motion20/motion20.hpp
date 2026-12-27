@@ -24,8 +24,7 @@ protected:
     Slots(const Slots&) = delete;
     Slots& operator=(const Slots&) = delete;
 
-    std::optional<Index> insert(Config cfg) noexcept
-    {
+    std::optional<Index> insert(Config cfg) noexcept {
         if (valid(cfg)) {
             for (std::size_t i = 0; i < N; ++i) {
                 if (!allocated_[i]) {
@@ -38,8 +37,7 @@ protected:
         return std::nullopt;
     }
 
-    void erase(Index i) noexcept
-    {
+    void erase(Index i) noexcept {
         targets_[i.value] = {};
         configs_[i.value] = {};
         allocated_[i.value] = false;
@@ -48,23 +46,19 @@ protected:
 public:
     [[nodiscard]] const std::bitset<N>& allocated() const noexcept { return allocated_; }
 
-    [[nodiscard]] bool isAllocated(Index i) const noexcept
-    {
+    [[nodiscard]] bool isAllocated(Index i) const noexcept {
         return i.value < N && allocated_[i.value];
     }
 
-    [[nodiscard]] const Config* config(Index i) const noexcept
-    {
+    [[nodiscard]] const Config* config(Index i) const noexcept {
         return isAllocated(i) ? &configs_[i.value] : nullptr;
     }
 
-    [[nodiscard]] const Target* target(Index i) const noexcept
-    {
+    [[nodiscard]] const Target* target(Index i) const noexcept {
         return isAllocated(i) ? &targets_[i.value] : nullptr;
     }
 
-    bool cancel(Index i) noexcept
-    {
+    bool cancel(Index i) noexcept {
         if (!isAllocated(i))
             return false;
         targets_[i.value] = {};
@@ -72,16 +66,15 @@ public:
     }
 
     template<class Fn>
-    void forEach(const std::bitset<N>& requested, Fn&& fn) const
-    {
-        (void)mem::forEachSelected(configs_, allocated_ & requested,
+    void forEach(const std::bitset<N>& requested, Fn&& fn) const {
+        (void)mem::forEachSelected(
+            configs_, allocated_ & requested,
             [&](const Config& cfg, std::size_t i) { return fn(Index{i}, cfg); });
     }
 };
 
 template<class A, class B, class Fn>
-void visitInputs(Inputs<A>& dst, const Inputs<B>& src, Fn fn) noexcept
-{
+void visitInputs(Inputs<A>& dst, const Inputs<B>& src, Fn fn) noexcept {
     fn(dst.workLimits.pos, src.workLimits.pos);
     fn(dst.workLimits.neg, src.workLimits.neg);
     fn(dst.emergencyLimits.pos, src.emergencyLimits.pos);
@@ -91,8 +84,10 @@ void visitInputs(Inputs<A>& dst, const Inputs<B>& src, Fn fn) noexcept
 
 } // namespace detail
 
-template<std::size_t N> class ResourcePool;
-template<std::size_t N> class DrivePool;
+template<std::size_t N>
+class ResourcePool;
+template<std::size_t N>
+class DrivePool;
 
 template<std::size_t N>
 class ResourcePool final : public detail::Slots<N, ResourceIndex, ResourceConfig, ResourceTarget> {
@@ -102,26 +97,23 @@ class ResourcePool final : public detail::Slots<N, ResourceIndex, ResourceConfig
     friend bool setFixedSpeedTarget(ResourcePool<R>&, ResourceIndex, DrivePool<D>&, DriveIndex,
                                     ResourceTarget) noexcept;
 
-    void configureInputs(std::size_t i, const Inputs<bool>& supported) noexcept
-    {
+    void configureInputs(std::size_t i, const Inputs<bool>& supported) noexcept {
         detail::visitInputs(state_.inputs, supported,
-            [i](auto& signal, bool enabled) { signal.configure(i, enabled); });
+                            [i](auto& signal, bool enabled) { signal.configure(i, enabled); });
     }
 
 public:
     ResourcePool() = default;
 
-    [[nodiscard]] std::optional<ResourceIndex> allocate(
-        ResourceConfig cfg, const Inputs<bool>& supported = {}) noexcept
-    {
+    [[nodiscard]] std::optional<ResourceIndex>
+    allocate(ResourceConfig cfg, const Inputs<bool>& supported = {}) noexcept {
         auto i = this->insert(cfg);
         if (i)
             configureInputs(i->value, supported);
         return i;
     }
 
-    bool release(ResourceIndex i) noexcept
-    {
+    bool release(ResourceIndex i) noexcept {
         if (!this->isAllocated(i))
             return false;
         configureInputs(i.value, {});
@@ -133,31 +125,27 @@ public:
 
     [[nodiscard]] const ResourceState<N>& state() const noexcept { return state_; }
 
-    bool updateInputs(ResourceIndex i, const Inputs<Sample>& image) noexcept
-    {
+    bool updateInputs(ResourceIndex i, const Inputs<Sample>& image) noexcept {
         if (!this->isAllocated(i))
             return false;
         detail::visitInputs(state_.inputs, image,
-            [i](auto& signal, Sample sample) { signal.update(i.value, sample); });
+                            [i](auto& signal, Sample sample) { signal.update(i.value, sample); });
         return true;
     }
 
-    bool updateSpeed(ResourceIndex i, Measurement sample) noexcept
-    {
+    bool updateSpeed(ResourceIndex i, Measurement sample) noexcept {
         return this->isAllocated(i) && state_.speed.update(i.value, sample);
     }
 
-    bool updatePosition(ResourceIndex i, Measurement sample) noexcept
-    {
+    bool updatePosition(ResourceIndex i, Measurement sample) noexcept {
         return this->isAllocated(i) && state_.position.update(i.value, sample);
     }
 
-    [[nodiscard]] ResourceSet<N> invalidInputs() const noexcept
-    {
+    [[nodiscard]] ResourceSet<N> invalidInputs() const noexcept {
         const auto& s = state_.inputs;
-        return this->allocated() & (s.workLimits.pos.unknown() | s.workLimits.neg.unknown()
-            | s.emergencyLimits.pos.unknown() | s.emergencyLimits.neg.unknown()
-            | s.emergencyChain.unknown());
+        return this->allocated() & (s.workLimits.pos.unknown() | s.workLimits.neg.unknown() |
+                                    s.emergencyLimits.pos.unknown() |
+                                    s.emergencyLimits.neg.unknown() | s.emergencyChain.unknown());
     }
 
     [[nodiscard]] ResourceSet<N> faults() const noexcept { return invalidInputs(); }
@@ -179,13 +167,11 @@ class DrivePool final : public detail::Slots<N, DriveIndex, DriveConfig, DriveTa
 public:
     DrivePool() = default;
 
-    [[nodiscard]] std::optional<DriveIndex> allocate(DriveConfig cfg) noexcept
-    {
+    [[nodiscard]] std::optional<DriveIndex> allocate(DriveConfig cfg) noexcept {
         return this->insert(cfg);
     }
 
-    bool release(DriveIndex i) noexcept
-    {
+    bool release(DriveIndex i) noexcept {
         if (!this->isAllocated(i))
             return false;
         state_.rpm.update(i.value, {});
@@ -196,13 +182,11 @@ public:
 
     [[nodiscard]] const DriveState<N>& state() const noexcept { return state_; }
 
-    bool updateRpm(DriveIndex i, Measurement sample) noexcept
-    {
+    bool updateRpm(DriveIndex i, Measurement sample) noexcept {
         return this->isAllocated(i) && state_.rpm.update(i.value, sample);
     }
 
-    [[nodiscard]] bool setDiagnostics(DriveIndex drive, DriveDiagnostics diagnostics) noexcept
-    {
+    [[nodiscard]] bool setDiagnostics(DriveIndex drive, DriveDiagnostics diagnostics) noexcept {
         if (!this->isAllocated(drive))
             return false;
         state_.driveOffline[drive.value] = diagnostics.offline;
@@ -210,13 +194,11 @@ public:
         return true;
     }
 
-    bool updateDiagnostics(DriveIndex drive, bool offline, bool fault) noexcept
-    {
+    bool updateDiagnostics(DriveIndex drive, bool offline, bool fault) noexcept {
         return setDiagnostics(drive, {.offline = offline, .fault = fault});
     }
 
-    [[nodiscard]] DriveSet<N> faults() const noexcept
-    {
+    [[nodiscard]] DriveSet<N> faults() const noexcept {
         return this->allocated() & (state_.driveOffline | state_.driveFault);
     }
 };
@@ -225,8 +207,7 @@ public:
 template<std::size_t R, std::size_t D>
 [[nodiscard]] bool setFixedSpeedTarget(ResourcePool<R>& resources, ResourceIndex ri,
                                        DrivePool<D>& drives, DriveIndex di,
-                                       ResourceTarget target) noexcept
-{
+                                       ResourceTarget target) noexcept {
     const auto* resource = resources.config(ri);
     const auto* drive = drives.config(di);
     if (!resource || !drive || !accepts(*resource, target))

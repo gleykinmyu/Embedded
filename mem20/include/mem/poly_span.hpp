@@ -13,22 +13,22 @@ namespace mem {
 template<class Base>
 class PolySpan {
     static_assert(std::is_class_v<Base> && !std::is_volatile_v<Base>);
-    template<class> friend class PolySpan;
+    template<class>
+    friend class PolySpan;
 
     using Raw = std::remove_const_t<Base>;
     using Access = const Raw* (*)(const void*, std::size_t) noexcept;
 
     template<class D>
-    static constexpr bool compatible = std::derived_from<D, Raw> && std::is_convertible_v<D*, Base*>;
+    static constexpr bool compatible =
+        std::derived_from<D, Raw> && std::is_convertible_v<D*, Base*>;
 
     template<class D>
-    static const Raw* access(const void* data, std::size_t i) noexcept
-    {
+    static const Raw* access(const void* data, std::size_t i) noexcept {
         return static_cast<const D*>(data) + i;
     }
 
-    static Base* element(const void* data, Access get, std::size_t i) noexcept
-    {
+    static Base* element(const void* data, Access get, std::size_t i) noexcept {
         // Mutable views can only be built from mutable elements. The shared
         // const accessor lets a read-only view reuse the same dispatch function.
         return const_cast<Base*>(get(data, i));
@@ -42,23 +42,28 @@ public:
 
     constexpr PolySpan() noexcept = default;
 
-    template<class D, size_type N> requires compatible<D>
+    template<class D, size_type N>
+        requires compatible<D>
     constexpr PolySpan(std::span<D, N> items) noexcept
         : data_(items.data()), size_(items.size()), get_(&access<D>) {}
 
-    template<class D, size_type N> requires compatible<D>
+    template<class D, size_type N>
+        requires compatible<D>
     constexpr PolySpan(D (&items)[N]) noexcept : PolySpan(std::span{items}) {}
 
-    template<class D, size_type N> requires compatible<D>
+    template<class D, size_type N>
+        requires compatible<D>
     constexpr PolySpan(std::array<D, N>& items) noexcept : PolySpan(std::span{items}) {}
 
-    template<class D, size_type N> requires compatible<const D>
+    template<class D, size_type N>
+        requires compatible<const D>
     constexpr PolySpan(const std::array<D, N>& items) noexcept : PolySpan(std::span{items}) {}
 
     template<class D, size_type N>
     PolySpan(const std::array<D, N>&&) = delete;
 
-    template<class D> requires (std::is_const_v<Base> && std::is_same_v<D, Raw>)
+    template<class D>
+        requires(std::is_const_v<Base> && std::is_same_v<D, Raw>)
     constexpr PolySpan(const PolySpan<D>& other) noexcept
         : data_(other.data_), size_(other.size_), get_(other.get_) {}
 
@@ -67,8 +72,7 @@ public:
 
     [[nodiscard]] Base& operator[](size_type i) const noexcept { return *element(data_, get_, i); }
 
-    [[nodiscard]] Base* tryAt(size_type i) const noexcept
-    {
+    [[nodiscard]] Base* tryAt(size_type i) const noexcept {
         return i < size_ ? element(data_, get_, i) : nullptr;
     }
 
@@ -92,9 +96,11 @@ public:
         constexpr iterator() noexcept = default;
         reference operator*() const noexcept { return *operator->(); }
         pointer operator->() const noexcept { return element(data_, get_, index_); }
-        iterator& operator++() noexcept { ++index_; return *this; }
-        iterator operator++(int) noexcept
-        {
+        iterator& operator++() noexcept {
+            ++index_;
+            return *this;
+        }
+        iterator operator++(int) noexcept {
             auto old = *this;
             ++*this;
             return old;

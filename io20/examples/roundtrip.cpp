@@ -6,7 +6,7 @@
 #include <timing/software_clock.hpp>
 
 namespace io::example {
-void roundtrip(io::fs::IVolume &v, io::fs::IFile &file, io::fs::IDirectory &dir) {
+void roundtrip(io::fs::IVolume& v, io::fs::IFile& file, io::fs::IDirectory& dir) {
     using F = io::fs::Status;
     using S = Status;
     timing::SoftwareClock clock;
@@ -18,7 +18,7 @@ void roundtrip(io::fs::IVolume &v, io::fs::IFile &file, io::fs::IDirectory &dir)
     };
     constexpr auto kPath = "/clock.Bin";
     io::fs::StaticSafeSave<32> save(file);
-    auto read = [&](const char *path, auto expected) {
+    auto read = [&](const char* path, auto expected) {
         assert(file.open(v, path, io::fs::FileAccess::Read) == F::Ok);
         StaticBufferedReader<8> in(file);
         decltype(expected) bytes{};
@@ -55,8 +55,8 @@ void roundtrip(io::fs::IVolume &v, io::fs::IFile &file, io::fs::IDirectory &dir)
     read("/clock.Bin.bak", first);
 
     struct Short : IByteWriter {
-        IByteWriter &sink;
-        explicit Short(IByteWriter &s) : sink(s) {}
+        IByteWriter& sink;
+        explicit Short(IByteWriter& s) : sink(s) {}
         Result<std::size_t> write(ConstBytes b) noexcept override {
             auto r = sink.write(b.first(1));
             return {S::NoSpace, r.value};
@@ -78,4 +78,5 @@ void roundtrip(io::fs::IVolume &v, io::fs::IFile &file, io::fs::IDirectory &dir)
 
 static_assert(io::fs::ScanResult{io::fs::Status::Ok, 1});
 static_assert(io::fs::LoadResult{io::fs::Status::Ok, {}, true});
-static_assert(!std::is_convertible_v<io::fs::LoadResult,bool> && !std::is_convertible_v<io::fs::ScanResult,bool>);
+static_assert(!std::is_convertible_v<io::fs::LoadResult, bool> &&
+              !std::is_convertible_v<io::fs::ScanResult, bool>);

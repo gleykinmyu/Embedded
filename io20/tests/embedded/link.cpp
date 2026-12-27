@@ -3,14 +3,24 @@
 #include <io/fs/browser.hpp>
 #include <io/buffer.hpp>
 namespace io::example {
-io::fs::Status save(io::fs::IVolume &, io::fs::IFile &, ConstBytes) noexcept;
+io::fs::Status save(io::fs::IVolume&, io::fs::IFile&, ConstBytes) noexcept;
 }
 // Link check only. No physical storage access.
-DSTATUS disk_initialize(BYTE) { return STA_NOINIT; }
-DSTATUS disk_status(BYTE) { return STA_NOINIT; }
-DRESULT disk_read(BYTE, BYTE *, DWORD, UINT) { return RES_NOTRDY; }
-DRESULT disk_write(BYTE, const BYTE *, DWORD, UINT) { return RES_NOTRDY; }
-DRESULT disk_ioctl(BYTE, BYTE, void *) { return RES_NOTRDY; }
+DSTATUS disk_initialize(BYTE) {
+    return STA_NOINIT;
+}
+DSTATUS disk_status(BYTE) {
+    return STA_NOINIT;
+}
+DRESULT disk_read(BYTE, BYTE*, DWORD, UINT) {
+    return RES_NOTRDY;
+}
+DRESULT disk_write(BYTE, const BYTE*, DWORD, UINT) {
+    return RES_NOTRDY;
+}
+DRESULT disk_ioctl(BYTE, BYTE, void*) {
+    return RES_NOTRDY;
+}
 #ifdef IO20_CHECK_ESP32
 static int checkIo() {
 #else
@@ -37,5 +47,7 @@ int main() {
 }
 
 #ifdef IO20_CHECK_ESP32
-extern "C" void app_main() { (void)checkIo(); }
+extern "C" void app_main() {
+    (void)checkIo();
+}
 #endif

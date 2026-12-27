@@ -39,12 +39,11 @@ F result(FRESULT r) noexcept {
         return F::IoError;
     }
 }
-F metadata(const FILINFO &d, FileInfo &i) noexcept {
+F metadata(const FILINFO& d, FileInfo& i) noexcept {
     if (std::uint64_t(d.fsize) > kMaxOffset)
         return F::OutOfRange;
     i = {StreamOffset(d.fsize), timing::kUnknownTime,
-         d.fattrib & AM_DIR ? FileType::Directory : FileType::File,
-         FileAttr(d.fattrib & 7)};
+         d.fattrib & AM_DIR ? FileType::Directory : FileType::File, FileAttr(d.fattrib & 7)};
     return F::Ok;
 }
 } // namespace
@@ -69,7 +68,7 @@ F FatVolume::unmount() noexcept {
         _mounted = false;
     return e;
 }
-F FatVolume::path(const char *p, Native &b, bool root) const noexcept {
+F FatVolume::path(const char* p, Native& b, bool root) const noexcept {
     if (!_mounted)
         return F::NotMounted;
     if (!p || !detail::valid(p) || (!root && !p[1]))
@@ -91,11 +90,11 @@ F FatVolume::path(const char *p, Native &b, bool root) const noexcept {
     b[n] = 0;
     return F::Ok;
 }
-F FatVolume::info(VolumeInfo &i) noexcept {
+F FatVolume::info(VolumeInfo& i) noexcept {
     if (!_mounted)
         return F::NotMounted;
     DWORD free;
-    FATFS *fs;
+    FATFS* fs;
     auto e = result(f_getfree(_drive, &free, &fs));
     if (e != F::Ok)
         return e;
@@ -103,7 +102,7 @@ F FatVolume::info(VolumeInfo &i) noexcept {
     i = {(fs->n_fatent - 2) * unit, free * unit, bool(disk_status(fs->drv) & STA_PROTECT)};
     return F::Ok;
 }
-F FatVolume::stat(const char *p, FileInfo &i) noexcept {
+F FatVolume::stat(const char* p, FileInfo& i) noexcept {
     FatVolume::Native b;
     auto e = path(p, b, true);
     if (e != F::Ok)
@@ -116,12 +115,12 @@ F FatVolume::stat(const char *p, FileInfo &i) noexcept {
     e = result(f_stat(b, &d));
     return e == F::Ok ? metadata(d, i) : e;
 }
-F FatVolume::mkdir(const char *p) noexcept {
+F FatVolume::mkdir(const char* p) noexcept {
     FatVolume::Native b;
     auto e = path(p, b);
     return e == F::Ok ? result(f_mkdir(b)) : e;
 }
-F FatVolume::rename(const char *p, const char *q) noexcept {
+F FatVolume::rename(const char* p, const char* q) noexcept {
     FatVolume::Native b, c;
     auto e = path(p, b);
     if (e != F::Ok)
@@ -137,7 +136,7 @@ F FatVolume::rename(const char *p, const char *q) noexcept {
         return result(r);
     return result(f_rename(b, c));
 }
-F FatVolume::remove(const char *p) noexcept {
+F FatVolume::remove(const char* p) noexcept {
     FatVolume::Native b;
     auto e = path(p, b);
     if (e != F::Ok)
@@ -155,7 +154,7 @@ F FatVolume::remove(const char *p) noexcept {
     }
     return e;
 }
-F FatFile::open(IVolume &v, const char *p, FileAccess a, OpenMode m) noexcept {
+F FatFile::open(IVolume& v, const char* p, FileAccess a, OpenMode m) noexcept {
     if (isOpen())
         return F::Busy;
     auto h = v.fat();
@@ -254,7 +253,7 @@ Result<std::size_t> FatFile::write(ConstBytes b) noexcept {
     }
     return {S::Ok, n};
 }
-F FatDirectory::open(IVolume &v, const char *p) noexcept {
+F FatDirectory::open(IVolume& v, const char* p) noexcept {
     if (isOpen())
         return F::Busy;
     auto h = v.fat();
@@ -278,8 +277,10 @@ F FatDirectory::close() noexcept {
     _volume = nullptr;
     return result(f_closedir(&_dir));
 }
-F FatDirectory::rewind() noexcept { return isOpen() ? result(f_rewinddir(&_dir)) : F::NotOpen; }
-F FatDirectory::next(DirEntry &o) noexcept {
+F FatDirectory::rewind() noexcept {
+    return isOpen() ? result(f_rewinddir(&_dir)) : F::NotOpen;
+}
+F FatDirectory::next(DirEntry& o) noexcept {
     o = {};
     if (!isOpen())
         return F::NotOpen;

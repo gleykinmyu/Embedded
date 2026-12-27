@@ -7,8 +7,7 @@ namespace mem::detail {
 
 // A void callback continues. A bool callback returns true to stop.
 template<class Fn, class... Args>
-constexpr bool visit(Fn& fn, Args&&... args)
-{
+constexpr bool visit(Fn& fn, Args&&... args) {
     using Result = decltype(fn(std::forward<Args>(args)...));
     static_assert(std::is_void_v<Result> || std::is_same_v<Result, bool>,
                   "Traversal callbacks must return void or bool (true stops iteration)");

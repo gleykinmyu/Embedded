@@ -23,7 +23,8 @@ public:
     // Consume all elapsed periods in O(1), keeping the original phase.
     [[nodiscard]] constexpr std::uint32_t poll(std::uint32_t now) noexcept {
         const std::uint32_t delta = now - boundary_;
-        if (!period_ || delta < period_) return 0;
+        if (!period_ || delta < period_)
+            return 0;
         const auto periods = delta / period_;
         boundary_ += periods * period_;
         return periods;

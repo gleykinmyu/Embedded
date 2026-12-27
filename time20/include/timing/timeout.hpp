@@ -17,22 +17,20 @@ public:
     static constexpr std::uint32_t kMaxDuration = kHalfRange - 1;
 
     constexpr Timeout() noexcept = default;
-    constexpr Timeout(std::uint32_t now, std::uint32_t duration) noexcept {
-        start(now, duration);
-    }
+    constexpr Timeout(std::uint32_t now, std::uint32_t duration) noexcept { start(now, duration); }
 
-    [[nodiscard]] constexpr bool isRunning() const noexcept {
-        return (value_ & kActive) != 0;
-    }
+    [[nodiscard]] constexpr bool isRunning() const noexcept { return (value_ & kActive) != 0; }
     constexpr void stop() noexcept { value_ = kStopped; }
 
     // Saturate oversized durations. Zero expires immediately, even at tick zero.
     constexpr void start(std::uint32_t now, std::uint32_t duration) noexcept {
-        if (duration > kMaxDuration) duration = kMaxDuration;
+        if (duration > kMaxDuration)
+            duration = kMaxDuration;
         value_ = (now + duration) | kActive;
     }
     constexpr void startOnce(std::uint32_t now, std::uint32_t duration) noexcept {
-        if (!isRunning()) start(now, duration);
+        if (!isRunning())
+            start(now, duration);
     }
     [[nodiscard]] constexpr bool timedOut(std::uint32_t now) const noexcept {
         return isRunning() && ((now - value_) & kMask) < kHalfRange;

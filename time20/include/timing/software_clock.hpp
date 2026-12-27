@@ -11,27 +11,23 @@ class SoftwareClock final : public IAdjustableClock {
                   "SoftwareClock requires lock-free Timestamp loads and stores");
 
 public:
-    [[nodiscard]] Timestamp now() const noexcept override
-    {
+    [[nodiscard]] Timestamp now() const noexcept override {
         return _time.load(std::memory_order_relaxed);
     }
 
-    [[nodiscard]] bool set(Timestamp timestamp) noexcept override
-    {
+    [[nodiscard]] bool set(Timestamp timestamp) noexcept override {
         _remainder = 0;
         _time.store(timestamp, std::memory_order_relaxed);
         return true;
     }
 
-    [[nodiscard]] bool set(Timestamp timestamp, std::uint32_t nowMs) noexcept
-    {
+    [[nodiscard]] bool set(Timestamp timestamp, std::uint32_t nowMs) noexcept {
         _last = nowMs;
         _started = true;
         return set(timestamp);
     }
 
-    void process(std::uint32_t nowMs) noexcept
-    {
+    void process(std::uint32_t nowMs) noexcept {
         const std::uint32_t elapsed = nowMs - _last;
         _last = nowMs;
         if (!_started) {
