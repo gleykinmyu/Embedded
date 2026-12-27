@@ -46,15 +46,21 @@ if(EMBEDDED_HOST_TESTS)
         embedded_test(io_${unit} io20/tests/${unit}.cpp io20_storage)
     endforeach()
     enable_language(C)
+    embedded_test(stm32_sd platform/stm32f4/tests/sd.cpp io20)
+    target_sources(stm32_sd PRIVATE platform/stm32f4/src/sd.cpp io20/adapters/fatfs/diskio.cpp)
+    target_include_directories(stm32_sd PRIVATE platform/stm32f4/tests/fake platform/stm32f4/include
+        io20/tests/config third_party/FatFs io20/adapters/fatfs)
     embedded_test(io_fatfs io20/tests/files.cpp io20_storage)
     # The fixture uses assert for both operations and verification.
     if(MSVC)
+        target_compile_options(stm32_sd PRIVATE /UNDEBUG)
         target_compile_options(io_fatfs PRIVATE /UNDEBUG)
     else()
+        target_compile_options(stm32_sd PRIVATE -UNDEBUG)
         target_compile_options(io_fatfs PRIVATE -UNDEBUG)
     endif()
     target_sources(io_fatfs PRIVATE
-        io20/tests/ram.cpp io20/tests/faults.cpp io20/examples/roundtrip.cpp
+        io20/adapters/fatfs/diskio.cpp io20/tests/ram.cpp io20/tests/faults.cpp io20/examples/roundtrip.cpp
         io20/adapters/fatfs/fat.cpp third_party/FatFs/ff.c third_party/FatFs/option/unicode.c)
     target_include_directories(io_fatfs PRIVATE
         io20/tests/config third_party/FatFs io20/adapters/fatfs io20/adapters/host)
