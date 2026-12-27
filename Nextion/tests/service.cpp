@@ -1,6 +1,17 @@
 #include "nexService.hpp"
 #include "mockStream.hpp"
-#include "v1/reader20.hpp"
+namespace nex::detail {
+struct UploadAccess {
+    static bool enqueue(TftUpload& upload, Application& app, uint32_t size, TftUpload::Options options) {
+        Transaction tx;
+        if (!upload.prepare(tx, size, options)) return false;
+        if (app.enqueue(tx)) return true;
+        upload.busy_ = false;
+        return false;
+    }
+};
+}
+#include "nex/reader20.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -224,11 +235,11 @@ void checkUpload() {
     App app(stream);
     Image image;
     ShortReader reader(image);
-    nex::v1::ReaderSource source(reader);
+    nex::ReaderSource source(reader);
     nex::TftUpload upload(source);
     std::vector<uint32_t> speeds;
-    CHECK(upload.enqueue(app, 4099, {"NX4024T032_011R", 9600, 115200, 200, setBaud, &speeds}));
-    CHECK(!upload.enqueue(app, 1, {}));
+    CHECK(nex::detail::UploadAccess::enqueue(upload, app, 4099, {"NX4024T032_011R", 9600, 115200, 200, setBaud, &speeds}));
+    CHECK(!nex::detail::UploadAccess::enqueue(upload, app, 1, {}));
     app.requestCurrentPage();
     app.update();
     connectReply(stream, "NX4024T032_011R");
@@ -277,7 +288,7 @@ void checkStreamTimeout() {
     nex::TftUpload upload(image);
     nex::TftUpload::Options options{"NX4827P043_011C", 250000, 250000};
     options.probeOnly = true;
-    CHECK(upload.enqueue(app, 4096, options));
+    CHECK(nex::detail::UploadAccess::enqueue(upload, app, 4096, options));
     app.update();
     connectReply(stream, options.expectedModel);
     app.update();
@@ -285,7 +296,7 @@ void checkStreamTimeout() {
     CHECK(std::string(stream.tx.begin(), stream.tx.end()).find("whmi-wri") == std::string::npos);
     CHECK(app.resumeServicesAfterSync());
     options.probeOnly = false;
-    CHECK(upload.enqueue(app, 4096, options));
+    CHECK(nex::detail::UploadAccess::enqueue(upload, app, 4096, options));
     app.update();
     connectReply(stream, options.expectedModel);
     app.update();
@@ -306,7 +317,7 @@ void checkUploadRejection() {
     Image image;
     nex::TftUpload upload(image);
     const nex::TftUpload::Options options{"NX4024T032_011R", 9600, 9600};
-    CHECK(upload.enqueue(app, 16, options));
+    CHECK(nex::detail::UploadAccess::enqueue(upload, app, 16, options));
     app.update();
     connectReply(stream, "NX3224T024");
     app.update();
@@ -314,7 +325,7 @@ void checkUploadRejection() {
     const std::string wire(stream.tx.begin(), stream.tx.end());
     CHECK(wire.find("whmi-wri") == std::string::npos && image.consumed == 0);
     CHECK(app.resumeServicesAfterSync());
-    CHECK(upload.enqueue(app, 16, options));
+    CHECK(nex::detail::UploadAccess::enqueue(upload, app, 16, options));
     app.update();
     ticks += 20;
     app.update();

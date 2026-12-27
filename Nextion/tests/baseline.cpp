@@ -48,7 +48,7 @@ int main() {
                  std::string::npos));
     }
     if (i == 3) {
-      (void)app.get(app.sys[0]);
+      (void)app.requestRead(app.sys[0]);
       app.update();
       app.sys[0] = 42;
       s.rx = {0x71, 7, 0, 0, 0, 255, 255, 255};

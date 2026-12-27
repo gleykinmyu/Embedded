@@ -1,6 +1,6 @@
 // Included after the binary panel fixture.
-#include "v1/reader20.hpp"
-#include "v1/discovery.hpp"
+#include "nex/reader20.hpp"
+#include "nex/discovery.hpp"
 #include <io/buffer.hpp>
 #include <mem/algorithm.hpp>
 #include <serial/simulator.hpp>
@@ -104,7 +104,7 @@ static void embedded20() {
                                 uploadOptions(wire, "NX8048P050_011", 250000));
     REQUIRE(app.start());
     until([&] { return app.ready(); });
-    REQUIRE(app.service(transfer, req, true) == Error::Ok);
+    REQUIRE(app.serviceOnPage(transfer, req, app.currentPage()) == Error::Ok);
     REQUIRE(image.acknowledged() == 5);
     REQUIRE(app.stop() == Error::Ok);
     REQUIRE(wire.settings.baud == 115200 && wire.changes == 3);

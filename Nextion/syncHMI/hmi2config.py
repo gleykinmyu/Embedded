@@ -453,7 +453,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         action="store_true",
         help="Print result to stdout instead of writing a file",
     )
-    parser.add_argument("--profile", choices=("legacy", "v1"), default="legacy")
+    parser.add_argument("--profile", choices=("legacy", "v1"), default="v1")
     parser.add_argument("--contract", type=Path, help="JSON expectations keyed by page.component")
     parser.add_argument("--strict", action="store_true", help="reject warnings")
     parser.add_argument("--check", action="store_true", help="read-only, 2 if generation would change output")

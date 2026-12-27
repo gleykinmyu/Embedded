@@ -4,7 +4,8 @@
 #include <algorithm>
 #include <limits>
 #include <string_view>
-#include "../app/nexApplication.hpp"
+#include "../core/nexTransaction.hpp"
+#include "../core/nexGateway.hpp"
 
 namespace nex {
 namespace {
@@ -18,6 +19,9 @@ public:
     }
     NEX_COMMAND_SLOT(Probe)
 };
+
+// Transaction holds a non-owning command pointer until completion.
+const Probe probe;
 
 class UploadInstruction final : public Command {
 public:
@@ -50,7 +54,7 @@ bool decimal(std::string_view input, uint32_t& result) noexcept {
 
 } // namespace
 
-bool TftUpload::enqueue(Application& app, uint32_t bytes, Options options) noexcept {
+bool TftUpload::prepare(Transaction& tx, uint32_t bytes, Options options) noexcept {
     if (busy_ || bytes == 0 || options.expectedModel == nullptr || *options.expectedModel == '\0'
         || options.initialBaud == 0 || options.uploadBaud == 0 || options.readyTimeoutMs == 0
         || (options.initialBaud != options.uploadBaud && options.changeBaud == nullptr))
@@ -61,14 +65,10 @@ bool TftUpload::enqueue(Application& app, uint32_t bytes, Options options) noexc
     fileSize_ = bytes;
     acknowledged_ = transmitted_ = blockEnd_ = 0;
     replySize_ = terminator_ = 0;
-    const Probe probe;
-    Transaction tx{probe, {}, 0, Transaction::Kind::TftUpload};
+    tx = Transaction{probe, {}, 0, Transaction::Kind::TftUpload};
     tx.bindUpload(*this);
     busy_ = true;
-    if (app.enqueue(tx))
-        return true;
-    busy_ = false;
-    return false;
+    return true;
 }
 
 bool TftUpload::validConnection() const noexcept {

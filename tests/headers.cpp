@@ -9,7 +9,7 @@
 #include <timing/clock.hpp>
 #include <timing/timeout.hpp>
 #include <misc/time.hpp>
-#include <app/nexApplication.hpp>
+#include <nex.hpp>
 #include <core/nexTimeout.hpp>
 #include <type_traits>
 #include <utility>
@@ -21,7 +21,7 @@ static_assert(std::is_same_v<decltype(std::declval<io::fs::IFile&>().sync()), io
 static_assert(std::is_same_v<decltype(io::fs::SaveDetails::sync), io::Status>);
 static_assert(std::is_same_v<decltype(io::fs::SaveDetails::cleanup), io::fs::Status>);
 
-static_assert(std::is_same_v<nex::AppTiming::ClockMsFn, misc::MillisFn>);
+static_assert(std::is_same_v<nex::wire::Port, serial::IPort>);
 static_assert(std::is_same_v<nex::MsTimer, timing::Timeout>);
 static_assert(std::is_same_v<decltype(&timing::Timeout::remaining),
                              misc::Millis (timing::Timeout::*)(misc::Millis) const noexcept>);

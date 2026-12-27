@@ -6,7 +6,8 @@
 #include "../core/nexServiceHooks.hpp"
 
 namespace nex {
-class Application;
+class Transfer;
+namespace detail { struct UploadAccess; }
 class TftUpload;
 namespace detail { class ServiceSession; }
 
@@ -39,12 +40,15 @@ public:
     TftUpload(const TftUpload&) = delete;
     TftUpload& operator=(const TftUpload&) = delete;
 
-    [[nodiscard]] bool enqueue(Application& app, uint32_t bytes, Options options) noexcept;
+
     [[nodiscard]] bool busy() const noexcept { return busy_; }
     [[nodiscard]] uint32_t acknowledged() const noexcept { return acknowledged_; }
 
 private:
     friend class detail::ServiceSession;
+    friend struct detail::UploadAccess;
+    friend class Transfer;
+    bool prepare(Transaction& tx, uint32_t bytes, Options options) noexcept;
     using Outcome = detail::ServiceHooks::Outcome;
     enum class Phase : uint8_t { Probe, ConnectReply, UploadInstruction, SwitchToUpload,
         InitialAck, Send, PacketAck, SwitchToInitial, Boot };

@@ -1,10 +1,10 @@
 #include "testPort.hpp"
-#include "v1/components.hpp"
+#include "nex/components.hpp"
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <new>
-using namespace nex::v1;
+using namespace nex;
 static std::atomic<unsigned> allocations{0};
 #ifndef NEX_SANITIZED
 void *operator new(size_t n) {

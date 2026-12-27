@@ -1,7 +1,7 @@
 #include "examples/suite/src/board.hpp"
 #include "panel.hpp"
-#include "v1/application.hpp"
-using namespace nex::v1;
+#include "nex/application.hpp"
+using namespace nex;
 
 // Direction names are relative to the MCU. A broken wire never blocks TXE.
 struct Cable : Panel {

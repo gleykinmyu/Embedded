@@ -39,7 +39,7 @@ struct Transaction {
 
     Kind kind = Kind::Command;
     /** Маршрут для `onStatus` / `onResponse` этой tx. */
-    Route route;
+    WireRoute route;
     /** Атрибут виджета (`attr::Id`) или `SysVarTag` для зеркал и корреляции `get`. */
     uint8_t tag = 0u;
     uint32_t revision = 0;
@@ -77,7 +77,7 @@ public:
 
     Transaction() noexcept = default;
 
-    Transaction(const Command& cmd, Route route, uint8_t tag = 0u, Kind kind = Kind::Command,
+    Transaction(const Command& cmd, WireRoute route, uint8_t tag = 0u, Kind kind = Kind::Command,
         msg::Status::Mask awaiting_status = msg::kAwaitingAllPanel) noexcept;
 
     Transaction(const Command& cmd, uint8_t page, uint8_t comp, uint8_t tag = 0u,

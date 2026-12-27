@@ -1,8 +1,8 @@
 // Host-only UART fixture. Replace Panel with an opened serial::IPort on target.
 #include "tests/panel.hpp"
-#include "v1/components.hpp"
+#include "nex.hpp"
 
-using namespace nex::v1;
+using namespace nex;
 
 struct Screen : Ui {
   std::atomic<bool> requested{false};

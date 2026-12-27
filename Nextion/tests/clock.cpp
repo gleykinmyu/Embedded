@@ -1,6 +1,6 @@
 #include "panel.hpp"
-#include "v1/components.hpp"
-using namespace nex::v1;
+#include "nex/components.hpp"
+using namespace nex;
 struct Manual : Config {
   static constexpr unsigned timeoutMs = 50, stallMs = 25, retryMs = 10, heartbeatMs = 0;
   inline static std::atomic<uint32_t> tick{0xfffffff0};

@@ -22,7 +22,7 @@ generator use `--config Release` when building and `-C Release` with CTest.
 | [deadlines](deadlines.cpp) | mem20 builds three delays. time20 fires them once at 10, 20 and 30 ms across a 32-bit tick rollover. |
 | [clock_loop](../time20/examples/loop.cpp) | Convert a monotonically increasing counter to calendar seconds. |
 | [loopback](../serial20/examples/console.cpp) | A six-byte message crosses a four-byte transmit buffer. Advance by the reported byte count. |
-| [page_query](page_query.cpp) | Nextion::Event sends a page query through serial20. The simulator checks the command and all three terminators. |
+| [page_query](page_query.cpp) | Nextion::Nextion sends a page query through serial20. The simulator checks the command and all three terminators. |
 | [movement](../motion20/examples/fixed_speed.cpp) | Allocate resources and a drive in the motion20 model and set a fixed-speed target. |
 | [ui_queue](../task20/examples/ui.cpp) | A task20 notification wakes the consumer. The queue holds the individual replies. |
 

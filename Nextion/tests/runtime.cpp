@@ -1,6 +1,6 @@
 #include "panel.hpp"
-#include "v1/application.hpp"
-using namespace nex::v1;
+#include "nex/application.hpp"
+using namespace nex;
 struct Test : Config {
   static constexpr unsigned fifo = 1, events = 2, timeoutMs = 300, stallMs = 150,
                             retryMs = 8, heartbeatMs = 0, refreshMs = 10;

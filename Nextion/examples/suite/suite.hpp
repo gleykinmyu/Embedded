@@ -1,15 +1,15 @@
 #pragma once
 #include "status.hpp"
-#include "v1/components.hpp"
+#include "nex/components.hpp"
 #ifdef NEX_SUITE_HMI
 #include "Suite43.generated.hpp"
 #endif
-#include "v1/service.hpp"
+#include "nex/service.hpp"
 #ifdef SUITE_43
-#include "v1/binding.hpp"
+#include "nex/binding.hpp"
 #endif
 namespace suite {
-using namespace nex::v1;
+using namespace nex;
 struct Profile : ServiceConfig {
   static constexpr int firstPwmPin = 6;
 #ifdef SUITE_COMPACT
@@ -64,11 +64,11 @@ enum class Control : uint8_t {
   Timer = 6
 };
 } // namespace suite
-template <> struct nex::v1::IdTag<suite::Page> {
-  using type = nex::v1::PageTag;
+template <> struct nex::IdTag<suite::Page> {
+  using type = nex::PageTag;
 };
-template <> struct nex::v1::IdTag<suite::Control> {
-  using type = nex::v1::ComponentTag;
+template <> struct nex::IdTag<suite::Control> {
+  using type = nex::ComponentTag;
 };
 namespace suite {
 struct Suite final : Ui {
