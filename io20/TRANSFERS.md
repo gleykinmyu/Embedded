@@ -1,7 +1,7 @@
 # Synchronous transactions on configured devices
 
-Link `io20` or add `io20/include` and `misc20/include`. The transaction headers
-are independent of the filesystem, OS and hardware abstraction layer.
+Link `io20` or add `io20/include`, `misc20/include` and `time20/include`.
+The transaction headers are independent of the filesystem, OS and hardware abstraction layer.
 
 ## Application code
 
