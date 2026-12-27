@@ -4,17 +4,17 @@
 #include <cstdint>
 #include <type_traits>
 
-/** Общие типы Nextion: геометрия, `Color`, `Literal`, `Route`, `BkCmd`, идентификаторы компонентов. */
+/** Общие типы Nextion: геометрия, `WireColor`, `Literal`, `WireRoute`, `BkCmd`, идентификаторы компонентов. */
 
 namespace nex {
 
-// --- Color (RGB565) -----------------------------------------------------------
+// --- WireColor (RGB565) -----------------------------------------------------------
 
 /**
  * Цвет RGB565 для Nextion (`raw`). Каналы 565 в API — `r`, `g`, `b`; 8-bit — параметры `r8`, `g8`, `b8`.
- * Именованные значения — `Color::std` (NIS: одно 16-битное слово, часто десятичное 0…65535; R[15:11], G[10:5], B[4:0]).
+ * Именованные значения — `WireColor::std` (NIS: одно 16-битное слово, часто десятичное 0…65535; R[15:11], G[10:5], B[4:0]).
  */
-struct Color {
+struct WireColor {
     /** Стандартные цвета RGB565. */
     enum class std : uint16_t {
         Black   = 0x0000,
@@ -37,11 +37,11 @@ struct Color {
 
     uint16_t raw{};
 
-    constexpr Color() noexcept = default;
+    constexpr WireColor() noexcept = default;
     /** Готовое слово RGB565 (как в NIS / из регистра дисплея). */
-    constexpr explicit Color(uint16_t packed565) noexcept : raw(packed565) {}
-    /** Стандартный цвет NIS (`Color::std`); не `explicit` — неявное преобразование в параметрах `Color`. */
-    constexpr Color(std c) noexcept : raw(static_cast<uint16_t>(c)) {}
+    constexpr explicit WireColor(uint16_t packed565) noexcept : raw(packed565) {}
+    /** Стандартный цвет NIS (`WireColor::std`); не `explicit` — неявное преобразование в параметрах `WireColor`. */
+    constexpr WireColor(std c) noexcept : raw(static_cast<uint16_t>(c)) {}
 
     constexpr void set(std c) noexcept { raw = static_cast<uint16_t>(c); }
 
@@ -89,31 +89,31 @@ struct Color {
 
     constexpr explicit operator uint16_t() const noexcept { return raw; }
 
-    constexpr Color& operator=(std c) noexcept {
+    constexpr WireColor& operator=(std c) noexcept {
         set(c);
         return *this;
     }
 };
 
-constexpr bool operator==(Color a, Color b) noexcept { return a.raw == b.raw; }
-constexpr bool operator!=(Color a, Color b) noexcept { return a.raw != b.raw; }
+constexpr bool operator==(WireColor a, WireColor b) noexcept { return a.raw == b.raw; }
+constexpr bool operator!=(WireColor a, WireColor b) noexcept { return a.raw != b.raw; }
 
-constexpr bool operator==(Color a, Color::std b) noexcept { return a.raw == static_cast<uint16_t>(b); }
-constexpr bool operator==(Color::std a, Color b) noexcept { return static_cast<uint16_t>(a) == b.raw; }
-constexpr bool operator!=(Color a, Color::std b) noexcept { return !(a == b); }
-constexpr bool operator!=(Color::std a, Color b) noexcept { return !(a == b); }
+constexpr bool operator==(WireColor a, WireColor::std b) noexcept { return a.raw == static_cast<uint16_t>(b); }
+constexpr bool operator==(WireColor::std a, WireColor b) noexcept { return static_cast<uint16_t>(a) == b.raw; }
+constexpr bool operator!=(WireColor a, WireColor::std b) noexcept { return !(a == b); }
+constexpr bool operator!=(WireColor::std a, WireColor b) noexcept { return !(a == b); }
 
-constexpr bool operator==(Color::std a, Color::std b) noexcept {
+constexpr bool operator==(WireColor::std a, WireColor::std b) noexcept {
     return static_cast<uint16_t>(a) == static_cast<uint16_t>(b);
 }
-constexpr bool operator!=(Color::std a, Color::std b) noexcept { return !(a == b); }
+constexpr bool operator!=(WireColor::std a, WireColor::std b) noexcept { return !(a == b); }
 
 // --- NIS: виджеты / атрибуты (enum class : uint8_t) ---------------------------
 
 /** Атрибут `sta` (фон / заливка): crop | color | image | transparent (0…3). */
 enum class BG : uint8_t {
     CropImage   = 0,
-    Color       = 1,
+    WireColor       = 1,
     Image       = 2,
     Transparent = 3,
 };
@@ -250,27 +250,27 @@ struct Font {
 // --- Геометрия экрана ---------------------------------------------------------
 
 /** Точка (x, y) на экране в пикселях. */
-struct Point {
+struct WirePoint {
     Coord x;
     Coord y;
 
-    constexpr Point() noexcept
+    constexpr WirePoint() noexcept
         : x(0)
         , y(0)
     {}
-    constexpr Point(Coord px, Coord py) noexcept
+    constexpr WirePoint(Coord px, Coord py) noexcept
         : x(px)
         , y(py)
     {}
 
     /** Точка правее на `dx` пикселей (тот же `y`). */
-    [[nodiscard]] constexpr Point right(Coord dx) const noexcept {
-        return Point(static_cast<Coord>(x + dx), y);
+    [[nodiscard]] constexpr WirePoint right(Coord dx) const noexcept {
+        return WirePoint(static_cast<Coord>(x + dx), y);
     }
 
     /** Точка левее на `dx` пикселей (тот же `y`). */
-    [[nodiscard]] constexpr Point left(Coord dx) const noexcept {
-        return Point(static_cast<Coord>(x - dx), y);
+    [[nodiscard]] constexpr WirePoint left(Coord dx) const noexcept {
+        return WirePoint(static_cast<Coord>(x - dx), y);
     }
 };
 
@@ -306,24 +306,24 @@ struct Rect {
 
 /** Прямоугольная область на экране: верхний левый угол и размер. */
 struct Region {
-    Point ul;
+    WirePoint ul;
     Rect size;
 
     constexpr Region() noexcept = default;
-    constexpr Region(Point upperLeft, const Rect& boxSize) noexcept
+    constexpr Region(WirePoint upperLeft, const Rect& boxSize) noexcept
         : ul(upperLeft)
         , size(boxSize)
     {}
 
-    [[nodiscard]] constexpr Point lowerRight() const noexcept {
-        return Point(static_cast<Coord>(ul.x + size.w - 1), static_cast<Coord>(ul.y + size.h - 1));
+    [[nodiscard]] constexpr WirePoint lowerRight() const noexcept {
+        return WirePoint(static_cast<Coord>(ul.x + size.w - 1), static_cast<Coord>(ul.y + size.h - 1));
     }
 
     /** Точка `p` внутри (включительно по границе); empty — false. */
-    [[nodiscard]] constexpr bool contains(Point p) const noexcept {
+    [[nodiscard]] constexpr bool contains(WirePoint p) const noexcept {
         if (size.isEmpty())
             return false;
-        const Point lr = lowerRight();
+        const WirePoint lr = lowerRight();
         return p.x >= ul.x && p.x <= lr.x && p.y >= ul.y && p.y <= lr.y;
     }
 
@@ -331,8 +331,8 @@ struct Region {
     [[nodiscard]] constexpr bool overlaps(const Region& other) const noexcept {
         if (size.isEmpty() || other.size.isEmpty())
             return false;
-        const Point lr = lowerRight();
-        const Point otherLr = other.lowerRight();
+        const WirePoint lr = lowerRight();
+        const WirePoint otherLr = other.lowerRight();
         return ul.x <= otherLr.x && other.ul.x <= lr.x && ul.y <= otherLr.y && other.ul.y <= lr.y;
     }
 };
@@ -385,7 +385,7 @@ inline constexpr bool is_integral_storage_v = std::disjunction_v<
     std::is_convertible<T, int32_t>>;
 
 template<typename T>
-inline constexpr bool is_color_v = std::is_same_v<std::decay_t<T>, Color>;
+inline constexpr bool is_color_v = std::is_same_v<std::decay_t<T>, WireColor>;
 
 template<typename T, bool IsEnum = std::is_enum_v<T>>
 struct is_u8_enum : std::false_type {};
@@ -396,12 +396,12 @@ struct is_u8_enum<T, true> : std::is_same<std::underlying_type_t<T>, uint8_t> {}
 template<typename T>
 inline constexpr bool is_u8_enum_v = is_u8_enum<T>::value;
 
-/** `attr::Num` / assign numeric: целые, `Color`, enum class : uint8_t. */
+/** `attr::Num` / assign numeric: целые, `WireColor`, enum class : uint8_t. */
 template<typename T>
 inline constexpr bool is_attr_numeric_v =
     is_integral_storage_v<T> || is_color_v<T> || is_u8_enum_v<T>;
 
-/** `SysVar<T>`: целые и enum class : uint8_t (без `Color`). */
+/** `SysVar<T>`: целые и enum class : uint8_t (без `WireColor`). */
 template<typename T>
 inline constexpr bool is_sysvar_numeric_v = is_integral_storage_v<T> || is_u8_enum_v<T>;
 
@@ -419,7 +419,7 @@ template<typename T>
 template<typename T>
 [[nodiscard]] constexpr T fromWire(int32_t wire) noexcept {
     if constexpr (is_color_v<T>) {
-        return Color(static_cast<uint16_t>(wire));
+        return WireColor(static_cast<uint16_t>(wire));
     } else if constexpr (is_u8_enum_v<T>) {
         return static_cast<T>(static_cast<uint8_t>(wire));
     } else {
@@ -468,7 +468,7 @@ inline constexpr Literal kEmptyLiteral{""};
  * Маршрут транзакции / ошибки / ответа: пара `(page, comp)`.
  * Специальные значения — вне таблицы страниц/компонентов (например, sysvar).
  */
-struct Route {
+struct WireRoute {
     /** Panel page id; с `comp == 0` — глобальный маршрут `(0,0)` для status вне активной транзакции. */
     uint8_t page = 0u;
     /** Panel component id; `kPageCompId` — касание по странице, не виджет. */
@@ -477,14 +477,14 @@ struct Route {
     static constexpr uint8_t kSysVarPageId = 0xFFu;
     static constexpr uint8_t kSysVarCompId = 0xFFu;
 
-    constexpr Route() noexcept = default;
-    constexpr Route(uint8_t page, uint8_t comp) noexcept
+    constexpr WireRoute() noexcept = default;
+    constexpr WireRoute(uint8_t page, uint8_t comp) noexcept
         : page(page)
         , comp(comp)
     {}
 
     /** Служебный маршрут зеркал `SysVar` (`0xFF`, `0xFF`). */
-    [[nodiscard]] static constexpr Route sysVar() noexcept { return {kSysVarPageId, kSysVarCompId}; }
+    [[nodiscard]] static constexpr WireRoute sysVar() noexcept { return {kSysVarPageId, kSysVarCompId}; }
 
     [[nodiscard]] constexpr bool isSysVar() const noexcept {
         return page == kSysVarPageId && comp == kSysVarCompId;
@@ -492,11 +492,11 @@ struct Route {
 
     [[nodiscard]] constexpr bool isGlobal() const noexcept { return page == 0u && comp == 0u; }
 
-    friend constexpr bool operator==(Route a, Route b) noexcept {
+    friend constexpr bool operator==(WireRoute a, WireRoute b) noexcept {
         return a.page == b.page && a.comp == b.comp;
     }
 
-    friend constexpr bool operator!=(Route a, Route b) noexcept { return !(a == b); }
+    friend constexpr bool operator!=(WireRoute a, WireRoute b) noexcept { return !(a == b); }
 };
 
 } // namespace nex

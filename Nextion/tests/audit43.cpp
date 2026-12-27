@@ -1,7 +1,7 @@
 // Host regressions for scheduling, API boundaries and protocol recovery.
 #include "panel.hpp"
-#include "v1/components.hpp"
-using namespace nex::v1;
+#include "nex/components.hpp"
+using namespace nex;
 
 struct Fast : Config {
   static constexpr unsigned burst = 1, heartbeatMs = 0, timeoutMs = 1500;

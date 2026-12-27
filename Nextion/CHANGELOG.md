@@ -1,5 +1,13 @@
 # Nextion changes
 
+## 1.0.0-rc5 · software candidate
+
+Breaking change from RC4. Include `nex.hpp` and link `Nextion::Nextion`.
+The application namespace is `nex`. Regenerate typed HMI headers.
+Use `get()` for a checked result and `serviceOnPage()` for exclusive operations.
+The binary engine owns one transaction and no secondary application.
+See [migration notes](docs/RC5.ru.md). Hardware acceptance is pending.
+
 ## 1.0.0-rc4 · prepared for acceptance
 
 Compared with Embedded 371599e:

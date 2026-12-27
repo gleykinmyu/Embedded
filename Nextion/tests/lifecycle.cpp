@@ -1,6 +1,6 @@
 #include "panel.hpp"
-#include "v1/components.hpp"
-using namespace nex::v1;
+#include "nex/components.hpp"
+using namespace nex;
 struct Small : Config {
   static constexpr unsigned fifo = 1, events = 1, heartbeatMs = 0,
                             timeoutMs = 2000;

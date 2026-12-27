@@ -7,8 +7,12 @@ root = Path(__file__).resolve().parents[1]
 args = [sys.argv[1] if len(sys.argv) > 1 else "g++", "-std=c++20", "-x", "c++",
         "-fsyntax-only", "-I.", "-I../mem20/include", "-I../time20/include",
         "-I../serial20/include", "-I../io20/include", "-I../misc20/include", "-"]
-base = '#include "v1/components.hpp"\nusing namespace nex::v1;\n'
+base = '#include "nex.hpp"\nusing namespace nex;\n'
 cases = {
+    "internal submit": "void f(Application<>&a, RuntimeCommand&c){a.submit(c);}",
+    "internal reject": "void f(Application<>&a){a.reject(Error::Ok);}",
+    "boolean service": "void f(Application<ServiceConfig>&a,Transfer&t,Transfer::Request r){a.service(t,r,true);}",
+    "boolean read": "bool f(Application<>&a,Number<>&n){return a.get(n);}",
     "valid": "void f(Button<16, Image>& b){ b.setBackground(Image{2}); }",
     "wrong checkbox": "void f(Port&p, HmiWidget<HmiKind::Radio,0,1,-1,-1,-1> d){ Checkbox box{p,d}; }",
     "wrong radio": "void f(Port&p, HmiWidget<HmiKind::ToggleSwitch,0,1,-1,-1,-1> d){ Radio r{p,d}; }",

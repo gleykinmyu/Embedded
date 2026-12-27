@@ -102,7 +102,7 @@ def check_contract(catalog, path, warnings):
 
 def render(hmi, namespace, screen, digest, symbol, literal, page_name, warnings, fonts=None):
     # Symbols can differ from the wire names. IDs are the actual Editor IDs.
-    out = ['#include "v1/hmi.hpp"']
+    out = ['#include "nex/hmi.hpp"']
     if fonts:
         out.append('#include "syncHMI/nexHmiSync.hpp"')
     out += [f"// HMI SHA-256 {digest}", f"namespace {namespace} {{",
@@ -143,16 +143,16 @@ def render(hmi, namespace, screen, digest, symbol, literal, page_name, warnings,
                 warnings.append(f"{name}.{sym}: unknown Editor type {a['type']}")
             meta = ", ".join(str(a.get(key, -1)) for key in ("txt_maxl", "minval", "maxval"))
             values = ", ".join(str(a.get(key, -1)) for key in FIELDS)
-            out += [f"  inline static constexpr ::nex::v1::HmiWidget<::nex::v1::HmiKind::{k},",
+            out += [f"  inline static constexpr ::nex::HmiWidget<::nex::HmiKind::{k},",
                     f"      page, Id::{sym}, {meta}> {sym}{{",
-                    f"      {literal(a['objname'])}, {a['type']}, ::nex::v1::HmiScope({a.get('vscope', -1)}),",
-                    f"      ::nex::v1::HmiTouch({a.get('sendkey', -1)}), {values}}};"]
+                    f"      {literal(a['objname'])}, {a['type']}, ::nex::HmiScope({a.get('vscope', -1)}),",
+                    f"      ::nex::HmiTouch({a.get('sendkey', -1)}), {values}}};"]
         out.append("};")
         tags.append((name + "::Id", "Component"))
     if fonts:
         out += [fonts]
-    out += [f"}} // namespace {namespace}", "namespace nex::v1 {"]
+    out += [f"}} // namespace {namespace}", "namespace nex {"]
     for typ, tag in tags:
         out.append(f"template <> struct IdTag<::{namespace}::{typ}> {{ using type = {tag}Tag; }};")
-    out.append("} // namespace nex::v1")
+    out.append("} // namespace nex")
     return "\n".join(out)

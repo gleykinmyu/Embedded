@@ -1,5 +1,5 @@
 #pragma once
-#include "v1/os.hpp"
+#include "nex/os.hpp"
 #include "stm32f4xx.h"
 #include "stm32f4.hpp"
 // USART2 PA2/PA3, USART1 PA9/PA10.
@@ -43,7 +43,7 @@ struct Serial {
     auto errors=link.irqErrors();
     if(errors!=serial::Error::None){
       lastFlags=uint32_t(errors)&15u;
-      lastMs=nex::v1::os::tickMillis<configTICK_RATE_HZ>(xTaskGetTickCountFromISR());
+      lastMs=nex::os::tickMillis<configTICK_RATE_HZ>(xTaskGetTickCountFromISR());
     }
   }
 };

@@ -1,6 +1,6 @@
 #include "panel.hpp"
-#include "v1/files.hpp"
-using namespace nex::v1;
+#include "nex/files.hpp"
+using namespace nex;
 struct BinaryPanel final : Panel {
   size_t remaining = 0;
   std::atomic<bool> blockPayload{false}, stalled{false};
@@ -79,7 +79,7 @@ void binary() {
       Files fs(app, 4);
       REQUIRE(fs.write(t, "ram/sample.bin", bytes) == Error::Ok);
     } else
-      REQUIRE(app.service(t, r, true) == Error::Ok);
+      REQUIRE(app.serviceOnPage(t, r, app.currentPage()) == Error::Ok);
     if (kind == Transfer::Kind::Upload) {
       REQUIRE(upload.acknowledged() == 5 &&
               p.captured == std::vector<uint8_t>(5, 42));
@@ -128,7 +128,7 @@ void stopBinary() {
     }
     app.panelResetConfirmed();
     until([&] { return app.pagePrepared(4); });
-    REQUIRE(app.service(transfer, Transfer::writeEeprom(0, bytes), true) ==
+    REQUIRE(app.serviceOnPage(transfer, Transfer::writeEeprom(0, bytes), app.currentPage()) ==
             Error::Ok);
     REQUIRE(app.stop() == Error::Ok);
   }
@@ -146,7 +146,7 @@ int main() {
   Transfer::Request read{Transfer::Kind::ReadEeprom, data, 5};
   app.start();
   until([&] { return app.ready(); });
-  REQUIRE(app.service(transfer, read, false) == Error::Unsafe);
+  REQUIRE(app.serviceOnPage(transfer, read, Global) == Error::Unsafe);
   REQUIRE(app.serviceOnPage(transfer, read, 3) == Error::Unsafe);
   REQUIRE(app.serviceOnPage(transfer, Transfer::readEeprom(0, data, 10), 4) ==
           Error::Invalid);
@@ -162,7 +162,7 @@ int main() {
   until([&] { return app.pagePrepared(4); });
   auto syncCount = p.count("bkcmd=3");
   std::thread worker(
-      [&] { REQUIRE(app.service(transfer, read, true) == Error::Ok); });
+      [&] { REQUIRE(app.serviceOnPage(transfer, read, app.currentPage()) == Error::Ok); });
   until([&] { return p.count("rept 0,5"); });
   REQUIRE(app.serviceOnPage(transfer, read, 4) == Error::Busy);
   p.inject({0, 1});
@@ -170,7 +170,7 @@ int main() {
   REQUIRE(data[1] == 1 && data[4] == 255);
   until([&] { return app.ready(); });
   REQUIRE(p.count("bkcmd=3") == syncCount + 1);
-  REQUIRE(app.service(transfer, read, true) == Error::Timeout);
+  REQUIRE(app.serviceOnPage(transfer, read, app.currentPage()) == Error::Timeout);
   auto before = p.count("bkcmd=2");
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   REQUIRE(!app.ready() && p.count("bkcmd=2") == before);
@@ -214,7 +214,7 @@ int main() {
   app.panelResetConfirmed();
   until([&] { return app.ready(); });
   std::thread cancel(
-      [&] { REQUIRE(app.service(transfer, read, true) == Error::Unsafe); });
+      [&] { REQUIRE(app.serviceOnPage(transfer, read, app.currentPage()) == Error::Unsafe); });
   until([&] { return p.count("rept 0,5") == 3; });
   app.cancelTransfer();
   cancel.join();

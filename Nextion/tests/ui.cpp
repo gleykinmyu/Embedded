@@ -1,8 +1,7 @@
-#include "comp/nexComponents.hpp"
 #include "examples/suite/status.hpp"
 #include "panel.hpp"
-#include "v1/components.hpp"
-using namespace nex::v1;
+#include "nex/components.hpp"
+using namespace nex;
 using App = Application<>;
 struct Screen : Ui {
   std::atomic<int> touched{0}, replaced{0}, closed{0}, lost{0};
@@ -57,8 +56,7 @@ int main() {
   constexpr uint8_t negative[] = {0xff, 0xff, 0xde, 0xff};
   static_assert(Point::fromDrag(negative).x == -1 &&
                 Point::fromDrag(negative).y == -34);
-  sizes<nex::comp::Button<>, nex::comp::Slider<>, nex::comp::Text<>,
-        nex::comp::ListSelect<>>();
+
   sizes<Button<16>, Slider<>, Text<16>, ListSelect<>>();
   // A waveform write may include two complete instructions in one buffer.
   struct Stream : Panel {

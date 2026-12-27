@@ -1,12 +1,12 @@
 #include "panel.hpp"
-#include "v1/components.hpp"
-using namespace nex::v1;
+#include "nex/components.hpp"
+using namespace nex;
 enum class Page : uint8_t { Main = 4, Settings = 6 };
 enum class Control : uint8_t { Reset = 2 };
-template <> struct nex::v1::IdTag<Page> {
+template <> struct nex::IdTag<Page> {
   using type = PageTag;
 };
-template <> struct nex::v1::IdTag<Control> {
+template <> struct nex::IdTag<Control> {
   using type = ComponentTag;
 };
 static_assert(sizeof(PageId) == 1 && sizeof(ComponentId) == 1);

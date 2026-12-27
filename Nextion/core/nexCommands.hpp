@@ -126,7 +126,7 @@ struct AttrRef {
         bool printOperation(TxFrame& tx, Op op) const noexcept;
         bool printCompLexeme(TxFrame& tx, const CompRef& c) const noexcept;
         bool printAttrLexeme(TxFrame& tx, const AttrRef& t) const noexcept;
-        bool printColorConst(TxFrame& tx, Color::std c) const noexcept;
+        bool printColorConst(TxFrame& tx, WireColor::std c) const noexcept;
     };
 
 inline const char* cstr(Command::Status s) noexcept {
@@ -442,7 +442,7 @@ namespace assign {
      */
     class Move final : public Command {
     public:
-        Move(const CompRef& comp, Point from, Point to, uint32_t priority, uint32_t timeMs) noexcept
+        Move(const CompRef& comp, WirePoint from, WirePoint to, uint32_t priority, uint32_t timeMs) noexcept
             : _comp(comp)
             , _from(from)
             , _to(to)
@@ -453,8 +453,8 @@ namespace assign {
 
     private:
         CompRef _comp;
-        Point _from;
-        Point _to;
+        WirePoint _from;
+        WirePoint _to;
         uint32_t _priority;
         uint32_t _timeMs;
     };
@@ -826,22 +826,22 @@ namespace gui {
 
     class ClearScreen final : public Command {
     public:
-        explicit ClearScreen(Color color) noexcept : _color(color) {}
+        explicit ClearScreen(WireColor color) noexcept : _color(color) {}
         bool serialize(TxFrame& tx) const noexcept override;
         NEX_COMMAND_SLOT(ClearScreen)
 
     private:
-        Color _color;
+        WireColor _color;
     };
 
     class Picture final : public Command {
     public:
-        Picture(Point at, PicId pictureId) noexcept : _at(at), _pictureId(pictureId) {}
+        Picture(WirePoint at, PicId pictureId) noexcept : _at(at), _pictureId(pictureId) {}
         bool serialize(TxFrame& tx) const noexcept override;
         NEX_COMMAND_SLOT(Picture)
 
     private:
-        Point _at;
+        WirePoint _at;
         PicId _pictureId;
     };
 
@@ -854,12 +854,12 @@ namespace gui {
         static PictureCrop inPlace(Region region, PicId pictureId) noexcept {
             return PictureCrop(Mode::InPlace, region, pictureId);
         }
-        static PictureCrop inPlace(Point upperLeft, Rect size, PicId pictureId) noexcept {
+        static PictureCrop inPlace(WirePoint upperLeft, Rect size, PicId pictureId) noexcept {
             return inPlace(Region(upperLeft, size), pictureId);
         }
 
         /** `xpic dstX,dstY,w,h,srcX,srcY,picid` — `dst` upper-left on screen; `src` crop in picture (w×h from `src`). */
-        static PictureCrop draw(Point dst, Region src, PicId pictureId) noexcept {
+        static PictureCrop draw(WirePoint dst, Region src, PicId pictureId) noexcept {
             return PictureCrop(Mode::Draw, dst, src, pictureId);
         }
 
@@ -870,7 +870,7 @@ namespace gui {
         Mode _mode;
         /** InPlace: on screen; Draw: crop in picture resource. */
         Region _region;
-        Point _dst;
+        WirePoint _dst;
         PicId _pictureId;
 
         PictureCrop(Mode mode, Region region, PicId pictureId) noexcept
@@ -878,14 +878,14 @@ namespace gui {
             , _region(region)
             , _pictureId(pictureId) {}
 
-        PictureCrop(Mode mode, Point dst, Region src, PicId pictureId) noexcept
+        PictureCrop(Mode mode, WirePoint dst, Region src, PicId pictureId) noexcept
             : _mode(mode)
             , _region(src)
             , _dst(dst)
             , _pictureId(pictureId) {}
     };
 
-    /** `xstr`: `pco`/`bco` — значение 565 (`Color::raw`); текст — в кавычках. */
+    /** `xstr`: `pco`/`bco` — значение 565 (`WireColor::raw`); текст — в кавычках. */
     class TextInRegion final : public Command {
     public:
         /** Запас под префикс `xstr` и числовые поля до quoted-текста. */
@@ -897,7 +897,7 @@ namespace gui {
             ? static_cast<uint16_t>(TxFrame::MAX_PAYLOAD - kCommandOverhead)
             : 0u;
 
-        TextInRegion(Region region, FontId fontId, Color fg, Color bg, HAlign hAlign, VAlign vAlign,
+        TextInRegion(Region region, FontId fontId, WireColor fg, WireColor bg, HAlign hAlign, VAlign vAlign,
             BG fill, const char* contentToken) noexcept
             : _region(region)
             , _fontId(fontId)
@@ -914,8 +914,8 @@ namespace gui {
     private:
         Region _region;
         FontId _fontId;
-        Color _fg;
-        Color _bg;
+        WireColor _fg;
+        WireColor _bg;
         HAlign _hAlign;
         VAlign _vAlign;
         BG _fill;
@@ -926,7 +926,7 @@ namespace gui {
     public:
         enum class Mode : uint8_t { Outline, Fill };
 
-        Rect(Mode mode, Region region, Color color) noexcept
+        Rect(Mode mode, Region region, WireColor color) noexcept
             : _mode(mode)
             , _region(region)
             , _color(color) {}
@@ -937,26 +937,26 @@ namespace gui {
     private:
         Mode _mode;
         Region _region;
-        Color _color;
+        WireColor _color;
     };
 
     class Line final : public Command {
     public:
-        Line(Point from, Point to, Color color) noexcept : _from(from), _to(to), _color(color) {}
+        Line(WirePoint from, WirePoint to, WireColor color) noexcept : _from(from), _to(to), _color(color) {}
         bool serialize(TxFrame& tx) const noexcept override;
         NEX_COMMAND_SLOT(Line)
 
     private:
-        Point _from;
-        Point _to;
-        Color _color;
+        WirePoint _from;
+        WirePoint _to;
+        WireColor _color;
     };
 
     class Circle final : public Command {
     public:
         enum class Kind : uint8_t { Outline, Filled };
 
-        Circle(Kind kind, Point center, uint16_t radius, Color color) noexcept
+        Circle(Kind kind, WirePoint center, uint16_t radius, WireColor color) noexcept
             : _kind(kind)
             , _center(center)
             , _radius(radius)
@@ -967,9 +967,9 @@ namespace gui {
 
     private:
         Kind _kind;
-        Point _center;
+        WirePoint _center;
         uint16_t _radius;
-        Color _color;
+        WireColor _color;
     };
 
 } // namespace gui

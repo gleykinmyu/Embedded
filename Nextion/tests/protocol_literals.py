@@ -1,8 +1,8 @@
-"""Guard v1 dispatch and component keys. Fixtures use independent wire values."""
+"""Guard RC5 dispatch and component keys. Fixtures use independent wire values."""
 from pathlib import Path
 import re
 
-root = Path(__file__).resolve().parents[1] / "v1"
+root = Path(__file__).resolve().parents[1] / "nex"
 checks = {
     "components.hpp": re.compile(r'\b(?:key|set)\s*\(\s*"|\badd\(\s*"[a-z]'),
     "application.hpp": re.compile(
@@ -17,4 +17,4 @@ for name, pattern in checks.items():
     for line, source in enumerate((root / name).read_text(encoding="utf8").splitlines(), 1):
         if pattern.search(source.partition("//")[0]):
             raise SystemExit(f"{name}:{line}: {source.strip()}")
-print("PASS v1 protocol literals")
+print("PASS Nextion protocol literals")
