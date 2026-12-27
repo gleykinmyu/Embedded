@@ -20,8 +20,8 @@ target_link_libraries(controller PRIVATE motion20 Nextion::Event)
 | time20 | Clocks, timestamps and monotonic timers |
 | io20, io20_storage | [Synchronous device transactions](io20/TRANSFERS.md), streams, filesystem interfaces and storage implementations |
 | config20 | Configuration management |
-| job20 | Jobs and delegates. Set EMBEDDED_ETL_INCLUDE to the directory containing etl/delegate.h |
-| task20 | Task primitives. Define TASK20_DESKTOP on the application for desktop tests or provide FreeRTOS |
+| job20 | [Job ownership and completion queues](job20/README.md). Set EMBEDDED_ETL_INCLUDE to the directory containing etl/delegate.h |
+| task20 | [Queues, events and backend setup](task20/README.md). Select `TASK20_DESKTOP` or `TASK20_FREERTOS`. |
 | motion20 | Motion model and fixed-speed calculations |
 | serial20 | Serial ports, buffers and simulator |
 | w25q16 | [Portable W25Q16JV driver](drivers/w25q16/README.md) |
