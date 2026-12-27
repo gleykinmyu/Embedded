@@ -2,6 +2,8 @@
 
 ## 1.0.0-rc5 · software candidate
 
+Added a SlidingText log example with bounded mem20 storage and touch-controlled scrolling.
+
 Breaking change from RC4. Include `nex.hpp` and link `Nextion::Nextion`.
 The application namespace is `nex`. Regenerate typed HMI headers.
 Use `get()` for a checked result and `serviceOnPage()` for exclusive operations.

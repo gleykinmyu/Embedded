@@ -64,3 +64,5 @@
 
 Для проверки обработки ошибок без панели используйте [сервисные тесты](../tests/service.cpp).
 [Обратно к руководству](GUIDE.ru.md).
+
+[Пример SlidingLog на основе SlidingText и mem20](../examples/sliding_log/)

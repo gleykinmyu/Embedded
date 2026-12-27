@@ -63,3 +63,5 @@ Host tests need no physical display. The Suite43
 HMI and QEMU firmware are external test fixtures. On the netduinoplus2 model
 use a simulation build with a 168 MHz SysTick input even if RCC reports HSI.
 Keep the hardware clock configuration separate.
+
+[Пример SlidingLog на основе SlidingText и mem20](examples/sliding_log/)

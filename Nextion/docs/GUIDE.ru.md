@@ -151,3 +151,5 @@ const auto view = copy.view();  // допустимо, пока живёт copy
 При разрыве смотрите `failure.cause`, `failure.page` и `failure.expect`.
 Предыдущая ошибка сохраняется после восстановления до следующего отказа
 или `resetStatistics()`. Для оценки запаса памяти см. [измерения](RC5.ru.md).
+
+[Пример SlidingLog на основе SlidingText и mem20](../examples/sliding_log/)
