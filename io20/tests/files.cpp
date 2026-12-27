@@ -41,6 +41,7 @@ struct BrokenDirectory : io::fs::FatDirectory {
 namespace io::example {
 void roundtrip(io::fs::IVolume&, io::fs::IFile&, io::fs::IDirectory&);
 }
+void testBlockAdapter();
 void formatRam();
 void testFaults();
 void check(io::fs::IVolume& v, io::fs::IVolume& other, io::fs::IFile& f, io::fs::IDirectory& d) {
@@ -150,6 +151,7 @@ void check(io::fs::IVolume& v, io::fs::IVolume& other, io::fs::IFile& f, io::fs:
     assert(v.unmount() == F::Ok);
 }
 int main() {
+    testBlockAdapter();
     formatRam();
     testFaults();
     io::fs::StaticPath<7> exact;
