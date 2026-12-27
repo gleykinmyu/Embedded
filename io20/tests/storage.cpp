@@ -19,6 +19,9 @@ int main() {
     CHECK(store.read("/abc", dst).file == io::fs::Status::NoSpace);
     CHECK(store.read({"/a\0", 3}, dst).file == io::fs::Status::InvalidPath);
     CHECK(store.read("/a.TmP", dst).file == io::fs::Status::InvalidPath);
+    CHECK(store.read("/a.BaK", dst).file == io::fs::Status::InvalidPath);
+    CHECK(store.read("/.tmp", dst).file == io::fs::Status::InvalidPath);
+    CHECK(store.read("/a.tmpx", dst).file == io::fs::Status::NoSpace);
     CHECK(store.read("/x", dst).phase == Phase::Open);
     op.prepareRead(store, std::string_view("/abc", 3), dst);
     CHECK(op.execute().status == storage::Status::Loaded && dst.bytes[0] == 65);

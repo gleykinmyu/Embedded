@@ -6,6 +6,21 @@ namespace io::fs {
 enum class BackupPolicy : std::uint8_t { Remove, Keep };
 enum class SaveVersion : std::uint8_t { Original, Temporary, Backup };
 
+namespace detail {
+inline constexpr std::string_view tempSuffix = ".tmp";
+inline constexpr std::string_view backupSuffix = ".bak";
+inline constexpr auto maxSuffixSize =
+    tempSuffix.size() > backupSuffix.size() ? tempSuffix.size() : backupSuffix.size();
+
+inline constexpr bool reservedSuffix(std::string_view name) noexcept {
+    const auto endsWith = [name](std::string_view suffix) {
+        return name.size() >= suffix.size() &&
+               equalAsciiIgnoreCase(name.substr(name.size() - suffix.size()), suffix);
+    };
+    return endsWith(tempSuffix) || endsWith(backupSuffix);
+}
+} // namespace detail
+
 enum class SavePhase : std::uint8_t { Sync, Close, Rotate, Publish, Cleanup };
 struct SaveDetails {
     SavePhase phase{SavePhase::Sync};
@@ -31,12 +46,16 @@ class SafeSave : private io::detail::Fixed {
         if (!detail::valid(s) || v > SaveVersion::Backup ||
             (s == "/" && v != SaveVersion::Original))
             return Status::InvalidPath;
-        if (s.size() >= dst.capacity() ||
-            dst.capacity() - s.size() < (v == SaveVersion::Original ? 1u : 5u))
+        std::string_view suffix;
+        if (v == SaveVersion::Backup)
+            suffix = detail::backupSuffix;
+        else if (v == SaveVersion::Temporary)
+            suffix = detail::tempSuffix;
+        if (s.size() >= dst.capacity() || dst.capacity() - s.size() <= suffix.size())
             return Status::NoSpace;
         (void)dst.assign(s);
-        if (v != SaveVersion::Original)
-            (void)dst.addSuffix(v == SaveVersion::Backup ? ".bak" : ".tmp");
+        if (!suffix.empty())
+            (void)dst.addSuffix(suffix);
         return Status::Ok;
     }
     [[nodiscard]] bool isActive() const noexcept { return _volume != nullptr; }

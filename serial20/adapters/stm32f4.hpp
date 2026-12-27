@@ -30,12 +30,14 @@ public:
     if (c.dataBits == DataBits::Seven && c.parity == Parity::None)
       return io::Status::Unsupported;
     auto divider = (uint64_t(clockHz) + c.baud / 2) / c.baud;
-    if (divider < 16 || divider > 65535)
+    constexpr uint32_t minDivider = 16; // Oversampling by 16.
+    constexpr uint32_t maxDivider = UINT16_MAX;
+    if (divider < minDivider || divider > maxDivider)
       return io::Status::Unsupported;
-    // Reject more than 2 percent nominal baud error.
-    auto actual = uint32_t(clockHz / divider);
-    if (uint64_t(actual > c.baud ? actual - c.baud : c.baud - actual) * 50 >
-        c.baud)
+    constexpr uint32_t maxBaudErrorPercent = 2;
+    const auto actual = uint32_t(clockHz / divider);
+    const auto error = actual > c.baud ? actual - c.baud : c.baud - actual;
+    if (uint64_t(error) * 100 > uint64_t(c.baud) * maxBaudErrorPercent)
       return io::Status::Unsupported;
     uint32_t cr1 =
         USART_CR1_TE | USART_CR1_RE | USART_CR1_RXNEIE | USART_CR1_UE;

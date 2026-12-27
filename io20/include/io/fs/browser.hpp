@@ -25,20 +25,13 @@ struct IFileFilter {
 };
 class ExtensionFilter final : public IFileFilter {
     std::string_view _ext;
-    static char lower(char c) noexcept { return c >= 'A' && c <= 'Z' ? char(c + 32) : c; }
 
   public:
     explicit ExtensionFilter(std::string_view e) noexcept : _ext(e) {}
     [[nodiscard]] bool accept(const DirEntry &e) const noexcept override {
         if (e.info.type == FileType::Directory)
             return true;
-        auto s = detail::ext(e.name);
-        if (s.size() != _ext.size())
-            return false;
-        for (std::size_t i = 0; i < s.size(); i++)
-            if (lower(s[i]) != lower(_ext[i]))
-                return false;
-        return true;
+        return detail::equalAsciiIgnoreCase(detail::ext(e.name), _ext);
     }
 };
 class FileBrowser : private io::detail::Fixed {

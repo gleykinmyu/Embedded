@@ -9,7 +9,24 @@ using timing::Timeout;
 using Byte = std::uint8_t;
 
 namespace {
-constexpr Byte busy = 1, wel = 2;
+namespace opcode {
+constexpr Byte pageProgram = 0x02;
+constexpr Byte readData = 0x03;
+constexpr Byte readStatus = 0x05;
+constexpr Byte writeEnable = 0x06;
+constexpr Byte sectorErase = 0x20;
+constexpr Byte readId = 0x9f;
+}
+
+constexpr std::array<Byte, 3> jedecId{0xef, 0x40, 0x15};
+constexpr Byte busy = 0x01;
+constexpr Byte wel = 0x02;
+constexpr Byte erasedByte = 0xff;
+constexpr std::size_t verifyBlockSize = 64;
+constexpr misc::Millis readyPollMs = 1;
+constexpr misc::Millis programPollMs = 1;
+constexpr misc::Millis erasePollMs = 5;
+
 constexpr auto command(Byte opcode, std::uint32_t addr) noexcept {
     return std::array<Byte, 4>{opcode, Byte(addr >> 16), Byte(addr >> 8), Byte(addr)};
 }
@@ -21,7 +38,7 @@ Status Flash::begin(Timeout& timer, misc::Millis ms, bool probing) noexcept {
     if (!ms) return Status::Timeout;
     if (!probing && !identified_) return Status::NotReady;
     timer.start(time_.millis(), ms);
-    return ready(timer, 1);
+    return ready(timer, readyPollMs);
 }
 
 Status Flash::send(Timeout timer, io::ITransfer::Segments parts) noexcept {
@@ -33,7 +50,7 @@ Status Flash::send(Timeout timer, io::ITransfer::Segments parts) noexcept {
 }
 
 Status Flash::status(Timeout timer, Byte& flags) noexcept {
-    const Byte op = 0x05;
+    const Byte op = opcode::readStatus;
     const Transfer parts[]{Transfer::write({&op, 1}), Transfer::read({&flags, 1})};
     return send(timer, parts);
 }
@@ -56,17 +73,17 @@ Status Flash::probe(misc::Millis ms) noexcept {
     Timeout timer;
     auto s = begin(timer, ms, true);
     if (s != Status::Ok) return s;
-    const Byte op = 0x9f;
-    std::array<Byte, 3> id{};
+    const Byte op = opcode::readId;
+    std::array<Byte, jedecId.size()> id{};
     const Transfer parts[]{Transfer::write({&op, 1}), Transfer::read(id)};
     s = send(timer, parts);
     if (s != Status::Ok) return s;
-    identified_ = id == std::array<Byte, 3>{0xef, 0x40, 0x15};
+    identified_ = id == jedecId;
     return identified_ ? Status::Ok : Status::Unsupported;
 }
 
 Status Flash::readData(Timeout timer, std::uint32_t address, io::Bytes dst) noexcept {
-    const auto cmd = command(0x03, address);
+    const auto cmd = command(opcode::readData, address);
     const Transfer parts[]{Transfer::write(cmd), Transfer::read(dst)};
     return send(timer, parts);
 }
@@ -80,7 +97,7 @@ Status Flash::read(std::uint32_t address, io::Bytes dst, misc::Millis ms) noexce
 }
 
 Status Flash::enable(Timeout timer) noexcept {
-    const Byte op = 0x06;
+    const Byte op = opcode::writeEnable;
     const Transfer parts[]{Transfer::write({&op, 1})};
     auto s = send(timer, parts);
     if (s != Status::Ok) return s;
@@ -92,14 +109,14 @@ Status Flash::enable(Timeout timer) noexcept {
 
 // An empty expected span denotes a whole erased sector.
 Status Flash::verify(Timeout timer, std::uint32_t address, io::ConstBytes data) noexcept {
-    Byte buffer[64];
+    Byte buffer[verifyBlockSize];
     const auto size = data.empty() ? sectorSize : data.size();
     for (std::size_t pos = 0; pos < size;) {
         const auto n = std::min<std::size_t>(size - pos, sizeof buffer);
         auto s = readData(timer, address + static_cast<std::uint32_t>(pos), {buffer, n});
         if (s != Status::Ok) return s;
         for (std::size_t i = 0; i < n; ++i)
-            if (buffer[i] != (data.empty() ? 0xff : data[pos + i])) return Status::DataError;
+            if (buffer[i] != (data.empty() ? erasedByte : data[pos + i])) return Status::DataError;
         pos += n;
     }
     return timer.timedOut(time_.millis()) ? Status::Timeout : Status::Ok;
@@ -114,11 +131,11 @@ Status Flash::programPage(std::uint32_t address, io::ConstBytes src, misc::Milli
     if (s != Status::Ok) return s;
     s = enable(timer);
     if (s != Status::Ok) return s;
-    const auto cmd = command(0x02, address);
+    const auto cmd = command(opcode::pageProgram, address);
     const Transfer parts[]{Transfer::write(cmd), Transfer::write(src)};
     s = send(timer, parts);
     if (s != Status::Ok) return s;
-    s = ready(timer, 1, true);
+    s = ready(timer, programPollMs, true);
     return s == Status::Ok ? verify(timer, address, src) : s;
 }
 
@@ -130,11 +147,11 @@ Status Flash::eraseSector(std::uint32_t address, misc::Millis ms) noexcept {
     if (s != Status::Ok) return s;
     s = enable(timer);
     if (s != Status::Ok) return s;
-    const auto cmd = command(0x20, address);
+    const auto cmd = command(opcode::sectorErase, address);
     const Transfer parts[]{Transfer::write(cmd)};
     s = send(timer, parts);
     if (s != Status::Ok) return s;
-    s = ready(timer, 5, true);
+    s = ready(timer, erasePollMs, true);
     return s == Status::Ok ? verify(timer, address, {}) : s;
 }
 } // namespace w25q16

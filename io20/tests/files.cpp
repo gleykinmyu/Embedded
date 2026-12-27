@@ -147,11 +147,28 @@ void check(io::fs::IVolume &v, io::fs::IVolume &other, io::fs::IFile &f, io::fs:
 int main() {
     formatRam();
     testFaults();
+    io::fs::StaticPath<7> exact;
+    io::fs::StaticPath<6> shortPath;
+    for (auto version : {io::fs::SaveVersion::Temporary, io::fs::SaveVersion::Backup}) {
+        assert(io::fs::SafeSave::makePath(exact, "/a", version) == F::Ok);
+        assert(exact.view() == (version == io::fs::SaveVersion::Temporary ? "/a.tmp" : "/a.bak"));
+        assert(io::fs::SafeSave::makePath(shortPath, "/a", version) == F::NoSpace);
+    }
     formatRam();
     io::fs::FatVolume a(0), b(1);
     io::fs::FatFile f;
     io::fs::FatDirectory d;
     check(a, b, f, d);
+    assert(a.mount() == F::Ok);
+    io::fs::FileInfo missing{};
+    // The 512 TCHAR buffer also holds the drive prefix and terminator.
+    std::string path = "/absent";
+    while (path.size() < 509)
+        path += "/x";
+    assert(a.stat(path.c_str(), missing) == F::NotFound);
+    path += 'x';
+    assert(a.stat(path.c_str(), missing) == F::InvalidPath);
+    assert(a.unmount() == F::Ok);
 #if IO_OFFSET_BITS == 16
     assert(a.mount() == F::Ok);
     FIL native{};
