@@ -1,85 +1,92 @@
 #include <io/fs/browser.hpp>
 namespace io::fs {
-using F = Status;
-F FileBrowser::peek() noexcept {
+
+Status FileBrowser::peek() noexcept {
     while (!_held) {
-        auto e = _dir.next(_next);
-        if (e != F::Ok) {
-            if (e != F::EndOfDirectory)
+        auto status = _dir.next(_next);
+        if (status != Status::Ok) {
+            if (status != Status::EndOfDirectory)
                 _positioned = false;
-            return e;
+            return status;
         }
         _held = !_filter || _filter->accept(_next);
     }
-    return F::Ok;
+    return Status::Ok;
 }
-F FileBrowser::position(std::size_t i) noexcept {
-    if (!_positioned || i < _index) {
-        auto e = _dir.rewind();
-        if (e != F::Ok)
-            return e;
+
+Status FileBrowser::position(std::size_t targetIndex) noexcept {
+    if (!_positioned || targetIndex < _index) {
+        auto status = _dir.rewind();
+        if (status != Status::Ok)
+            return status;
         _positioned = true;
         _held = false;
         _index = 0;
     }
-    while (_index < i) {
-        auto e = peek();
-        if (e != F::Ok)
-            return e;
+    while (_index < targetIndex) {
+        auto status = peek();
+        if (status != Status::Ok)
+            return status;
         _held = false;
         ++_index;
     }
-    return F::Ok;
+    return Status::Ok;
 }
+
 ScanResult FileBrowser::scan() noexcept {
     if (!isOpen())
-        return {F::NotOpen, 0};
+        return {Status::NotOpen, 0};
     _positioned = false;
-    auto e = position(0);
-    if (e != F::Ok)
-        return {e, 0};
-    while ((e = peek()) == F::Ok) {
+    auto status = position(0);
+    if (status != Status::Ok)
+        return {status, 0};
+    while ((status = peek()) == Status::Ok) {
         if (_index == SIZE_MAX)
-            return {F::OutOfRange, _index};
+            return {Status::OutOfRange, _index};
         _held = false;
         ++_index;
     }
     _positioned = false;
-    return {e == F::EndOfDirectory ? F::Ok : e, _index};
+    return {status == Status::EndOfDirectory ? Status::Ok : status, _index};
 }
-LoadResult FileBrowser::load(Range r) noexcept {
+
+LoadResult FileBrowser::load(Range requested) noexcept {
     if (!isOpen())
-        return {F::NotOpen, {}, false};
-    if (!r.fits(SIZE_MAX))
-        return {F::OutOfRange, {}, false};
-    _last = r;
-    if (_valid && r.first >= _cache.first && r.end() <= _cache.end())
-        return {F::Ok, r, r.end() < _cache.end() || _more};
-    return fill(r);
+        return {Status::NotOpen, {}, false};
+    if (!requested.fits(SIZE_MAX))
+        return {Status::OutOfRange, {}, false};
+    _last = requested;
+    if (_valid && requested.first >= _cache.first && requested.end() <= _cache.end())
+        return {Status::Ok, requested, requested.end() < _cache.end() || _more};
+    return fill(requested);
 }
-LoadResult FileBrowser::fill(Range r) noexcept {
-    _cache = {r.first, 0};
+
+LoadResult FileBrowser::fill(Range requested) noexcept {
+    _cache = {requested.first, 0};
     _valid = _more = false;
-    auto e = position(r.first);
-    std::size_t used = 0;
-    while (e == F::Ok && (e = peek()) == F::Ok) {
-        _more = true;
-        if (_cache.count == r.count)
+    auto status = position(requested.first);
+    std::size_t nameBytesUsed = 0;
+    while (status == Status::Ok) {
+        status = peek();
+        if (status != Status::Ok)
             break;
-        auto n = _next.name.size();
-        if (_cache.count == _entries.size() || n > _names.size() - used) {
-            e = F::NoSpace;
+        _more = true;
+        if (_cache.count == requested.count)
+            break;
+        const auto nameSize = _next.name.size();
+        if (_cache.count == _entries.size() || nameSize > _names.size() - nameBytesUsed) {
+            status = Status::NoSpace;
             break;
         }
-        _entries[_cache.count++] = {_next.info, {used, n}};
-        std::memcpy(_names.data() + used, _next.name.data(), n);
-        used += n;
+        _entries[_cache.count++] = {_next.info, {nameBytesUsed, nameSize}};
+        std::memcpy(_names.data() + nameBytesUsed, _next.name.data(), nameSize);
+        nameBytesUsed += nameSize;
         _held = _more = false;
         ++_index;
     }
-    if (e == F::EndOfDirectory)
-        e = F::Ok;
-    _valid = e == F::Ok || e == F::NoSpace;
-    return {e, _cache, _more};
+    if (status == Status::EndOfDirectory)
+        status = Status::Ok;
+    _valid = status == Status::Ok || status == Status::NoSpace;
+    return {status, _cache, _more};
 }
 } // namespace io::fs

@@ -70,10 +70,28 @@ class IntrusiveList {
 
         reference operator*() const noexcept { return *cast(node_); }
         pointer operator->() const noexcept { return cast(node_); }
-        Iterator& operator++() noexcept { node_ = node_->next_; return *this; }
-        Iterator& operator--() noexcept { node_ = node_->prev_; return *this; }
-        Iterator operator++(int) noexcept { auto old = *this; ++*this; return old; }
-        Iterator operator--(int) noexcept { auto old = *this; --*this; return old; }
+        Iterator& operator++() noexcept
+        {
+            node_ = node_->next_;
+            return *this;
+        }
+        Iterator& operator--() noexcept
+        {
+            node_ = node_->prev_;
+            return *this;
+        }
+        Iterator operator++(int) noexcept
+        {
+            auto old = *this;
+            ++*this;
+            return old;
+        }
+        Iterator operator--(int) noexcept
+        {
+            auto old = *this;
+            --*this;
+            return old;
+        }
         bool operator==(const Iterator&) const = default;
     };
 

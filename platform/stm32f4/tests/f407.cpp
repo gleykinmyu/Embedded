@@ -4,7 +4,7 @@
 #include <w25q16/w25q16.hpp>
 
 namespace gpio = stm32f4::gpio;
-constexpr gpio::Pin selectFlash{GPIOA_BASE, 15, true};
+constexpr gpio::Pin selectFlash{GPIOA_BASE, 15, gpio::ActiveLow};
 constexpr std::array lines{gpio::Pin{GPIOB_BASE, 3}, gpio::Pin{GPIOB_BASE, 4},
                            gpio::Pin{GPIOB_BASE, 5}};
 constexpr GPIO_InitTypeDef spiPins{0, GPIO_MODE_AF_PP, GPIO_NOPULL,

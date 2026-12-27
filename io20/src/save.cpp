@@ -1,110 +1,125 @@
 #include <io/fs/save.hpp>
 namespace io::fs {
-using F = Status;
-using V = SaveVersion;
-F SafeSave::begin(IVolume &v, const char *p, OpenMode m, BackupPolicy policy) noexcept {
-    _published = false;
-    if ((m != OpenMode::CreateNew && m != OpenMode::CreateAlways) || policy > BackupPolicy::Keep ||
-        &_original == &_work)
-        return F::InvalidArgument;
-    if (isActive() || _file.isOpen())
-        return F::Busy;
-    if (!p)
-        return F::InvalidPath;
-    auto e = makePath(_original, p, V::Original);
-    if (e != F::Ok)
-        return e;
-    e = makePath(_work, _original.view(), V::Backup);
-    if (e != F::Ok)
-        return e;
+namespace {
+Status rotateOriginal(IVolume &volume, const char *original, const char *backup) noexcept {
     FileInfo info;
-    e = v.stat(_original.c_str(), info);
-    _existing = e == F::Ok;
-    if (!_existing && e != F::NotFound)
-        return e;
-    if (_existing && (m == OpenMode::CreateNew || info.type != FileType::File))
-        return F::AlreadyExists;
-    e = v.stat(_work.c_str(), info);
-    if (e == F::Ok) {
+    auto status = volume.stat(original, info);
+    if (status != Status::Ok)
+        return status;
+    if (info.type != FileType::File)
+        return Status::InvalidPath;
+
+    status = volume.stat(backup, info);
+    if (status == Status::Ok) {
+        if (info.type != FileType::File)
+            return Status::AlreadyExists;
+        status = volume.remove(backup);
+        if (status != Status::Ok)
+            return status;
+    } else if (status != Status::NotFound) {
+        return status;
+    }
+    return volume.rename(original, backup);
+}
+} // namespace
+
+Status SafeSave::begin(IVolume &volume, const char *path, OpenMode mode, BackupPolicy policy) noexcept {
+    _published = false;
+    if ((mode != OpenMode::CreateNew && mode != OpenMode::CreateAlways) || policy > BackupPolicy::Keep ||
+        &_original == &_work)
+        return Status::InvalidArgument;
+    if (isActive() || _file.isOpen())
+        return Status::Busy;
+    if (!path)
+        return Status::InvalidPath;
+    auto status = makePath(_original, path, SaveVersion::Original);
+    if (status != Status::Ok)
+        return status;
+    status = makePath(_work, _original.view(), SaveVersion::Backup);
+    if (status != Status::Ok)
+        return status;
+    FileInfo info;
+    status = volume.stat(_original.c_str(), info);
+    _existing = status == Status::Ok;
+    if (!_existing && status != Status::NotFound)
+        return status;
+    if (_existing && (mode == OpenMode::CreateNew || info.type != FileType::File))
+        return Status::AlreadyExists;
+    status = volume.stat(_work.c_str(), info);
+    if (status == Status::Ok) {
         if (!_existing || info.type != FileType::File)
-            return F::AlreadyExists;
-    } else if (e != F::NotFound)
-        return e;
-    e = _file.open(v, version(V::Temporary), FileAccess::Write, OpenMode::CreateNew);
-    if (e == F::Ok) {
-        _volume = &v;
-        _mode = m;
+            return Status::AlreadyExists;
+    } else if (status != Status::NotFound)
+        return status;
+    status = _file.open(volume, version(SaveVersion::Temporary), FileAccess::Write, OpenMode::CreateNew);
+    if (status == Status::Ok) {
+        _volume = &volume;
+        _mode = mode;
         _policy = policy;
     }
-    return e;
+    return status;
 }
-F SafeSave::cancel() noexcept {
+
+Status SafeSave::cancel() noexcept {
     if (!_volume)
-        return F::Ok;
-    auto e = _file.isOpen() ? _file.close() : F::Ok;
-    auto cleanup = _volume->remove(version(V::Temporary));
+        return Status::Ok;
+    auto status = _file.isOpen() ? _file.close() : Status::Ok;
+    auto cleanup = _volume->remove(version(SaveVersion::Temporary));
     _volume = nullptr;
-    return e == F::Ok ? cleanup : e;
+    return status == Status::Ok ? cleanup : status;
 }
-F SafeSave::commit() noexcept {
+
+Status SafeSave::commit() noexcept {
     SaveDetails details;
     return commit(details);
 }
-F SafeSave::commit(SaveDetails &details) noexcept {
+
+Status SafeSave::commit(SaveDetails &details) noexcept {
     details = {};
     if (!_volume)
-        return F::NotOpen;
-    auto &v = *_volume;
-    auto sync = details.sync = _file.sync();
-    auto e = _file.close();
-    if (sync != io::Status::Ok || e != F::Ok) {
+        return Status::NotOpen;
+    auto &volume = *_volume;
+    details.sync = _file.sync();
+    auto status = _file.close();
+    if (details.sync != io::Status::Ok || status != Status::Ok) {
         details.cleanup = cancel();
-        if (sync == io::Status::Ok) {
+        if (details.sync == io::Status::Ok) {
             details.phase = SavePhase::Close;
-            return e;
+            return status;
         }
-        if (e != F::Ok)
-            details.cleanup = e;
-        return sync == io::Status::NoSpace ? F::NoSpace : F::IoError;
+        if (status != Status::Ok)
+            details.cleanup = status;
+        return details.sync == io::Status::NoSpace ? Status::NoSpace : Status::IoError;
     }
     const auto original = _original.c_str();
-    bool rotate = _mode == OpenMode::CreateAlways && _existing;
+    const bool rotate = _mode == OpenMode::CreateAlways && _existing;
     details.phase = SavePhase::Rotate;
     if (rotate) {
-        FileInfo info;
-        e = v.stat(original, info);
-        if (e == F::Ok && info.type != FileType::File)
-            e = F::InvalidPath;
-        if (e == F::Ok) {
-            auto bak = version(V::Backup);
-            e = v.stat(bak, info);
-            if (e == F::Ok)
-                e = info.type == FileType::File ? v.remove(bak) : F::AlreadyExists;
-            else if (e == F::NotFound)
-                e = F::Ok;
-            if (e == F::Ok)
-                e = v.rename(original, bak);
-        }
-        if (e != F::Ok) {
+        status = rotateOriginal(volume, original, version(SaveVersion::Backup));
+        if (status != Status::Ok) {
             details.cleanup = cancel();
-            return e;
+            return status;
         }
     }
     details.phase = SavePhase::Publish;
-    e = v.rename(version(V::Temporary), original);
-    if (e != F::Ok) {
+    status = volume.rename(version(SaveVersion::Temporary), original);
+    if (status != Status::Ok) {
         // If restoration fails, both surviving versions belong to recovery.
-        if (rotate && (details.cleanup = v.rename(version(V::Backup), original)) != F::Ok)
-            _volume = nullptr;
-        else
-            details.cleanup = cancel();
-        return e;
+        if (rotate) {
+            details.cleanup = volume.rename(version(SaveVersion::Backup), original);
+            if (details.cleanup != Status::Ok) {
+                _volume = nullptr;
+                return status;
+            }
+        }
+        details.cleanup = cancel();
+        return status;
     }
     _volume = nullptr;
     _published = true;
     if (rotate && _policy == BackupPolicy::Remove) {
         details.phase = SavePhase::Cleanup;
-        details.cleanup = v.remove(version(V::Backup));
+        details.cleanup = volume.remove(version(SaveVersion::Backup));
     }
     return details.cleanup;
 }

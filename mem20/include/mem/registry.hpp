@@ -179,8 +179,18 @@ public:
         Iterator() noexcept = default;
         reference operator*() const noexcept { return *owner_->tryAt(index_); }
         pointer operator->() const noexcept { return owner_->tryAt(index_); }
-        Iterator& operator++() noexcept { ++index_; skip(); return *this; }
-        Iterator operator++(int) noexcept { auto old = *this; ++*this; return old; }
+        Iterator& operator++() noexcept
+        {
+            ++index_;
+            skip();
+            return *this;
+        }
+        Iterator operator++(int) noexcept
+        {
+            auto old = *this;
+            ++*this;
+            return old;
+        }
         bool operator==(const Iterator&) const = default;
         [[nodiscard]] size_type index() const noexcept { return index_; }
     };

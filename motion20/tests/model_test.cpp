@@ -235,6 +235,10 @@ void fixedSpeedFeedback()
     CHECK(!drives.updateRpm(d, bad));
     CHECK(state.position.values[1] == -230 && state.speed.quality[1] == Q::Invalid);
     CHECK(rpm.values[0] == -1300 && rpm.quality[0] == Q::Measured);
+    CHECK(drives.setDiagnostics(d, {.offline = true, .fault = false}));
+    CHECK(drives.state().driveOffline[d.value] && !drives.state().driveFault[d.value]);
+    CHECK(drives.setDiagnostics(d, {.offline = false, .fault = true}));
+    CHECK(!drives.state().driveOffline[d.value] && drives.state().driveFault[d.value]);
     CHECK(drives.updateDiagnostics(d, true, true));
     CHECK(drives.updateRpm(d, {-1300, Q::Invalid}));
     CHECK(rpm.quality[0] == Q::Invalid && rpm.values[0] == -1300);
