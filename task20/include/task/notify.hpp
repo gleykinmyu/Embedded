@@ -7,6 +7,7 @@ class Notify {
 
 public:
   constexpr Notify() = default;
+  // Copies of Notify borrow the same target. Keep it alive at a stable address.
   template <class T, void (T::*Method)() noexcept>
   static constexpr Notify bind(T &target) noexcept {
     Notify n;

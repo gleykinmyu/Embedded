@@ -17,6 +17,8 @@ protected:
   ~IJobQueue() = default;
 };
 
+// For completions, Required must cover all jobs that can return before the
+// owner drains this queue, across all producers. See job20/README.md.
 template <template <class, std::size_t> class Queue, std::size_t N,
           std::size_t Required = 1>
 class Adapter final : public IJobQueue {
@@ -41,6 +43,7 @@ protected:
 public:
   IJob(const IJob &) = delete;
   IJob &operator=(const IJob &) = delete;
+  // The owner serializes busy(), submit() and finish() for this job.
   [[nodiscard]] bool busy() const { return _busy; }
   [[nodiscard]] bool submit() {
     if (_busy)
@@ -51,11 +54,13 @@ public:
     _busy = false;
     return false;
   }
+  // Worker only, once per accepted job. Losing a completion is fatal.
   void run() {
     execute();
     if (!_completed.tryPush(*this))
       std::abort();
   }
+  // Owner only, after dequeue. The job stays busy throughout the callback.
   void finish() {
     onCompleted();
     _busy = false;
@@ -69,6 +74,7 @@ public:
                 std::is_default_constructible_v<Result> &&
                 std::is_assignable_v<Result &, Result>);
   using Callback = etl::delegate<void(const Result &)>;
+  // The operation and delegate target must outlive all outstanding work.
   Job(const Operation &op, IJobQueue &e, IJobQueue &c, Callback cb)
       : IJob(e, c), _operation(op), _callback(cb) {
     if (!_callback.is_valid())

@@ -43,6 +43,8 @@ public:
 #ifdef TASK20_FREERTOS
   ~Queue() { vQueueDelete(_handle); }
 #endif
+  // Copies the payload. On success the producer invokes the notifier
+  // after insertion, so the item may already have been consumed.
   bool push(const T &value) {
 #ifdef TASK20_FREERTOS
     if (xQueueSend(_handle, std::addressof(value), 0) != pdTRUE)

@@ -30,6 +30,8 @@ constexpr std::uint64_t ticks(std::uint32_t ms, std::uint32_t hz,
 }
 } // namespace detail
 
+// One receiver consumes all pending bits per wait. Repeated bits coalesce.
+// Reserve a dedicated notification index for this receiver on FreeRTOS.
 template <class Event, unsigned Index = 0> class Events {
   static_assert(std::is_enum_v<Event> &&
                 !std::is_convertible_v<Event, std::uint32_t>);
