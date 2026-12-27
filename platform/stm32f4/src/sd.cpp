@@ -14,7 +14,9 @@ constexpr std::uint32_t kStateShift = 9;
 constexpr std::uint32_t kStateMask = 0xf;
 constexpr std::uint32_t kRcaShift = 16;
 
-Status classify(HAL_StatusTypeDef rc, std::uint32_t error) noexcept {
+} // namespace
+
+Status Device::classify(HAL_StatusTypeDef rc, std::uint32_t error) noexcept {
     if (rc == HAL_TIMEOUT ||
         (error & (HAL_SD_ERROR_TIMEOUT | HAL_SD_ERROR_CMD_RSP_TIMEOUT | HAL_SD_ERROR_DATA_TIMEOUT)))
         return Status::Timeout;
@@ -23,26 +25,12 @@ Status classify(HAL_StatusTypeDef rc, std::uint32_t error) noexcept {
         return Status::DataError;
     return Status::IoError;
 }
-} // namespace
 
 extern "C" std::uint32_t embedded_sd_cmd55(SDIO_TypeDef* port, std::uint32_t argument) {
     if (initBudget && initBudget->timedOut(HAL_GetTick()))
         return HAL_SD_ERROR_TIMEOUT;
     return SDMMC_CmdAppCommand(port, argument);
 }
-
-struct Device::Operation {
-    bool widthProbe{};
-    Phase phase;
-    misc::Millis start;
-    timing::Timeout budget;
-    io::block::Address first;
-    std::uint32_t count;
-    Operation(Phase p, misc::Millis timeout, io::block::Address address = 0,
-              std::uint32_t blocks = 0) noexcept
-        : phase(p), start(HAL_GetTick()), budget(start, timeout), first(address), count(blocks) {}
-    misc::Millis remaining() const noexcept { return budget.remaining(HAL_GetTick()); }
-};
 
 io::Result<io::block::Layout> Device::layout() const noexcept {
     if (state_ != State::Ready)
@@ -119,7 +107,7 @@ Status Device::selectWidth(Operation& op) noexcept {
         const auto left = op.remaining();
         if (!left)
             return fail(op, Status::Timeout);
-        return transfer(Phase::Read, 0, data, kSector, left, wide);
+        return transfer(Phase::Read, 0, data, kSector, left, wide ? Probe::Wide : Probe::Narrow);
     };
     status = probe(reference);
     if (status != Status::Ok)
@@ -241,7 +229,7 @@ Status Device::sync(misc::Millis timeout) noexcept {
 }
 
 Status Device::transfer(Phase phase, io::block::Address first, std::uint8_t* data,
-                        std::size_t bytes, misc::Millis timeout, bool widthProbe) noexcept {
+                        std::size_t bytes, misc::Millis timeout, Probe probe) noexcept {
     if (timeout > kMaxTimeout || !bytes || bytes % kSector)
         return Status::InvalidArgument;
     if (state_ != State::Ready)
@@ -255,7 +243,11 @@ Status Device::transfer(Phase phase, io::block::Address first, std::uint8_t* dat
     if (!timeout)
         return Status::Timeout;
     Operation op{phase, timeout, first, static_cast<std::uint32_t>(blocks)};
-    op.widthProbe = widthProbe;
+    op.widthProbe = probe == Probe::Wide;
+    // Width selection interleaves SCR polling and sector probes. Keep the
+    // existing polling sequence intact until the final width is established.
+    if (dma_ && probe == Probe::None)
+        return runDma_(*this, op, data);
     const auto rc = phase == Phase::Read
                         ? HAL_SD_ReadBlocks(&handle_, data, first, op.count, timeout)
                         : HAL_SD_WriteBlocks(&handle_, data, first, op.count, timeout);

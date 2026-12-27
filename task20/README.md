@@ -74,8 +74,16 @@ Device transactions reject indefinite waits.
 ## Backend setup
 
 Link `task20` and select exactly one definition consistently across the
-application. Use these APIs from thread or task context. ISR handoff belongs
-in the platform driver.
+application. Use the ordinary APIs from thread or task context. For an ISR
+use only Events::notifyFromISR, signalFromISR<Bit> or a callback built with
+notifierFromISR<Bit>(). The callback type is still Notify, so the caller
+must keep task and ISR callbacks separate. Bind the receiving task before
+enabling IRQs. Use only FreeRTOS syscall-safe IRQ priorities. On Desktop
+the ISR methods simulate delivery from an ordinary thread.
+
+waitForNotification(ms) consumes all flags on the selected index. Reserve a
+separate index for a synchronous driver using this helper. Never share that
+index with application events.
 
 | Backend | Integration |
 | --- | --- |
