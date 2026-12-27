@@ -133,11 +133,15 @@ enum class Done : uint32_t { Transfer = 1 };
 using Events = task::Events<Done, 1>;
 static Events done;
 alignas(16) static uint8_t buffer[4096]; // place in SRAM1/2
-static Dma dma(buffer,
-    Dma::Wait::create<Events, &Events::waitForNotification>(done),
-    Dma::Notify::create<Events, &Events::signalFromISR<Done::Transfer>>(done));
+static auto dma = Dma::bind<Done::Transfer>(buffer, done);
 static Device card(hsd, WidthPolicy::Automatic, dma);
 ```
+
+The factory borrows the event receiver. The constructor taking two ETL
+delegates remains available to projects with a different scheduler.
+The driver has no GPIO or card-detect dependency. A board using removable
+media must invalidate its media generation on removal, debounce insertion
+and request a remount from task context.
 
 Set configTASK_NOTIFICATION_ARRAY_ENTRIES >= 2 across the complete kernel
 and application. Bind done to the owning task before enabling interrupts.

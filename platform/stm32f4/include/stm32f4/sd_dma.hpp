@@ -12,6 +12,12 @@ public:
     using Notify = etl::delegate<void()>;
     explicit Dma(io::Bytes buffer, Wait wait = {}, Notify notifyFromISR = {}) noexcept
         : buffer_(buffer), wait_(wait), notify_(notifyFromISR) {}
+    // Borrow one dedicated notification index. No task20 dependency here.
+    template<auto Bit, class Events>
+    static Dma bind(io::Bytes buffer, Events& events) noexcept {
+        return Dma(buffer, Wait::create<Events, &Events::waitForNotification>(events),
+                   Notify::create<Events, &Events::template signalFromISR<Bit>>(events));
+    }
     void readCompleteFromISR() noexcept;
     void writeCompleteFromISR() noexcept;
     void errorFromISR() noexcept;
