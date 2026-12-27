@@ -3,7 +3,7 @@
 [Русская версия](README.ru.md)
 
 Start in the repository root with CMake 3.20+ and a C++20 toolchain supporting
-`std::barrier`. These programs use an in-memory UART, model data and desktop
+`std::barrier`. These programs use in-memory UART and SPI devices, model data and desktop
 threads. They do not open a physical port or drive equipment.
 
 ```sh
@@ -12,12 +12,13 @@ cmake --build build/basic -j 2
 ctest --test-dir build/basic --output-on-failure
 ```
 
-Six tests should pass. On Linux with Make or Ninja, run
+Seven tests should pass. On Linux with Make or Ninja, run
 `./build/basic/page_query` to see `sendme + FF FF FF`. For a multi-configuration
 generator use `--config Release` when building and `-C Release` with CTest.
 
 | Target | What to look for |
 |---|---|
+| [flash_read](flash_read.cpp) | Probe the W25Q16JV over a simulated SPI device and read `DATA` at address zero. The tick counter wraps during identification. |
 | [deadlines](deadlines.cpp) | mem20 builds three delays. time20 fires them once at 10, 20 and 30 ms across a 32-bit tick rollover. |
 | [clock_loop](../time20/examples/loop.cpp) | Convert a monotonically increasing counter to calendar seconds. |
 | [loopback](../serial20/examples/console.cpp) | A six-byte message crosses a four-byte transmit buffer. Advance by the reported byte count. |
@@ -38,7 +39,7 @@ cmake --build build/all -j 2
 ctest --test-dir build/all --output-on-failure
 ```
 
-Expect eight tests. If you already have ETL, skip the Git commands and set
+Expect nine tests. If you already have ETL, skip the Git commands and set
 `EMBEDDED_ETL_INCLUDE` to the directory containing `etl/delegate.h`.
 
 * [jobs](../task20/examples/jobs.cpp) submits work from two owners and checks

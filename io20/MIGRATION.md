@@ -1,5 +1,16 @@
 # Migrating io20 consumers
 
+## Device transactions and timeouts
+
+Link `io20` for the configured SPI and I2C contracts. With manual include
+paths add `io20/include`, `misc20/include` and `time20/include`. The latter
+provides the common limit used by `ITransfer::kMaxTimeout`.
+
+Audit callers that pass `UINT32_MAX` or durations above `0x3fffffff` ms.
+Transactions reject these values before bus access. A direct timer start
+clamps them. Zero permits immediate completion only. See the
+[transaction contract](TRANSFERS.md) and [timeout migration notes](../README.md#millisecond-timeouts).
+
 ## Byte streams and io::Result
 
 Link the existing CMake targets as before. Direct include-path builds using
@@ -23,6 +34,8 @@ valid bytes alongside EndOfStream. A short write can report WouldBlock.
 Advance by the transferred count before deciding whether to retry.
 
 ```cpp
+#include <io/stream.hpp>
+
 io::Status sendStep(io::IByteWriter& port, io::ConstBytes& pending) noexcept {
     if (pending.empty()) return io::Status::Ok;
     const auto r = port.write(pending);

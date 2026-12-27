@@ -15,6 +15,10 @@ io::Status inspect(io::ISpiDevice& spi, misc::TimeFunctions time, io::Bytes head
 }
 ```
 
+Run [flash_read](../../examples/flash_read.cpp) with the [host examples](../../examples/README.md)
+to exercise this sequence without a board. For STM32F407 see the
+[GPIO and SPI setup](../../platform/stm32f4/README.md).
+
 Keep a single instance for normal use. Call probe after power-up, replacement
 or bus recovery. It waits for readiness and checks JEDEC EF 40 15. Failed
 probes invalidate the previous identification. The driver assumes ordinary

@@ -32,6 +32,19 @@ For the HMI generator run `python3 Nextion/syncHMI/hmi2config.py --help`. Supply
 
 See the [io20 migration guide](io20/MIGRATION.md) for the new result fields, filesystem namespaces and include paths.
 
+## Updating an application
+
+1. Pin the Embedded revision in the application and rebuild all modules
+   together. Check [io20 migration](io20/MIGRATION.md) for renamed headers
+   and result fields. Link `io20_storage` when using FileBrowser or SafeSave.
+2. Set the ETL include path before adding Embedded if the application uses
+   jobs. Select the same task backend across all translation units.
+3. Review timeout limits below. Run the [host examples](examples/README.md)
+   and the consuming project's tests. For a first SPI check, compare
+   [flash_read](examples/flash_read.cpp) with the board's configured device.
+4. On the target, check pin polarity, the HAL tick source and peripheral
+   recovery before enabling writes. Keep the SPI handle under one owner.
+
 ## Millisecond timeouts
 
 `timing::Timeout` and its Nextion alias `nex::MsTimer` occupy four bytes.
@@ -54,7 +67,12 @@ cmake --build build/host
 ctest --test-dir build/host --output-on-failure
 ```
 
-For standalone tests configure misc20, mem20, time20, motion20, serial20 or Nextion as the source directory. See [CI](.github/workflows/host.yml) for the full commands and ETL revision.
+The [CI workflow](.github/workflows/host.yml) runs Linux GCC and Clang,
+Windows host tests and examples, and [ARM link checks](tests/arm/README.md).
+Windows includes the HostVolume storage and ConfigManager tests when ETL
+is enabled. The ARM checks do not run firmware on a board.
+
+For standalone tests configure misc20, mem20, time20, motion20, serial20 or Nextion as the source directory.
 
 ## Licensing
 
