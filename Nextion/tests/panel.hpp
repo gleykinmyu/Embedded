@@ -107,11 +107,14 @@ struct Panel : TestStream {
     n = std::min({n, size_t(budget.load()), size_t(1 + seed % 20)});
     budget -= int(n);
     partial.append(reinterpret_cast<const char *>(p), n);
-    if (partial.size() >= 3 &&
-        partial.substr(partial.size() - 3) == std::string(3, char(255))) {
-      auto s = partial.substr(0, partial.size() - 3);
-      partial.clear();
-      execute(s);
+    // A waveform sample and the following page probe can share a UART write.
+    for (;;) {
+      const auto end = partial.find("\xff\xff\xff");
+      if (end == std::string::npos)
+        break;
+      auto command = partial.substr(0, end);
+      partial.erase(0, end + 3);
+      execute(command);
     }
     return n;
   }
