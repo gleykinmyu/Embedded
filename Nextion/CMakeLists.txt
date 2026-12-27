@@ -23,11 +23,20 @@ set_target_properties(nextion PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED Y
 target_include_directories(nextion PUBLIC .)
 target_compile_options(nextion PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-pedantic-errors>)
 foreach(dep IN ITEMS misc20 mem20 io20 time20 serial20)
+    # Embedded exports include paths and configuration through its targets.
+    # A standalone Nextion build can also use sibling headers directly.
+    if(TARGET ${dep})
+        target_link_libraries(nextion PUBLIC ${dep})
+        continue()
+    endif()
     set(headers "${CMAKE_CURRENT_SOURCE_DIR}/../${dep}/include")
     if(NOT IS_DIRECTORY "${headers}")
         message(FATAL_ERROR "Nextion requires ${dep} at ${headers}")
     endif()
     target_include_directories(nextion PUBLIC "${headers}")
+    if(dep STREQUAL "time20" AND TIME20_TIMESTAMP64)
+        target_compile_definitions(nextion PUBLIC TIME20_TIMESTAMP64)
+    endif()
 endforeach()
 add_library(Nextion::Event ALIAS nextion)
 
