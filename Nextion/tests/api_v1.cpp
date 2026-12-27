@@ -7,6 +7,8 @@
 namespace {
 using namespace nex::v1;
 using App = Application<>;
+static_assert(std::is_convertible_v<const String<8>&, View>);
+static_assert(!std::is_convertible_v<String<8>&&, View>);
 static_assert(std::is_same_v<nex::wire::Port, serial::IPort>);
 static_assert(std::is_constructible_v<App, serial::IPort &, Ui &>);
 using Work = void (*)(void *);

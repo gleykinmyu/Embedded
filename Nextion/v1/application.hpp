@@ -157,6 +157,12 @@ class Application final : public Port, public SystemApi<Application<C>> {
       return limit;
     return C::stallMs + drainMs + 1u;
   }
+  // Both public readers hold mutex. Avoid recursively taking it.
+  void refreshStatistics() {
+    stats.uptimeMs = C::now() - startedAt;
+    stats.fifoPeak = fifo.peak;
+    stats.eventPeak = events.peak;
+  }
   void note(Error e) {
     if (e == Error::Ok || e == Error::Sent || e == Error::Disconnected ||
         e == Error::Stopped)
@@ -1003,13 +1009,12 @@ public:
   };
   ProtocolSnapshot protocolSnapshot() {
     os::Lock l(mutex);
+    refreshStatistics();
     return {stats, lastFailure, page, uint8_t(phase), running, online, prepared};
   }
   Statistics statistics() {
     os::Lock l(mutex);
-    stats.uptimeMs = C::now() - startedAt;
-    stats.fifoPeak = fifo.peak;
-    stats.eventPeak = events.peak;
+    refreshStatistics();
     return stats;
   }
   void resetStatistics() {

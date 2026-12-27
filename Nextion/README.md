@@ -1,5 +1,7 @@
 # Nextion with Embedded C++20
 
+[Руководство на русском](docs/GUIDE.ru.md) · [Компоненты](docs/COMPONENTS.ru.md) · [Примеры](examples/quickstart/) · [Аудит и память RC4](docs/RC4.ru.md) · [Changes](CHANGELOG.md)
+
 Start with [page_query](../examples/page_query.cpp). It sends a page query through
 a simulated UART and verifies the bytes on the wire. From the repository root:
 
