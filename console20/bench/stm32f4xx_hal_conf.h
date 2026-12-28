@@ -13,3 +13,8 @@
 #include "stm32f4xx_hal_gpio.h"
 #include "stm32f4xx_hal_cortex.h"
 #include "stm32f4xx_hal_pcd.h"
+
+#ifdef SINGLE_LOADER
+#define HAL_FLASH_MODULE_ENABLED
+#include "stm32f4xx_hal_flash.h"
+#endif

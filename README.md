@@ -23,6 +23,7 @@ target_link_libraries(controller PRIVATE motion20 Nextion::Nextion)
 | job20 | [Job ownership and completion queues](job20/README.md). Set EMBEDDED_ETL_INCLUDE to the directory containing etl/delegate.h |
 | task20 | [Queues, events and backend setup](task20/README.md). Select `TASK20_DESKTOP` or `TASK20_FREERTOS`. |
 | motion20 | Motion model and fixed-speed calculations |
+| boot20 | [Single-slot boot policy and stream loader](boot20/README.md) |
 | console20 | [Bounded service console](console20/README.md) over io::IByteStream |
 | serial20 | Serial ports, buffers and simulator |
 | modbus20 | [RTU slave, typed banks, UTF-8 and optional WB Fast Modbus](modbus20/README.md) · [v0.2.0 Hardware Preview](modbus20/RELEASE.md) |

@@ -3,6 +3,7 @@ param(
     [switch]$Flash,
     [switch]$NoLto,
     [switch]$RamTrial,
+    [ValidateSet('App','Loader')][string]$Single,
     $Ecc = "../../../svcUpdateECC",
     $Trial = "../../../svcTrial",
     $Bin = "$PSScriptRoot/../../../arm-io20/bin",
@@ -43,12 +44,24 @@ try {
     )
     $ld = 'ram.ld'
     $main = 'main.cpp'
-    if ($RamTrial) {
+    if ($Single) {
+        if (!$Flash -or $RamTrial) { throw 'Single requires -Flash and excludes -RamTrial' }
+        $out = "$out/single"
+        if ($Single -eq 'App') { $out += '/app' }
+        New-Item -ItemType Directory -Force $out | Out-Null
+    }
+    if ($RamTrial -or $Single -eq 'Loader') {
+        if ($RamTrial) {
         if ($Flash) { throw 'Trial loader is SRAM-only' }
         $out = "$out/trial"
         New-Item -ItemType Directory -Force $out | Out-Null
         $main = 'update/receiver.cpp'
         $ld = 'update/receiver.ld'
+        } else {
+            $main = 'single/loader.cpp'
+            $flags += @("-I$out", '-I../../boot20/include', '-DSINGLE_LOADER')
+            $sources += @("$hal/Src/stm32f4xx_hal_flash.c","$hal/Src/stm32f4xx_hal_flash_ex.c")
+        }
         $tls = "$Cube/Middlewares/Third_Party/mbedTLS"
         $flags += @("-I$Ecc", "-I$Trial", "-I$tls/include", '-DuECC_SUPPORTS_secp160r1=0',
                     '-DuECC_SUPPORTS_secp192r1=0', '-DuECC_SUPPORTS_secp224r1=0',
@@ -56,7 +69,7 @@ try {
         $sources += @("$Ecc/uECC.c", "$tls/library/sha256.c", "$tls/library/platform_util.c")
     }
     if ($Flash) {
-        $ld = 'flash.ld'
+        $ld = if ($Single) { "single/$Single.ld" } else { 'flash.ld' }
         $flags += '-DBENCH_FLASH'
     }
 
@@ -83,10 +96,10 @@ try {
         }
     }
     $image = [IO.File]::ReadAllBytes((Resolve-Path "$out/bench.bin").Path)
-    $base = if ($Flash) { 0x08000000 } elseif ($RamTrial) { 0x20010000 } else { 0x20000000 }
+    $base = if ($Single -eq "App") { 0x08020000 } elseif ($Flash) { 0x08000000 } elseif ($RamTrial) { 0x20010000 } else { 0x20000000 }
     $offset = $symbols.vectors - $base
     if ($symbols.Count -ne 5 -or $offset -lt 0 -or ($offset % 512) -or
-        ($Flash -and ($offset -ne 0 -or $image.Length -gt 16384)) -or
+        ($Flash -and ($offset -ne 0 -or $image.Length -gt 16384 -and !$Single)) -or
         [BitConverter]::ToUInt32($image, $offset) -ne 0x20020000) {
         throw 'Invalid image layout or incomplete symbol table'
     }
