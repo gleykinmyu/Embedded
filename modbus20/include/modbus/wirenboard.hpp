@@ -3,6 +3,12 @@
 #include <array>
 #include <string_view>
 #include <cstdio>
+#ifdef __AVR__
+#include <avr/pgmspace.h>
+#define MODBUS_WB_FLASH(literal) modbus::WbText::flash(PSTR(literal), sizeof(literal) - 1)
+#else
+#define MODBUS_WB_FLASH(literal) modbus::WbText(literal)
+#endif
 
 namespace modbus {
 struct WbVersion {
@@ -13,12 +19,54 @@ struct WbVersion {
                uint8_t(suffix < 0 ? -1 - int(suffix) : int(suffix) + 128);
     }
 };
+// Non-owning. Keep the text alive for the lifetime of the registered bank.
+class WbText {
+    const char* data_ = nullptr;
+    size_t size_ = 0;
+#ifdef __AVR__
+    bool flash_ = false;
+#endif
+public:
+    constexpr WbText() = default;
+    constexpr WbText(std::string_view s) : data_(s.data()), size_(s.size()) {}
+    template<size_t N>
+    constexpr WbText(const char (&s)[N]) : data_(s) {
+        while (size_ < N && s[size_] != '\0')
+            ++size_;
+    }
+#ifdef __AVR__
+    static WbText flash(const char* p, size_t n) {
+        WbText text;
+        text.data_ = p;
+        text.size_ = n;
+        text.flash_ = true;
+        return text;
+    }
+#endif
+    uint8_t at(size_t i) const {
+        if (i >= size_)
+            return 0;
+#ifdef __AVR__
+        if (flash_)
+            return pgm_read_byte(data_ + i);
+#endif
+        return uint8_t(data_[i]);
+    }
+    bool fits(size_t limit, bool optional = false) const {
+        if (size_ > limit || (!optional && !size_))
+            return false;
+        for (size_t i = 0; i < size_; ++i)
+            if (at(i) < 32 || at(i) > 126)
+                return false;
+        return true;
+    }
+};
 struct WbIdentity {
-    std::string_view model;
-    std::string_view signature;
+    WbText model;
+    WbText signature;
     uint32_t serial;
     WbVersion firmware;
-    std::string_view build{};
+    WbText build{};
     uint64_t serialExtension{};
 };
 
@@ -50,15 +98,25 @@ public:
     };
 
 private:
-    uint16_t line[3]{}, address{}, uptime[2]{}, model[45]{}, firmware[22]{}, signature[12]{},
-        numeric[8]{};
+    uint16_t line[3]{}, address{}, uptime[2]{}, numbers[6]{}, numeric[8]{};
+    WbText model, build, signature;
+    char firmware[17]{};
     Settings pending{};
     bool ready = false, attached = false, changed = false;
-    static void pack(uint16_t* dst, size_t words, std::string_view s) {
-        for (size_t i = 0; i < words; ++i) {
-            auto ch = [&](size_t j) { return j < s.size() ? uint8_t(s[j]) : uint8_t(0); };
-            dst[i] = uint16_t(ch(2 * i)) << 8 | ch(2 * i + 1);
+    // WB String uses the low byte of each register, unlike application String8.
+    template<unsigned Base>
+    static Result readIdentity(void* ctx, uint16_t off, uint16_t n, uint16_t* dst) {
+        auto& self = *static_cast<WirenBoardBank*>(ctx);
+        for (unsigned j = 0; j < n; ++j) {
+            unsigned i = off + j;
+            if constexpr (Base == 200)
+                dst[j] = i < 20 ? self.model.at(i) : self.build.at(i - 20);
+            else if constexpr (Base == 250)
+                dst[j] = i < 16 ? uint8_t(self.firmware[i]) : self.numbers[i - 16];
+            else
+                dst[j] = self.signature.at(i);
         }
+        return Result::Ok;
     }
     void commit(Settings s) {
         line[0] = s.baud;
@@ -108,32 +166,37 @@ public:
     WirenBoardBank(const WirenBoardBank&) = delete;
     WirenBoardBank& operator=(const WirenBoardBank&) = delete;
     Settings settings() const { return {line[0], line[1], line[2], address}; }
-    uint32_t serialNumber() const { return uint32_t(firmware[20]) << 16 | firmware[21]; }
+    uint32_t serialNumber() const { return uint32_t(numbers[4]) << 16 | numbers[5]; }
     void setUptime(uint32_t seconds) {
         uptime[0] = uint16_t(seconds >> 16);
         uptime[1] = uint16_t(seconds);
     }
     bool init(WbIdentity id, Settings s) {
-        if (attached || !s.valid() || id.model.empty() || id.model.size() > 40 ||
-            id.signature.empty() || id.signature.size() > 24 || id.build.size() > 50)
+        if (attached || !s.valid() || !id.model.fits(20) || !id.signature.fits(12) ||
+            !id.build.fits(25, true))
             return false;
-        pack(model, 20, id.model);
-        pack(model + 20, 25, id.build);
-        pack(signature, 12, id.signature);
         auto v = id.firmware;
-        char text[32];
+        char text[17]{};
         int n = std::snprintf(text, sizeof text, "%u.%u.%u", unsigned(v.major), unsigned(v.minor),
                               unsigned(v.patch));
         if (n < 0 || size_t(n) >= sizeof text)
             return false;
-        if (v.suffix)
-            std::snprintf(text + n, sizeof text - size_t(n), "%s%d", v.suffix < 0 ? "-rc" : "+wb",
-                          v.suffix < 0 ? -int(v.suffix) : int(v.suffix));
-        pack(firmware, 16, text);
+        if (v.suffix) {
+            const size_t remaining = sizeof text - size_t(n);
+            const int written =
+                std::snprintf(text + n, remaining, "%s%d", v.suffix < 0 ? "-rc" : "+wb",
+                              v.suffix < 0 ? -int(v.suffix) : int(v.suffix));
+            if (written < 0 || size_t(written) >= remaining)
+                return false;
+        }
+        model = id.model;
+        build = id.build;
+        signature = id.signature;
+        std::memcpy(firmware, text, sizeof text);
         for (unsigned i = 0; i < 4; ++i)
-            firmware[16 + i] = uint16_t(id.serialExtension >> (48 - 16 * i));
-        firmware[20] = uint16_t(id.serial >> 16);
-        firmware[21] = uint16_t(id.serial);
+            numbers[i] = uint16_t(id.serialExtension >> (48 - 16 * i));
+        numbers[4] = uint16_t(id.serial >> 16);
+        numbers[5] = uint16_t(id.serial);
         numeric[0] = v.major;
         numeric[1] = v.minor;
         numeric[2] = v.patch;
@@ -152,9 +215,9 @@ public:
             {AreaType::Holding, baudRegister, 3, line, nullptr, this, configure},
             {AreaType::Holding, addressRegister, 1, &address, nullptr, this, changeId},
             {AreaType::Input, uptimeRegister, 2, uptime},
-            {AreaType::Input, 200, 45, model},
-            {AreaType::Input, 250, 22, firmware},
-            {AreaType::Input, 290, 12, signature},
+            {AreaType::Input, 200, 45, nullptr, nullptr, this, nullptr, readIdentity<200>},
+            {AreaType::Input, 250, 22, nullptr, nullptr, this, nullptr, readIdentity<250>},
+            {AreaType::Input, 290, 12, nullptr, nullptr, this, nullptr, readIdentity<290>},
             {AreaType::Input, 320, 8, numeric}};
         static_assert(std::size(specs) == kAreaCount);
         attached = regs.add_areas(specs, kAreaCount);

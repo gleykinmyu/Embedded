@@ -1,29 +1,35 @@
-# modbus20 v0.2.0 Hardware Preview
+# modbus20 v0.3.0 Hardware Preview
 
-Pin Embedded at `modbus20-v0.2.0` for this RTU slave preview. Link the
+Pin Embedded at `modbus20-v0.3.0` for this RTU slave preview. Link the
 `modbus20` CMake target as described in the
-[integration guide](https://github.com/gleykinmyu/Embedded/blob/modbus20-v0.2.0/modbus20/README.md).
-The [six-button example](https://github.com/gleykinmyu/Embedded/blob/modbus20-v0.2.0/modbus20/examples/buttons.cpp)
+[integration guide](https://github.com/gleykinmyu/Embedded/blob/modbus20-v0.3.0/modbus20/README.md).
+The [six-button example](https://github.com/gleykinmyu/Embedded/blob/modbus20-v0.3.0/modbus20/examples/buttons.cpp)
 uses a simulated serial port. Hardware acceptance is still in progress.
 
-## Changes since v0.1.0
+## Changes since v0.2.0
 
-- `Utf8String<N>` stores up to N UTF-8 bytes in ceil(N / 2) registers. A short
-  write replaces one aligned value and clears trailing words. Invalid input
-  leaves the previous value intact. The field also builds independently with C++11.
-- [WirenBoardBank](https://github.com/gleykinmyu/Embedded/blob/modbus20-v0.2.0/modbus20/examples/wb/README.md)
-  adds optional identity, firmware, uptime and serial configuration registers.
-  Call `service.finish` after completing a staged request, including broadcasts.
-  A successful serial change updates both Fast Modbus arbitration schedules.
-  Applications handle persistence and recovery.
-- For Fast Modbus discovery, assign serial numbers below `0xF0000000` with
-  distinct low 28 bits on the same bus. `Slave::begin` checks the reserved
-  range in Fast mode. Ordinary RTU has no such restriction.
-- Existing numeric fields retain their layout. When migrating text from one
-  byte per register, update every address and client format affected by the
-  new stride. The service bank example uses map 5 with press counters at
-  IR500–505 and six WB `string8` labels at HR1000–1095. Verify the map before
-  writing settings. The WB template generator remains a separate project.
+- `UnifiedMap<Banks...>` and `UnifiedRegisterMap<A, E, Sources>` let FC03
+  and FC04 read the same words. FC06 and FC16 can still write only Holding
+  registers. Coil and discrete input spaces stay independent.
+- Input providers can implement `AreaSpec::readWords` under the map lock.
+  [WirenBoardBank](https://github.com/gleykinmyu/Embedded/blob/modbus20-v0.3.0/modbus20/examples/wb/README.md)
+  uses computed registers for device identity. On AVR, `MODBUS_WB_FLASH`
+  lets the bank read literals directly from near Flash.
+
+## Migration from v0.2.0
+
+1. Choose a layout. `StaticMap` and `RegisterMap` retain separate spaces by
+   default. When switching to unified reads, leave at least one unused word
+   between all areas, including Input and Holding. Check each registration.
+2. Update WB service strings to `string` (one ASCII character per low byte).
+   Model, build and firmware signature now accept up to 20, 25 and 12 printable
+   characters. `WbText` borrows these strings for the bank's entire lifetime.
+   Keep the storage stable. Generated firmware text must fit 16 characters.
+3. In the Teaching r6 example, move button settings from HR0–11 to HR20–31.
+   The map version remains 5. Check model `LVGLPanelTeaching-r6` and firmware
+   signature `p20-teach6` before writing. Counters remain at IR500–505 and
+   UTF-8 labels at HR1000–1095 still use `string8`. Replace the template and
+   firmware together. The WB template generator remains a separate project.
 
 ## Included
 
@@ -42,19 +48,27 @@ uses a simulated serial port. Hardware acceptance is still in progress.
 
 | Target | Checked | Still pending |
 | --- | --- | --- |
-| Host | 61,785 mixed frames, 70,332 boundary and malformed cases, UTF-8 writes, WB configuration and virtual arbitration with 64 slaves | Physical timing and transceiver behavior |
-| ESP32-S3 and Wiren Board | One r6 panel at 115200 8N2, 419 functional exchanges and 12 event subscriptions | Manual UI check and physical multi-slave contention |
-| [STM32F407VG](https://github.com/gleykinmyu/Embedded/blob/modbus20-v0.2.0/modbus20/examples/stm32/README.md) | Full C++20 slave linked. A separate Cortex-M3 build compiled the UTF-8 bank test | On-board UART, direction control and timing |
-| [ATmega328P](https://github.com/gleykinmyu/Embedded/blob/modbus20-v0.2.0/modbus20/examples/avr/README.md) | C++14 protocol subset and separate C++11 UTF-8 example linked | On-board testing, stack margin and full C++20 model support |
+| Host | Unified and separate reads, identity write protection, UTF-8 writes, WB configuration and virtual arbitration with 64 slaves | Physical timing and transceiver behavior |
+| ESP32-S3 Dropdown-v11 | WB enabled 6 Fast event sources. Baud changed from 115200 to 57600 and back | Physical arbitration under contention |
+| ATmega2560 DO24 Universal | WB enabled 26 Fast event sources at 115200 8N2. Identity literals read from Flash | Stack margin and baud switching on this device |
+| [STM32F407VG](https://github.com/gleykinmyu/Embedded/blob/modbus20-v0.3.0/modbus20/examples/stm32/README.md) | Full C++20 slave linked | On-board UART, direction control and timing |
+| [ATmega328P](https://github.com/gleykinmyu/Embedded/blob/modbus20-v0.3.0/modbus20/examples/avr/README.md) | C++14 protocol subset and separate C++11 UTF-8 example linked | On-board testing, stack margin and full C++20 model support |
 
-Local cross-build sizes exclude stack usage. With Arm GCC 12.3.1 the F407
-slave uses 14,228 bytes of Flash and 1,472 bytes of static RAM. With AVR GCC
-7.3.0 the ATmega328P slave uses 9,478 bytes of Flash and 551 bytes of static
-SRAM. The AVR example exposes one FC04 input and Fast events with 64-byte buffers.
-The ESP32 panel application is an external test fixture. This release contains
-the portable library and source examples.
+The ESP32-S3 and ATmega2560 applications are external fixtures on separate
+RS-485 ports of one Wiren Board controller. FC03 and FC04 responses matched
+for 110–112, 200–219, 250–265, 270–271 and 290–301 on both devices (20 requests).
+WB displayed 115200 for both. During the panel speed change, `device/LoadConfig`
+timed out until the controller port used the new speed. DO24 static SRAM
+(`.data` + `.bss`) fell from 2708 to 2577 bytes across the two application
+builds. These measurements exclude stack usage. The bench images predate
+the final validation changes. Both applications were rebuilt with the release
+headers. The DO24 HEX file matched the bench build byte for byte. Host tests
+cover the firmware suffix length guard and bounded reads of character arrays
+with and without a terminating zero.
 
-On r6, six labels written through MQTT matched all 96 registers read back over
+## Earlier panel measurements
+
+On the previous r6 map, six labels written through MQTT matched all 96 registers read back over
 RS-485. Four invalid writes returned the expected exceptions and preserved
 all six values. Earlier r5 bench tests covered all eight rates from 1200 to
 115200 baud, 8E1, 8O1, address changes and the panel's persistence and rollback
@@ -72,7 +86,7 @@ These r5 measurements cover full request-to-response time on WB at 115200
 
 ## Hardware acceptance checklist
 
-1. Bench-test both linked examples. Measure stack headroom, the end-of-frame
+1. Bench-test the F407 and ATmega328P examples. Measure stack headroom, the end-of-frame
    timestamp, DE release and the first response bit under load.
 2. Assign distinct addresses and unique low 28 serial-number bits before connecting multiple
    devices. Trigger simultaneous events at both priorities. Verify one winner,
