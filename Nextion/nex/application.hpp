@@ -381,9 +381,17 @@ class Application final : public ext::Port, public SystemApi<Application<C>> {
     const char suffix[] = {'=', char('0' + unsigned(mode))};
     return ext::Wire{}.add(nis::var::bkcmd).add({suffix, sizeof suffix});
   }
-  static bool hasStartupSuffix(const RxFrame &f) {
+  bool hasStartupSuffix(const RxFrame &f) const {
     constexpr auto n = msg::evSystem::StartupLength;
-    if (f.header != msg::getString::Header || f.length <= n)
+    if (f.length <= n)
+      return false;
+    // NUL cannot occur in a text reply. During backoff also allow one
+    // unrecognized noise byte directly before the three startup zeros.
+    // Never reinterpret fixed-size or length-prefixed binary frames.
+    if (f.header != msg::getString::Header &&
+        (phase != Phase::Retry || f.length != n + 1 ||
+         f.header == msg::evUser::Header || f.header == msg::evUserComp::Header ||
+         msg::frameLength(f.header) != msg::kVariableLength))
       return false;
     for (unsigned i = 0; i < n; ++i)
       if (f.payload[f.length - 2 - i] != msg::evSystem::StartupByte)
@@ -410,10 +418,7 @@ class Application final : public ext::Port, public SystemApi<Application<C>> {
     if (msg::Status::isErrorHeader(h) && f.length == msg::Status::Length &&
         online)
       stats.panelCode = PanelStatus(h);
-    // A reset can truncate a 70 reply. NUL cannot occur in a Nextion
-    // string. Only recover its terminal startup suffix, never scan binary data.
-    const bool truncatedText = hasStartupSuffix(f);
-    const bool startup = truncatedText || msg::evSystem::startup(h, f.length);
+    const bool startup = msg::evSystem::startup(h, f.length) || hasStartupSuffix(f);
     if (startup || h == Ready) {
       asleep = false;
       if (startup) {
