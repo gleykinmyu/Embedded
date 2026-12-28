@@ -27,7 +27,7 @@ else
 Keep the wire buffer alive and unchanged until the sender finishes.
 Input and output spans must not overlap. `encode` and `decode` operate on
 bodies without a delimiter. `encodeFrame` includes the delimiter in the
-returned length. Every buffer operation returns `misc::Result<std::size_t, Status>`.
+returned length. Each batch operation returns `misc::Result<std::size_t, Status>`.
 On failure the length is zero and the destination remains unchanged.
 `Malformed` takes precedence over `NoSpace` for invalid bodies.
 
@@ -50,6 +50,27 @@ Both decoders also accept a final full FF block without the optional 01.
 FF never inserts a zero. A following payload zero at the end of such a run
 needs two 01 codes before the delimiter.
 
+## Building a frame in place from separate fields
+
+```cpp
+cobs::FrameResult makeFrame(cobs::Output wire, std::uint8_t type, cobs::Input body) {
+    cobs::Encoder tx(wire);
+    if (tx.write(type) == cobs::Status::Ok)
+        (void)tx.write(body);
+    return tx.finish();
+}
+```
+
+Each write accepts a byte or a span disjoint from the destination. It updates
+the caller's scratch space immediately. Code positions are backfilled when
+blocks close. Only publish the returned span after successful finish().
+It includes one delimiter and survives destruction of the encoder while
+the underlying storage stays alive and unchanged. Do not reuse that memory
+until the consumer releases it. NoSpace is sticky and finish returns an
+empty span on failure. A partial scratch prefix may have changed. Repeating
+finish returns the same frame. Writes after success return Finished.
+Use reset() to start over in the same storage.
+
 ## Receiving
 
 ```cpp
@@ -67,7 +88,16 @@ void onData(cobs::Input chunk) {
 }
 ```
 
-The receiver keeps one decoded payload buffer. Each call consumes at least
+For externally placed storage replace the receiver declaration with
+
+```cpp
+std::array<std::uint8_t, 256> storage{};
+cobs::Decoder rx(storage);
+```
+
+Keep storage alive and disjoint from input chunks. Decoder and Receiver
+share the same state machine. Receiver owns its array while Decoder borrows
+a span. Neither allocates a second array. Each call consumes at least
 one byte on nonempty input. It stops at the first event or returns `NeedMore`
 after consuming the entire span. Empty input consumes zero. Pass the two
 contiguous regions of a wrapping ring in order. A frame view borrows the
@@ -99,7 +129,7 @@ Receiver<260> occupies 268 bytes including its single 260-byte array. It
 decodes directly into that array without saving the encoded frame. A caller
 using read() supplies a separate chunk of any convenient size. For 256 data
 bytes and a four-byte CRC, TX can use a 260-byte source plus a disjoint
-263-byte wire buffer. These are application buffers, separate from UART rings.
+263-byte wire buffer. Encoder can skip the 260-byte staging array when fields are already available separately. These are application buffers, separate from UART rings.
 
 ## Optional CRC
 
@@ -165,3 +195,46 @@ frame, excluding caller buffers, interrupts and surrounding tasks.
 Neither probe object had undefined symbols, including allocation calls.
 The host tests use dynamic containers for test data only.
 SKIP on-device timings and physical link tests. No hardware was connected.
+
+## Comparing the two paths on Cortex-M4F
+
+[compare.cpp](tests/compare.cpp) takes an 8-byte header and 248 data bytes.
+The batch sender stages 256 bytes plus four CRC bytes. The incremental
+sender updates CRC separately and writes fields directly to the wire buffer.
+Both return the frame size and expose the same 263-byte destination.
+RX accepts variable chunks. No UART, application inputs or linker startup
+are included. GCC 14.3.1, Thumb, -Os, no LTO. Sizes in bytes.
+
+| TX / RX | text | data | bss | Flash estimate | static RAM | TX stack | RX stack |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Batch / Receiver (6f1f22b) | 388 | 0 | 792 | 388 | 792 | 16 | 32 |
+| Batch / Receiver (current) | 396 | 0 | 792 | 396 | 792 | 16 | 32 |
+| Encoder / Receiver | 516 | 0 | 532 | 516 | 532 | 88 | 32 |
+| Encoder / Decoder | 496 | 16 | 523 | 512 | 539 | 88 | 32 |
+
+Flash uses text + initialized data. RAM uses data + bss, before final
+link alignment. Stack comes from .su and call sites. At -Os sendFrame
+uses 72 bytes and calls Encoder::write with a 16-byte frame. The two calls
+are sequential. Both incremental variants eliminate one 256-byte copy
+and the temporary CRC trailer storage. If a complete message is already
+available, batch encoding needs no staging copy. Moving RX storage outside
+the object by itself saves no RAM.
+
+Use the flags and inc variables from Verification. Run from the repository root.
+
+```sh
+mkdir -p build/base/cobs
+git show 6f1f22b:cobs20/include/cobs/codec.hpp > build/base/cobs/codec.hpp
+compare() {
+  name=$1
+  shift
+  arm-none-eabi-g++ $flags -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard "$@" $inc -c cobs20/tests/compare.cpp -o build/$name.o
+  arm-none-eabi-size build/$name.o
+  arm-none-eabi-objdump -drC build/$name.o > build/$name.asm
+  cat build/$name.su
+}
+compare baseline -Ibuild/base -DCOBS_BATCH
+compare batch -DCOBS_BATCH
+compare owned -DCOBS_OWNED_RX
+compare external
+```

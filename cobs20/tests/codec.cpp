@@ -86,10 +86,34 @@ void vectorTest(Input plain, Input wire, bool canonical = true) {
     if (canonical) {
         guarded(encode, plain, body);
         guarded(encodeFrame, plain, wire);
+        Bytes buf(wire.size() + 2, 0xab);
+        Encoder tx(Output(buf).subspan(1, wire.size()));
+        for (std::size_t split = 0; split <= plain.size(); ++split) {
+            tx.reset();
+            CHECK(tx.write(plain.first(split)) == Status::Ok);
+            for (auto b : plain.subspan(split))
+                CHECK(tx.write(b) == Status::Ok);
+            auto frame = tx.finish();
+            CHECK(frame && frame.value.data() == buf.data() + 1 && same(frame.value, wire));
+            CHECK(tx.write(1) == Status::Finished && same(tx.finish().value, wire));
+            CHECK(buf.front() == 0xab && buf.back() == 0xab);
+        }
+        for (auto cap : {std::size_t{0}, std::size_t{1}, wire.size() - 1}) {
+            Bytes dst(cap + 2, 0xcd);
+            Encoder limited(Output(dst).subspan(1, cap));
+            CHECK(limited.write(plain) == Status::NoSpace);
+            CHECK(limited.write(0) == Status::NoSpace);
+            auto result = limited.finish();
+            CHECK(result.status == Status::NoSpace && result.value.empty());
+            CHECK(dst.front() == 0xcd && dst.back() == 0xcd);
+            limited.reset();
+            CHECK(bool(limited.finish()) == (cap >= 2));
+        }
     }
     guarded(decode, body, plain);
     for (std::size_t i = 0; i <= wire.size(); ++i) {
-        Receiver<509> rx;
+        Bytes decoded(plain.size() + 2, 0xac);
+        Decoder rx(Output(decoded).subspan(1, plain.size()));
         auto a = rx.feed(wire.first(i));
         CHECK(a.consumed == i);
         if (i < wire.size()) {
@@ -99,6 +123,8 @@ void vectorTest(Input plain, Input wire, bool canonical = true) {
             CHECK(a.consumed == wire.size() - i);
         }
         CHECK(a.status == Status::Frame && same(a.payload, plain));
+        CHECK(a.payload.data() == decoded.data() + 1 && decoded.front() == 0xac &&
+              decoded.back() == 0xac);
     }
     Receiver<509> rx;
     for (std::size_t i = 0; i < wire.size(); ++i) {
@@ -163,7 +189,9 @@ void stream() {
     Receiver<0> empty;
     CHECK(empty.feed(hex("00 01 00")).status == Status::Frame);
     CHECK(empty.feed(hex("01 01 00")).status == Status::TooLarge);
-    Receiver<2> a, b;
+    std::array<B, 2> external{};
+    Decoder a(external);
+    Receiver<2> b;
     auto first = a.feed(hex("00 00 03 11 00 02 22 00"));
     CHECK(first.status == Status::Malformed && first.consumed == 5 && first.payload.empty());
     auto ring = hex("22 00 01 00 02 11 00 02");
@@ -228,11 +256,25 @@ void randomTests() {
         CHECK(reference(body, ref) && same(ref, plain));
         auto d = decode(body, output);
         CHECK(d && same(Input(output).first(d.value), plain));
-        Receiver<512> rx;
+        std::array<B, 513> tmp{};
+        Encoder encoder(tmp);
+        auto pieces = Input(plain);
+        while (!pieces.empty()) {
+            auto n = std::min<std::size_t>(pieces.size(), 1 + random() % 37);
+            CHECK(encoder.write(pieces.first(n)) == Status::Ok);
+            pieces = pieces.subspan(n);
+        }
+        auto encoded = encoder.finish();
+        CHECK(encoded && same(encoded.value, Input(frame).first(r.value)));
+        Decoder rx(tmp);
+        Receiver<513> owned;
         auto run = [&](Input chunk, Status expected, Input payload) {
             while (!chunk.empty()) {
                 auto n = std::min<std::size_t>(chunk.size(), 1 + random() % 47);
                 auto e = rx.feed(chunk.first(n));
+                auto o = owned.feed(chunk.first(n));
+                CHECK(o.status == e.status && o.consumed == e.consumed &&
+                      same(o.payload, e.payload));
                 CHECK(e.consumed == n);
                 chunk = chunk.subspan(n);
                 CHECK(e.status == (chunk.empty() ? expected : Status::NeedMore));
