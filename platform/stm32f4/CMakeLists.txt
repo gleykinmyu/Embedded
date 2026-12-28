@@ -11,6 +11,13 @@ target_compile_features(stm32f4_sd PUBLIC cxx_std_20)
 target_include_directories(stm32f4_sd PUBLIC include)
 target_link_libraries(stm32f4_sd PUBLIC io20)
 
+# Optional DMA path. Only this target needs ETL and the Cube DMA module.
+add_library(stm32f4_sd_dma STATIC EXCLUDE_FROM_ALL src/sd_dma.cpp)
+target_link_libraries(stm32f4_sd_dma PUBLIC stm32f4_sd)
+if(EMBEDDED_ETL_INCLUDE)
+    target_include_directories(stm32f4_sd_dma SYSTEM PUBLIC "${EMBEDDED_ETL_INCLUDE}")
+endif()
+
 # Call in the directory that creates the Cube target. Redirect only the SD
 # driver's CMD55 calls. The LL implementation must retain its original name.
 function(stm32f4_sd_bound_init hal_sd_source)

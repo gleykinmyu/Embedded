@@ -46,7 +46,7 @@ int main() {
   SlidingText<16> slide(app, "sl", Page::Main);
   Waveform graph(app, "w", Page::Main, 5);
   REQUIRE(std::string(reset.key(Attribute::Foreground).property) == "pco");
-  REQUIRE(!Wire{}.path(reset.key(Attribute::Count)).valid);
+  REQUIRE(!ext::Wire{}.path(reset.key(Attribute::Count)).valid);
   Event e{EventKind::Touch, 4, 2, 1};
   REQUIRE(reset.released(e) && e.touchState() == TouchState::Release);
   e.bytes[0] = 1;
@@ -95,6 +95,11 @@ int main() {
   check(combo.marker(), ComboMarker::Triangle, "cb.mode=1");
   REQUIRE(ticker.setScrollDirection(ScrollDirection::RightToLeft) == Error::Ok);
   check(ticker.direction(), ScrollDirection::RightToLeft, "st.dir=1");
+  for (int32_t y : {-32, -1, 0, 70, 102, 32767}) {
+    REQUIRE(slide.offset.write(y) == Error::Ok);
+    auto actual = app.get(slide.offset);
+    REQUIRE(actual && actual.value == y);
+  }
   REQUIRE(slide.setShowProgressBar(ShowProgressBar::Continuous) == Error::Ok);
   check(slide.progressMode(), ShowProgressBar::Continuous, "sl.left=2");
   REQUIRE(graph.clear(WaveChannel::Ch2) == Error::Ok);

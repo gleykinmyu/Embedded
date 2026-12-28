@@ -18,7 +18,7 @@ private:
     bool startFilePacket(Gateway& gateway, uint32_t count) noexcept;
     enum class Phase : uint8_t { Preamble, Ready, Sending, Done, Reading, FileHeader, FileData, FileAck, FileEnd };
     Phase phase_ = Phase::Preamble;
-    MsTimer timer_;
+    timing::Timeout timer_;
     uint32_t received_ = 0;
     uint32_t checksum_ = 0;
     uint32_t trailer_ = 0;

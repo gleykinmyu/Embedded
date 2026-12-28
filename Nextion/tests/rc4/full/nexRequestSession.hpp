@@ -15,7 +15,7 @@ public:
         msg::Status::Mask allowedStatus) const noexcept override;
 
 private:
-    MsTimer deadline_{};
+    timing::Timeout deadline_{};
     bool blocked_ = false;
 };
 

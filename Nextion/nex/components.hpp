@@ -23,14 +23,13 @@ struct Crop {
   uint16_t value;
 };
 enum class Align : uint8_t { Start = 0, Center = 1, End = 2 };
-enum class Direction : uint8_t { Left = 0, Right = 1, Up = 2, Down = 3 };
 struct Component {
-  Port &port;
+  ext::Port &port;
   const char *name;
   uint8_t page, id;
-  Component(Port &p, const char *n, PageId pg, ComponentId i = 0)
+  Component(ext::Port &p, const char *n, PageId pg, ComponentId i = 0)
       : port(p), name(n), page(pg), id(i) {}
-  constexpr Path key(Attribute a) const { return {name, a, page}; }
+  constexpr ext::Path key(Attribute a) const { return {name, a, page}; }
   bool matches(const Event &e) const { return e.matches(page, id); }
   bool pressed(const Event &e) const {
     return matches(e) && e.isTouch(TouchState::Press);
@@ -38,11 +37,11 @@ struct Component {
   bool released(const Event &e) const {
     return matches(e) && e.isTouch(TouchState::Release);
   }
-  Path key(const char *s) const { return {name, s, page}; }
+  ext::Path key(const char *s) const { return {name, s, page}; }
 
 protected:
-  Error send(Wire w) {
-    RuntimeCommand c;
+  Error send(ext::Wire w) {
+    detail::RuntimeCommand c;
     c.wire = w;
     c.page = page;
     return port.submit(c);
@@ -55,14 +54,14 @@ protected:
     return inDomain<E>(uint32_t(value)) ? set(a, int(value)) : Error::Invalid;
   }
   Error set(const char *s, int32_t n) {
-    return send(Wire{}.path(key(s)).add("=").number(n));
+    return send(ext::Wire{}.path(key(s)).add("=").number(n));
   }
 };
 struct TouchArea : Component {
   using Component::Component;
   Error setTouchEnabled(bool on) {
     return send(
-        Wire{}.instruction(nis::verb::tsw).add(name).add(",").number(on));
+        ext::Wire{}.instruction(nis::verb::tsw).add(name).add(",").number(on));
   }
   Descriptor<int16_t> x() const { return {key(Attribute::X)}; }
   Descriptor<int16_t> y() const { return {key(Attribute::Y)}; }
@@ -75,11 +74,11 @@ struct TouchArea : Component {
   }
 };
 struct Drawable : TouchArea {
-  Drawable(Port &p, const char *name, PageId page, ComponentId id = 0)
+  Drawable(ext::Port &p, const char *name, PageId page, ComponentId id = 0)
       : TouchArea(p, name, page, id) {}
   Error setVisible(bool on) {
     return send(
-        Wire{}.instruction(nis::verb::vis).add(name).add(",").number(on));
+        ext::Wire{}.instruction(nis::verb::vis).add(name).add(",").number(on));
   }
 };
 template <class S> struct Styled : Drawable {
@@ -129,7 +128,7 @@ template <class S> struct Multiline : Printable<S> {
 };
 template <size_t N = 32, class S = Color> struct Text : Multiline<S> {
   using Multiline<S>::Multiline;
-  Text(Port &p, hmi_detail::HmiBinding<HmiKind::Text, N> w)
+  Text(ext::Port &p, hmi_detail::HmiBinding<HmiKind::Text, N> w)
       : Text(p, w.name, w.page, w.id) {}
   TextData<N> text{this->port, this->key(Attribute::Text)};
   Error setPasswordMode(bool enabled) {
@@ -137,9 +136,9 @@ template <size_t N = 32, class S = Color> struct Text : Multiline<S> {
   }
 };
 template <size_t N = 32, class S = Color> struct Button : Text<N, S> {
-  Button(Port &p, const char *name, PageId page, ComponentId id = 0)
+  Button(ext::Port &p, const char *name, PageId page, ComponentId id = 0)
       : Text<N, S>(p, name, page, id) {}
-  Button(Port &p, hmi_detail::HmiBinding<HmiKind::Button, N> w)
+  Button(ext::Port &p, hmi_detail::HmiBinding<HmiKind::Button, N> w)
       : Button(p, w.name, w.page, w.id) {}
   Error setPressedTextColor(Color c) {
     return this->set(Attribute::PressedForeground, c.value);
@@ -147,16 +146,16 @@ template <size_t N = 32, class S = Color> struct Button : Text<N, S> {
 };
 template <size_t N = 32, class S = Color>
 struct DualStateButton : Button<N, S> {
-  DualStateButton(Port &p, const char *name, PageId page, ComponentId id = 0)
+  DualStateButton(ext::Port &p, const char *name, PageId page, ComponentId id = 0)
       : Button<N, S>(p, name, page, id) {}
-  DualStateButton(Port &p, hmi_detail::HmiBinding<HmiKind::DualStateButton, N> w)
+  DualStateButton(ext::Port &p, hmi_detail::HmiBinding<HmiKind::DualStateButton, N> w)
       : DualStateButton(p, w.name, w.page, w.id) {}
   Number<bool> checked{this->port, this->key(Attribute::Value)};
 };
 template <class S = Color, int Max = 100, Policy P = Policy::Clamp>
 struct Slider : Styled<S> {
   using Styled<S>::Styled;
-  Slider(Port &p, hmi_detail::HmiBinding<HmiKind::Slider, 0, Max> w)
+  Slider(ext::Port &p, hmi_detail::HmiBinding<HmiKind::Slider, 0, Max> w)
       : Slider(p, w.name, w.page, w.id) {}
   Number<uint16_t, 0, Max, P> value{this->port, this->key(Attribute::Value)};
 };
@@ -165,12 +164,12 @@ template <class S = Color> struct ListSelect : Printable<S> {
   Number<uint16_t> value{this->port, this->key(Attribute::Value)};
   Error setItems(View v) {
     return this->send(
-        Wire{}.path(this->key(Attribute::Path)).add("=").quoted(v));
+        ext::Wire{}.path(this->key(Attribute::Path)).add("=").quoted(v));
   }
 };
 template <class S = Color> struct ComboBox : ListSelect<S> {
   using ListSelect<S>::ListSelect;
-  ComboBox(Port &p, hmi_detail::HmiBinding<HmiKind::ComboBox> w)
+  ComboBox(ext::Port &p, hmi_detail::HmiBinding<HmiKind::ComboBox> w)
       : ComboBox(p, w.name, w.page, w.id) {}
   Error setDirection(ComboExpandDirection d) {
     return this->setEnum(Attribute::Direction, d);
@@ -186,7 +185,7 @@ template <class S = Color> struct ComboBox : ListSelect<S> {
 };
 template <class S = Color> struct TextSelect : ListSelect<S> {
   using ListSelect<S>::ListSelect;
-  TextSelect(Port &p, hmi_detail::HmiBinding<HmiKind::TextSelect> w)
+  TextSelect(ext::Port &p, hmi_detail::HmiBinding<HmiKind::TextSelect> w)
       : TextSelect(p, w.name, w.page, w.id) {}
   Error setSelectedTextColor(Color c) {
     return this->set(Attribute::Pco2, c.value);
@@ -199,45 +198,45 @@ struct Selection : Drawable {
 };
 struct Checkbox : Selection {
   using Selection::Selection;
-  Checkbox(Port &p, hmi_detail::HmiBinding<HmiKind::Checkbox> w)
+  Checkbox(ext::Port &p, hmi_detail::HmiBinding<HmiKind::Checkbox> w)
       : Selection(p, w.name, w.page, w.id) {}
 };
 struct Radio : Selection {
   using Selection::Selection;
-  Radio(Port &p, hmi_detail::HmiBinding<HmiKind::Radio> w)
+  Radio(ext::Port &p, hmi_detail::HmiBinding<HmiKind::Radio> w)
       : Selection(p, w.name, w.page, w.id) {}
 };
 struct ToggleSwitch : Selection {
   using Selection::Selection;
-  ToggleSwitch(Port &p, hmi_detail::HmiBinding<HmiKind::ToggleSwitch> w)
+  ToggleSwitch(ext::Port &p, hmi_detail::HmiBinding<HmiKind::ToggleSwitch> w)
       : Selection(p, w.name, w.page, w.id) {}
 };
 struct Hotspot : TouchArea {
   using TouchArea::TouchArea;
-  Hotspot(Port &p, hmi_detail::HmiBinding<HmiKind::Hotspot> w)
+  Hotspot(ext::Port &p, hmi_detail::HmiBinding<HmiKind::Hotspot> w)
       : TouchArea(p, w.name, w.page, w.id) {}
 };
 struct TouchCap : Component {
   using Component::Component;
-  TouchCap(Port &p, hmi_detail::HmiBinding<HmiKind::TouchCap> w)
+  TouchCap(ext::Port &p, hmi_detail::HmiBinding<HmiKind::TouchCap> w)
       : Component(p, w.name, w.page, w.id) {}
   Descriptor<int32_t> value() const { return {key(Attribute::Value)}; }
 };
 struct NumericVar : Component {
   using Component::Component;
-  NumericVar(Port &p, hmi_detail::HmiBinding<HmiKind::NumericVar> w)
+  NumericVar(ext::Port &p, hmi_detail::HmiBinding<HmiKind::NumericVar> w)
       : NumericVar(p, w.name, w.page, w.id) {}
   Number<> value{port, key(Attribute::Value)};
 };
 template <size_t N> struct StringVar : Component {
   using Component::Component;
-  StringVar(Port &p, hmi_detail::HmiBinding<HmiKind::StringVar, N> w)
+  StringVar(ext::Port &p, hmi_detail::HmiBinding<HmiKind::StringVar, N> w)
       : StringVar(p, w.name, w.page, w.id) {}
   TextData<N> text{port, key(Attribute::Text)};
 };
 template <class S = Color> struct Numeric : Printable<S> {
   using Printable<S>::Printable;
-  Numeric(Port &p, hmi_detail::HmiBinding<HmiKind::Numeric> w)
+  Numeric(ext::Port &p, hmi_detail::HmiBinding<HmiKind::Numeric> w)
       : Numeric(p, w.name, w.page, w.id) {}
   Number<> value{this->port, this->key(Attribute::Value)};
   Error setFormat(NumFormat format) {
@@ -249,9 +248,9 @@ template <class S = Color> struct Numeric : Printable<S> {
   Error setDigits(uint8_t n) { return this->set(Attribute::Lenth, n); }
 };
 template <class S = Color> struct XFloat : Numeric<S> {
-  XFloat(Port &p, const char *name, PageId page, ComponentId id = 0)
+  XFloat(ext::Port &p, const char *name, PageId page, ComponentId id = 0)
       : Numeric<S>(p, name, page, id) {}
-  XFloat(Port &p, hmi_detail::HmiBinding<HmiKind::XFloat> w)
+  XFloat(ext::Port &p, hmi_detail::HmiBinding<HmiKind::XFloat> w)
       : XFloat(p, w.name, w.page, w.id) {}
   Error setPrecision(uint8_t before, uint8_t after) {
     if (auto err = this->set(Attribute::Vvs0, before); err != Error::Ok)
@@ -261,20 +260,20 @@ template <class S = Color> struct XFloat : Numeric<S> {
 };
 struct ProgressBar : Drawable {
   using Drawable::Drawable;
-  ProgressBar(Port &p, hmi_detail::HmiBinding<HmiKind::ProgressBar> w)
+  ProgressBar(ext::Port &p, hmi_detail::HmiBinding<HmiKind::ProgressBar> w)
       : ProgressBar(p, w.name, w.page, w.id) {}
   Number<uint8_t, 0, 100, Policy::Clamp> value{port, key(Attribute::Value)};
 };
 template <class S = Color> struct Gauge : Styled<S> {
   using Styled<S>::Styled;
-  Gauge(Port &p, hmi_detail::HmiBinding<HmiKind::Gauge> w)
+  Gauge(ext::Port &p, hmi_detail::HmiBinding<HmiKind::Gauge> w)
       : Gauge(p, w.name, w.page, w.id) {}
   Number<uint16_t, 0, 360, Policy::Clamp> value{this->port,
                                                 this->key(Attribute::Value)};
 };
 struct Timer : Component {
   using Component::Component;
-  Timer(Port &p, hmi_detail::HmiBinding<HmiKind::Timer> w)
+  Timer(ext::Port &p, hmi_detail::HmiBinding<HmiKind::Timer> w)
       : Timer(p, w.name, w.page, w.id) {}
   static constexpr unsigned MinPeriodMs = 50, MaxPeriodMs = 65535;
   Error setPeriodMs(unsigned n) {
@@ -288,28 +287,28 @@ struct Timer : Component {
 };
 struct Picture : Drawable {
   using Drawable::Drawable;
-  Picture(Port &p, hmi_detail::HmiBinding<HmiKind::Picture> w)
+  Picture(ext::Port &p, hmi_detail::HmiBinding<HmiKind::Picture> w)
       : Picture(p, w.name, w.page, w.id) {}
   Error setImage(Image i) { return set(Attribute::Picture, i.value); }
 };
 struct CropPicture : Drawable {
   using Drawable::Drawable;
-  CropPicture(Port &p, hmi_detail::HmiBinding<HmiKind::CropPicture> w)
+  CropPicture(ext::Port &p, hmi_detail::HmiBinding<HmiKind::CropPicture> w)
       : CropPicture(p, w.name, w.page, w.id) {}
   Error setImage(Crop i) { return set(Attribute::CropPicture, i.value); }
 };
 template <size_t N> struct QRCode : Styled<Color> {
   using Styled<Color>::Styled;
-  QRCode(Port &p, hmi_detail::HmiBinding<HmiKind::QRCode, N> w)
+  QRCode(ext::Port &p, hmi_detail::HmiBinding<HmiKind::QRCode, N> w)
       : QRCode(p, w.name, w.page, w.id) {}
   TextData<N> text{port, key(Attribute::Text)};
   Error setForeground(Color c) { return set(Attribute::Foreground, c.value); }
   Error setSpacing(uint8_t n) { return set(Attribute::Dis, n); }
 };
 template <size_t N, class S = Color> struct SlidingText : Text<N, S> {
-  SlidingText(Port &p, const char *name, PageId page, ComponentId id = 0)
+  SlidingText(ext::Port &p, const char *name, PageId page, ComponentId id = 0)
       : Text<N, S>(p, name, page, id) {}
-  SlidingText(Port &p, hmi_detail::HmiBinding<HmiKind::SlidingText, N> w)
+  SlidingText(ext::Port &p, hmi_detail::HmiBinding<HmiKind::SlidingText, N> w)
       : SlidingText(p, w.name, w.page, w.id) {}
   Error setShowProgressBar(ShowProgressBar mode) {
     return this->setEnum(Attribute::Left, mode);
@@ -317,23 +316,20 @@ template <size_t N, class S = Color> struct SlidingText : Text<N, S> {
   Descriptor<ShowProgressBar> progressMode() const {
     return {this->key(Attribute::Left)};
   }
-  Number<uint16_t> offset{this->port, this->key(Attribute::ValY)};
+  // The panel can return a negative val_y even when maxval_y is zero.
+  Number<int32_t> offset{this->port, this->key(Attribute::ValY)};
   Descriptor<uint16_t> maximum() { return {this->key(Attribute::MaxvalY)}; }
 };
 template <size_t N, class S = Color> struct ScrollText : Text<N, S> {
-  ScrollText(Port &p, const char *name, PageId page, ComponentId id = 0)
+  ScrollText(ext::Port &p, const char *name, PageId page, ComponentId id = 0)
       : Text<N, S>(p, name, page, id) {}
-  ScrollText(Port &p, hmi_detail::HmiBinding<HmiKind::ScrollText, N> w)
+  ScrollText(ext::Port &p, hmi_detail::HmiBinding<HmiKind::ScrollText, N> w)
       : ScrollText(p, w.name, w.page, w.id) {}
   Error setScrollDirection(ScrollDirection d) {
     return this->setEnum(Attribute::Direction, d);
   }
   Descriptor<ScrollDirection> direction() const {
     return {this->key(Attribute::Direction)};
-  }
-  // Preserve the original wire mapping of the legacy Direction overload.
-  Error scroll(Direction d, uint8_t step, uint16_t period) {
-    return scroll(ScrollDirection(d), step, period);
   }
   Error scroll(ScrollDirection d, uint8_t step, uint16_t period) {
     if (auto err = setScrollDirection(d); err != Error::Ok)
@@ -346,37 +342,34 @@ template <size_t N, class S = Color> struct ScrollText : Text<N, S> {
 };
 struct Waveform : Drawable {
   using Drawable::Drawable;
-  Waveform(Port &p, hmi_detail::HmiBinding<HmiKind::Waveform> w)
+  Waveform(ext::Port &p, hmi_detail::HmiBinding<HmiKind::Waveform> w)
       : Waveform(p, w.name, w.page, w.id) {}
   static constexpr unsigned LastChannel = unsigned(WaveChannel::Ch3),
                             MaxSample = 255, AllChannels = 255;
   Error add(WaveChannel channel, unsigned n) {
-    return add(unsigned(channel), n);
-  }
-  Error add(unsigned channel, unsigned n) {
-    if (channel > LastChannel || n > MaxSample) {
+    if (unsigned(channel) > LastChannel || n > MaxSample) {
       port.reject(Error::Invalid);
       return Error::Invalid;
     }
-    return send(Wire{}
+    return send(ext::Wire{}
                     .instruction(nis::verb::add)
                     .number(id)
                     .add(",")
-                    .number(channel)
+                    .number(unsigned(channel))
                     .add(",")
                     .number(n));
   }
   Error clear(WaveChannel channel) {
     if (unsigned(channel) > LastChannel)
       return Error::Invalid;
-    return send(Wire{}
+    return send(ext::Wire{}
                     .instruction(nis::verb::cle)
                     .number(id)
                     .add(",")
                     .number(unsigned(channel)));
   }
   Error clear() {
-    return send(Wire{}
+    return send(ext::Wire{}
                     .instruction(nis::verb::cle)
                     .number(id)
                     .add(",")
@@ -394,10 +387,10 @@ struct TextStyle {
 };
 struct Canvas : Component {
 private:
-  static Wire &point(Wire &w, Point p) {
+  static ext::Wire &point(ext::Wire &w, Point p) {
     return w.number(p.x).add(",").number(p.y).add(",");
   }
-  static Wire &box(Wire &w, Point p, uint16_t width, uint16_t height) {
+  static ext::Wire &box(ext::Wire &w, Point p, uint16_t width, uint16_t height) {
     if (!width || !height)
       w.valid = false;
     return point(w, p).number(width).add(",").number(height).add(",");
@@ -405,26 +398,26 @@ private:
 
 public:
   Error clear(Color c) {
-    return send(Wire{}.instruction(nis::verb::cls).number(c.value));
+    return send(ext::Wire{}.instruction(nis::verb::cls).number(c.value));
   }
   Error picture(Point p, Image image) {
-    Wire w;
+    ext::Wire w;
     return send(point(w.instruction(nis::verb::pic), p).number(image.value));
   }
   Error crop(Point p, uint16_t width, uint16_t height, Image image) {
-    Wire w;
+    ext::Wire w;
     return send(box(w.instruction(nis::verb::picq), p, width, height)
                     .number(image.value));
   }
   Error copy(Point dest, uint16_t width, uint16_t height, Point src,
              Image image) {
-    Wire w;
+    ext::Wire w;
     return send(
         point(box(w.instruction(nis::verb::xpic), dest, width, height), src)
             .number(image.value));
   }
   Error circle(Point p, uint16_t radius, Color c, bool filled = false) {
-    Wire w;
+    ext::Wire w;
     return send(
         point(w.instruction(filled ? nis::verb::cirs : nis::verb::cir), p)
             .number(radius)
@@ -432,7 +425,7 @@ public:
             .number(c.value));
   }
   Error rectangle(Point a, Point b, Color c) {
-    Wire w;
+    ext::Wire w;
     return send(point(point(w.instruction(nis::verb::draw),
                             {a.x < b.x ? a.x : b.x, a.y < b.y ? a.y : b.y}),
                       {a.x > b.x ? a.x : b.x, a.y > b.y ? a.y : b.y})
@@ -459,7 +452,7 @@ public:
     if (unsigned(style.horizontal) > 2 || unsigned(style.vertical) > 2 ||
         unsigned(style.background) > 3)
       return Error::Invalid;
-    Wire w;
+    ext::Wire w;
     return send(box(w.instruction(nis::verb::xstr), p, width, height)
                     .number(style.font)
                     .add(",")
@@ -476,21 +469,21 @@ public:
                     .quoted(value));
   }
   Error characterSpacing(uint16_t pixels) {
-    return send(Wire{}.add(nis::var::spax).add("=").number(pixels));
+    return send(ext::Wire{}.add(nis::var::spax).add("=").number(pixels));
   }
   Error lineSpacing(uint16_t pixels) {
-    return send(Wire{}.add(nis::var::spay).add("=").number(pixels));
+    return send(ext::Wire{}.add(nis::var::spay).add("=").number(pixels));
   }
   Error touchColor(Color c) {
-    return send(Wire{}.add(nis::var::thc).add("=").number(c.value));
+    return send(ext::Wire{}.add(nis::var::thc).add("=").number(c.value));
   }
   Error drawOnTouch(bool on) {
-    return send(Wire{}.add(nis::var::thdra).add("=").number(on));
+    return send(ext::Wire{}.add(nis::var::thdra).add("=").number(on));
   }
 
-  Canvas(Port &p, PageId pg) : Component(p, "", pg) {}
+  Canvas(ext::Port &p, PageId pg) : Component(p, "", pg) {}
   Error fill(Point p, uint16_t w, uint16_t h, Color c) {
-    return send(Wire{}
+    return send(ext::Wire{}
                     .instruction(nis::verb::fill)
                     .number(p.x)
                     .add(",")
@@ -503,7 +496,7 @@ public:
                     .number(c.value));
   }
   Error line(Point a, Point b, Color c) {
-    return send(Wire{}
+    return send(ext::Wire{}
                     .instruction(nis::verb::line)
                     .number(a.x)
                     .add(",")
@@ -607,7 +600,7 @@ public:
 
 template <size_t N = 96> struct Audio : Component {
   using Component::Component;
-  Audio(Port &p, hmi_detail::HmiBinding<HmiKind::Audio> w)
+  Audio(ext::Port &p, hmi_detail::HmiBinding<HmiKind::Audio> w)
       : Audio(p, w.name, w.page, w.id) {}
   TextData<N> source{port, key(Attribute::Vid)};
   Descriptor<MediaSource> sourceType() { return {key(Attribute::Source)}; }
@@ -629,22 +622,22 @@ template <size_t N = 96> struct Audio : Component {
 };
 struct FileStream : Component {
   using Component::Component;
-  FileStream(Port &p, hmi_detail::HmiBinding<HmiKind::FileStream> w)
+  FileStream(ext::Port &p, hmi_detail::HmiBinding<HmiKind::FileStream> w)
       : FileStream(p, w.name, w.page, w.id) {}
   Number<> value{port, key(Attribute::Value)};
   Descriptor<uint32_t> size() { return {key(Attribute::Quantity)}; }
   Descriptor<bool> enabled() { return {key(Attribute::Enabled)}; }
   Error open(View path) {
     return send(
-        Wire{}.instruction(nis::verb::open).add(name).add(",").quoted(path));
+        ext::Wire{}.instruction(nis::verb::open).add(name).add(",").quoted(path));
   }
   Error find(View path) {
     return send(
-        Wire{}.instruction(nis::verb::find).add(name).add(",").quoted(path));
+        ext::Wire{}.instruction(nis::verb::find).add(name).add(",").quoted(path));
   }
-  Error close() { return send(Wire{}.instruction(nis::verb::close).add(name)); }
+  Error close() { return send(ext::Wire{}.instruction(nis::verb::close).add(name)); }
   Error read(uint32_t offset, uint32_t n) {
-    return send(Wire{}
+    return send(ext::Wire{}
                     .instruction(nis::verb::read)
                     .add(name)
                     .add(",")
@@ -654,12 +647,12 @@ struct FileStream : Component {
   }
   Error write(uint32_t n) {
     return send(
-        Wire{}.instruction(nis::verb::write).add(name).add(",").number(n));
+        ext::Wire{}.instruction(nis::verb::write).add(name).add(",").number(n));
   }
 };
 template <size_t N = 96> struct ExternalPicture : Drawable {
   using Drawable::Drawable;
-  ExternalPicture(Port &p, hmi_detail::HmiBinding<HmiKind::ExternalPicture> w)
+  ExternalPicture(ext::Port &p, hmi_detail::HmiBinding<HmiKind::ExternalPicture> w)
       : ExternalPicture(p, w.name, w.page, w.id) {}
   TextData<N> path{port, key(Attribute::Path)};
 };
@@ -686,17 +679,17 @@ struct MediaComponent : Drawable {
 };
 struct Gmov : MediaComponent {
   using MediaComponent::MediaComponent;
-  Gmov(Port &p, hmi_detail::HmiBinding<HmiKind::Gmov> w)
+  Gmov(ext::Port &p, hmi_detail::HmiBinding<HmiKind::Gmov> w)
       : MediaComponent(p, w.name, w.page, w.id) {}
 };
 struct Video : MediaComponent {
-  Video(Port &p, const char *name, PageId page, ComponentId id = 0)
+  Video(ext::Port &p, const char *name, PageId page, ComponentId id = 0)
       : MediaComponent(p, name, page, id) {}
-  Video(Port &p, hmi_detail::HmiBinding<HmiKind::Video> w)
+  Video(ext::Port &p, hmi_detail::HmiBinding<HmiKind::Video> w)
       : Video(p, w.name, w.page, w.id) {}
   Descriptor<MediaSource> sourceType() { return {key(Attribute::Source)}; }
   Error setPath(View s) {
-    return send(Wire{}.path(key(Attribute::Vid)).add("=").quoted(s));
+    return send(ext::Wire{}.path(key(Attribute::Vid)).add("=").quoted(s));
   }
 };
 template <class S = Color, size_t N = 96> struct DataFile : Printable<S> {
@@ -716,7 +709,7 @@ template <class S = Color, size_t N = 96> struct DataFile : Printable<S> {
 };
 template <class S = Color, size_t N = 96> struct DataRecord : DataFile<S, N> {
   using DataFile<S, N>::DataFile;
-  DataRecord(Port &p, hmi_detail::HmiBinding<HmiKind::DataRecord> w)
+  DataRecord(ext::Port &p, hmi_detail::HmiBinding<HmiKind::DataRecord> w)
       : DataRecord(p, w.name, w.page, w.id) {}
   TextData<N> path{this->port, this->key(Attribute::Path)};
   Descriptor<int32_t> selected() { return {this->key(Attribute::Value)}; }
@@ -726,16 +719,16 @@ template <class S = Color, size_t N = 96> struct DataRecord : DataFile<S, N> {
   Error setColumns(uint8_t n) { return this->set(Attribute::Mode, n); }
   Error setWidths(View s) {
     return this->send(
-        Wire{}.path(this->key(Attribute::Format)).add("=").quoted(s));
+        ext::Wire{}.path(this->key(Attribute::Format)).add("=").quoted(s));
   }
   Error setHeaders(View s) {
     return this->send(
-        Wire{}.path(this->key(Attribute::Direction)).add("=").quoted(s));
+        ext::Wire{}.path(this->key(Attribute::Direction)).add("=").quoted(s));
   }
 };
 template <class S = Color, size_t N = 96> struct FileBrowser : DataFile<S, N> {
   using DataFile<S, N>::DataFile;
-  FileBrowser(Port &p, hmi_detail::HmiBinding<HmiKind::FileBrowser> w)
+  FileBrowser(ext::Port &p, hmi_detail::HmiBinding<HmiKind::FileBrowser> w)
       : FileBrowser(p, w.name, w.page, w.id) {}
   TextData<N> folder{this->port, this->key(Attribute::Direction)},
       filter{this->port, this->key(Attribute::Filter)};

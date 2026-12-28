@@ -11,6 +11,14 @@ struct BackoffClock : Config {
   static uint32_t now() { return tick.load(); }
 };
 struct SilentPanel : Panel {
+  std::atomic<bool> fault{false}, faultOnByte{false};
+  Status getStatus() override { return fault ? Status::DataError : Status::OK; }
+  void clearErrors() override { fault = false; }
+  size_t read(uint8_t *p, size_t n) override {
+    auto got = Panel::read(p, n);
+    if (got && faultOnByte.exchange(false)) fault = true;
+    return got;
+  }
   std::atomic<unsigned> drainedMarkers{0};
   static bool idle(nex::wire::Port &io) {
     auto &p = static_cast<SilentPanel &>(io);
@@ -20,7 +28,8 @@ struct SilentPanel : Panel {
     return true;
   }
 };
-void checkBackoff() {
+enum class BootCase { Clean, Latched, Dialog };
+void checkBackoff(BootCase mode) {
   SilentPanel panel;
   Ui ui;
   Application<BackoffClock> app(panel, ui, SilentPanel::idle);
@@ -40,14 +49,51 @@ void checkBackoff() {
     REQUIRE(app.statistics().syncAttempts == attempts);
     ++BackoffClock::tick;
   }
-  // All five seconds of backoff remain. No Ready packet.
+  // No time elapses. A suffix in a real payload is not a startup.
+  if (mode == BootCase::Dialog) {
+    const auto rx = app.statistics().rx;
+    panel.inject({0x71, 0xf2, 0, 0, 0});
+    panel.inject({0x65, 0, 0, 0});
+    panel.inject({0xa0, 3, 0, 0, 0});
+    panel.inject({0xa1, 3, 0, 0, 0});
+    panel.inject({0xf2, 1, 0, 0, 0});
+    panel.inject({0xf2, 0, 0, 1});
+    until([&] { return app.statistics().rx >= rx + 6; });
+    REQUIRE(!app.statistics().startups && app.statistics().syncAttempts == 8);
+  }
+  // All five seconds of backoff remain.
   panel.silent = false;
-  panel.inject({0, 0, 0});
+  if (mode == BootCase::Dialog) {
+    // Replay USART2 from the power cut during a modal dialog. The serial20
+    // adapter counts and drops samples with FE/NE before delivering bytes.
+    constexpr uint8_t bytes[]{0x8b,0x01,0xf2,0,0,0,255,255,255,0x88,255,255,255};
+    constexpr uint8_t flags[]{6,6,0,0,0,0,0,0,0,0,0,0,0};
+    std::lock_guard<std::mutex> guard(panel.lock);
+    for (unsigned i = 0; i < sizeof bytes; ++i) {
+      if (flags[i]) panel.fault = true;
+      else panel.rx.push_back(bytes[i]);
+    }
+  } else if (mode == BootCase::Latched) {
+    std::lock_guard<std::mutex> guard(panel.lock);
+    panel.fault = panel.faultOnByte = true;
+    panel.push({0, 0, 0});
+    panel.push({0x88});
+  } else {
+    panel.inject({0, 0, 0});
+  }
   until([&] { return app.ready(); });
   auto s = app.statistics();
   REQUIRE(s.syncAttempts == 9 && !s.retryMs && s.peakRetryMs == 5000);
-  REQUIRE(s.startups == 1 && !s.readyFrames && !s.startupSyncMs);
+  if (mode == BootCase::Dialog)
+    fprintf(stderr, "dialog: START=%u READY=%u\n", unsigned(s.startups), unsigned(s.readyFrames));
+  REQUIRE(s.bootSource == BootSource::Preamble && s.bootSyncValid && s.bootLinkValid);
+  REQUIRE(s.startups == 1 && s.readyFrames == unsigned(mode != BootCase::Clean) && !s.startupSyncMs);
   REQUIRE(!s.errors && !s.timeouts && !s.disconnects && !s.reconnects);
+  if (mode == BootCase::Dialog) {
+    panel.inject({0xf2, 0, 0, 0});
+    until([&] { return app.statistics().rx > s.rx; });
+    REQUIRE(app.statistics().startups == 1 && app.ready());
+  }
   panel.opened = false;
   until([&] { return !app.ready(); });
   REQUIRE(app.statistics().retryMs == 100);
@@ -55,10 +101,17 @@ void checkBackoff() {
   panel.inject({0x88});
   until([&] { return app.ready(); });
   REQUIRE(app.statistics().reconnects == 1 && !app.statistics().retryMs);
+  auto ready = app.statistics();
+  REQUIRE(ready.bootSource == BootSource::Ready && ready.bootSyncValid && ready.bootLinkValid);
+  REQUIRE(!ready.startupSyncMs && !ready.startupLinkMs);
+  app.resetStatistics();
+  REQUIRE(app.statistics().bootSource == BootSource::None && !app.statistics().bootLinkValid);
   app.stop();
 }
 int main() {
-  checkBackoff();
+  checkBackoff(BootCase::Dialog);
+  checkBackoff(BootCase::Clean);
+  checkBackoff(BootCase::Latched);
   Panel p;
   Ui ui;
   Application<Manual> app(p, ui, Panel::idle);

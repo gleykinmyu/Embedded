@@ -1,7 +1,7 @@
 #pragma once
 
-#include "nexMessages.hpp"
-#include "nexTimeout.hpp"
+#include "core/nexMessages.hpp"
+#include "core/nexTimeout.hpp"
 
 namespace nex::detail {
 

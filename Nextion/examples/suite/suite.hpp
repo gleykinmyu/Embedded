@@ -218,10 +218,10 @@ struct Suite final : Ui {
       return;
     next = os::now() + 2000;
     auto s = app.statistics();
-    Wire w;
+    ext::Wire w;
 #ifdef SUITE_43
     if (p == uint8_t(Page::Recovery)) {
-      Wire detail;
+      ext::Wire detail;
       detail.add("START ")
           .number(s.startups)
           .add("  READY ")
@@ -292,7 +292,7 @@ struct Suite final : Ui {
         e.length == 4) {
       // The panel has already moved the tile. Replay only on page entry.
       position = Point::fromDrag(e.bytes);
-      Wire w;
+      ext::Wire w;
       w.add("Tile x=").number(position.x).add(" y=").number(position.y);
       status(Page::Events, w.view());
       return;
@@ -323,7 +323,7 @@ struct Suite final : Ui {
         os::Lock l(guard);
         cycles = n;
       }
-      Wire w;
+      ext::Wire w;
       status(Page::Stress, w.number(n).add(" cycles selected").view());
       return;
     }
@@ -349,13 +349,13 @@ struct Suite final : Ui {
     Error error;
     operator bool() const { return error == Error::Ok; }
   };
-  // Worker only. Every line fits the fixed Wire payload, even at UINT32_MAX.
+  // Worker only. Every line fits the fixed ext::Wire payload, even at UINT32_MAX.
   WaitResult failed(View stage, Error error, uint32_t since) {
     const auto elapsed = os::now() - since;
     const auto d = app.protocolSnapshot();
     const auto &s = d.stats;
     const auto &f = d.failure;
-    Wire w;
+    ext::Wire w;
     w.add("{\"stage\":\"").add(stage).add("\",\"elapsedMs\":").number(elapsed)
         .add(",\"error\":").number(int(error)).add(",\"online\":").number(d.online)
         .add(",\"page\":").number(d.page).add(",\"prepared\":").number(d.prepared)
@@ -407,7 +407,7 @@ struct Suite final : Ui {
         ++passes;
     }
 #endif
-    Wire w;
+    ext::Wire w;
     w.add("{\"id\":")
         .number(id)
         .add(",\"expected\":")
@@ -429,6 +429,7 @@ struct Suite final : Ui {
   // Worker only. get/readAll block touch, callbacks and refresh in UI.
   // FIFO space and preceding commands add to the response deadline.
   bool run(int id, bool automatic) {
+    if (id < 0 || id >= Global) return false;
     if (auto result = go(id); !result)
       return report(id, id, app.currentPage(), result.error);
     bool ok = false;
@@ -645,7 +646,7 @@ struct Suite final : Ui {
     default: // No standalone scenario for this page.
       break;
     }
-    status(id, ok ? "PASS" : "FAIL - see USART1");
+    status(static_cast<uint8_t>(id), ok ? "PASS" : "FAIL - see USART1");
 #ifdef SUITE_43
     if (ok && !automatic && id == uint8_t(Page::Graphics))
       app.post(beginDemo<Page::Graphics>, this);
@@ -691,7 +692,7 @@ struct Suite final : Ui {
     } else
       success = run(id, false);
     auto s = app.statistics();
-    Wire w;
+    ext::Wire w;
     w.add("{\"ms\":")
         .number(os::now() - start)
         .add(",\"ops\":")
@@ -709,7 +710,7 @@ struct Suite final : Ui {
         .add("}\r\n");
     output(w.bytes);
 #ifdef NEX_FREERTOS
-    Wire stack;
+    ext::Wire stack;
     stack.add("{\"workerFreeWords\":")
         .number(uxTaskGetStackHighWaterMark(nullptr))
         .add("}\r\n");

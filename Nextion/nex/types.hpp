@@ -43,27 +43,26 @@ template <class E>
 struct ByteEnum<E, true> : std::is_same<std::underlying_type_t<E>, uint8_t> {};
 struct PageTag {};
 struct ComponentTag {};
-// Optionally specialize for application enums to disallow swapping page and
+// Specialize for application enums to disallow swapping page and
 // component.
 template <class E> struct IdTag {
   using type = void;
 };
-template <class E, class... T>
-constexpr bool oneOf = (std::is_same_v<E, T> || ...);
 template <class E, class Tag>
-constexpr bool acceptsId =
-    !oneOf<E, Attribute, EventKind, TouchState, PanelStatus, BkCmd, FileCrc,
-           MediaSource, Playback, AudioChannel, WaveChannel, HAlign, VAlign,
-           ComboExpandDirection, ComboMarker, NumFormat, ShowProgressBar,
-           ScrollDirection> &&
-    ByteEnum<E>::value &&
-    (std::is_void_v<typename IdTag<E>::type> ||
-     std::is_same_v<typename IdTag<E>::type, Tag>);
+constexpr bool acceptsId = ByteEnum<E>::value &&
+                           std::is_same_v<typename IdTag<E>::type, Tag>;
 template <class Tag> class Identifier {
   uint8_t value;
+  static void invalidIdentifier() {}
 
 public:
   constexpr Identifier(uint8_t n) : value(n) {}
+  // Wider literals are checked before conversion. Dynamic IDs must be bytes.
+  template<class I> requires (std::is_integral_v<I> && !std::is_same_v<I, uint8_t>)
+  consteval Identifier(I n) : value(static_cast<uint8_t>(n)) {
+    if (n < 0 || n > 255) invalidIdentifier();
+  }
+  Identifier(bool) = delete;
   template <class E, std::enable_if_t<acceptsId<E, Tag>, int> = 0>
   constexpr Identifier(E n) : value(static_cast<uint8_t>(n)) {}
   constexpr operator uint8_t() const { return value; }

@@ -76,6 +76,37 @@ public:
     Notify notifier() & noexcept {
         return Notify::bind<Events, &Events::template signal<Bit>>(*this);
     }
+    // Bind a separate callback for interrupt context. Never call notifier() from an ISR.
+    void notifyFromISR(Event event) noexcept {
+#ifdef TASK20_FREERTOS
+        const auto bits = static_cast<std::uint32_t>(event);
+        if (!bits)
+            return;
+        detail::require(_receiver != nullptr);
+        BaseType_t wake = pdFALSE;
+#if defined(xTaskNotifyIndexedFromISR)
+        detail::require(xTaskNotifyIndexedFromISR(_receiver, Index, bits, eSetBits, &wake) ==
+                        pdPASS);
+#else
+        static_assert(Index == 0);
+        detail::require(xTaskNotifyFromISR(_receiver, bits, eSetBits, &wake) == pdPASS);
+#endif
+        portYIELD_FROM_ISR(wake);
+#else
+        // Simulated ISR on an ordinary desktop thread.
+        notify(event);
+#endif
+    }
+    template<Event Bit>
+    void signalFromISR() noexcept {
+        notifyFromISR(Bit);
+    }
+    template<Event Bit>
+    Notify notifierFromISR() & noexcept {
+        return Notify::bind<Events, &Events::template signalFromISR<Bit>>(*this);
+    }
+    void waitForNotification(std::uint32_t ms) noexcept { (void)wait(ms); }
+
     void notify(Event event) noexcept {
         const auto bits = static_cast<std::uint32_t>(event);
         if (!bits)

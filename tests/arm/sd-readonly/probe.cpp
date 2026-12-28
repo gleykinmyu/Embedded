@@ -28,6 +28,11 @@ void operator delete(void*) noexcept {
 }
 extern "C" uint32_t _begin, _end;
 static volatile uint32_t* const logbuf = (volatile uint32_t*)0x2001c000;
+#ifdef CHECK_DMA
+static SD_HandleTypeDef handle;
+#include "dma.hpp"
+alignas(16) static uint8_t workspace[4096];
+#endif
 static uint8_t reference[4096], block[4097];
 static void pins(bool enable) {
     GPIO_InitTypeDef p{};
@@ -80,9 +85,24 @@ extern "C" __attribute__((section(".entry"), noreturn)) void start() {
             __NOP();
     }
     logbuf[0] = 2;
+#ifdef CHECK_DMA
+    auto& h = handle;
+    h.Instance = SDIO;
+    auto* vectors = reinterpret_cast<volatile uint32_t*>(0x2001d000);
+    dmaVectors(vectors);
+    SCB->VTOR = reinterpret_cast<uintptr_t>(vectors);
+    __DSB();
+    __ISB();
+    Dma engine(workspace);
+    if (!setupDma(engine))
+        __builtin_trap();
+    stm32f4::sd::Device card(h, stm32f4::sd::WidthPolicy::Configured, engine);
+    __enable_irq();
+#else
     SD_HandleTypeDef h{};
     h.Instance = SDIO;
     stm32f4::sd::Device card(h);
+#endif
     const std::array table{io::fatfs::Disk{card, 500}};
     if (io::fatfs::bind(table) != io::Status::Ok)
         __builtin_trap();

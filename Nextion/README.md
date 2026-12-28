@@ -1,4 +1,6 @@
-# Nextion 1.0.0-rc5 with Embedded C++20
+# Nextion 1.0.0-rc6 with Embedded C++20
+
+[Changes since RC5 and RAM sizing](docs/API-NEXT.ru.md)
 
 [RC5 migration and measurements](docs/RC5.ru.md)
 
@@ -40,7 +42,7 @@ UART adapter also needs serial20/adapters and the board's CMSIS headers.
 
 Use io::Status and the status and value fields of io::Result<T> when adapting
 older code. Set TIME20_TIMESTAMP64 consistently across the application.
-It changes timing::Timestamp. The millisecond deadline nex::MsTimer remains
+It changes timing::Timestamp. The millisecond deadline remains
 a four-byte timing::Timeout in both configurations.
 
 ## Bind a display

@@ -38,6 +38,12 @@ int main() {
     other.join();
     CHECK(n == 60000);
     Events<Bit> e;
+    auto irq = e.notifierFromISR<Bit::High>();
+    irq();
+    CHECK(e.wait(0).has(Bit::High));
+    e.notifyFromISR(Bit::A);
+    e.waitForNotification(0);
+    CHECK(!e.wait(0).has(Bit::A));
     auto a = e.notifier<Bit::A>();
     a();
     a();

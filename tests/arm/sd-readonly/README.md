@@ -15,6 +15,12 @@ USB enumeration order. Use OpenOCD with the native st-link driver.
 openocd -c "set SD_SERIAL <confirmed-24-hex-digit-serial>" -f ../../tests/arm/sd-readonly/probe.cfg
 ```
 
+For the alternative bare-metal DMA probe build target `sd_dma_probe` with
+ETL configured. Use a separate copy of probe.cfg with both occurrences of
+probe.bin replaced by probe_dma.bin. This variant enables the three SD/DMA
+vectors, waits actively and stages up to eight sectors at once. Its FAT
+configuration remains read-only. The report layout is unchanged.
+
 The first line contains the completion marker (0x600d, or 0xcdf0 for absent
 media), DBGMCU ID and CD. Discard incomplete runs. Each subsequent row has
 16 words in hex, in this order.

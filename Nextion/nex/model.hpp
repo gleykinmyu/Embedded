@@ -52,6 +52,7 @@ template <size_t N> struct String {
   }
 };
 template <> struct String<0> {};
+namespace ext {
 struct Path {
   const char *object;
   const char *property = nullptr;
@@ -64,10 +65,12 @@ struct Path {
       : object(attr::isValid(prop) ? name : nullptr),
         property(attr::literal(prop).data), page(pg) {}
 };
+} // namespace ext
 template <class T> struct Descriptor {
   using Type = T;
-  Path path;
+  ext::Path path;
 };
+namespace ext {
 struct Wire {
   char bytes[TxFrame::MAX_PAYLOAD + Physical::TERM_COUNT]{};
   size_t used = 0;
@@ -123,13 +126,15 @@ struct Wire {
   }
   View view() const { return valid ? View(bytes, used) : View{}; }
 };
+} // namespace ext
+namespace detail {
 struct Mirror;
 struct Reply {
   Error error = Error::Busy;
   RxFrame frame{};
 };
 struct RuntimeCommand {
-  Wire wire{};
+  ext::Wire wire{};
   uint8_t page = Global, expect = 0;
   enum class Kind : uint8_t { Ordinary, Service, Navigate };
   bool strict = false;
@@ -138,21 +143,25 @@ struct RuntimeCommand {
   Mirror *mirror = nullptr;
   Reply *reply = nullptr;
 };
+} // namespace detail
 template <class C> class Application;
+namespace ext {
 struct Port {
-  template <class> friend class Application;
+  template <class> friend class ::nex::Application;
   os::Mutex mutex;
-  Mirror *head = nullptr;
+  detail::Mirror *head = nullptr;
   virtual bool currentRoute(uint8_t) const = 0;
-  virtual Error submit(RuntimeCommand &, const void *value = nullptr) = 0;
+  virtual Error submit(detail::RuntimeCommand &, const void *value = nullptr) = 0;
   virtual void reject(Error) = 0;
 };
+} // namespace ext
+namespace detail {
 struct Mirror {
-  Port &port;
-  const Path path;
+  ext::Port &port;
+  const ext::Path path;
 
 protected:
-  template <class> friend class Application;
+  template <class> friend class ::nex::Application;
   Mirror *next;
   uint16_t strictPending = 0;
   uint32_t revision = 0;
@@ -162,7 +171,7 @@ protected:
 public:
   // Intrusive registration has no unlink. Construct before start() and keep
   // the same address until the final stop(), including across restarts.
-  Mirror(Port &p, Path key) : port(p), path(key), next(p.head) {
+  Mirror(ext::Port &p, ext::Path key) : port(p), path(key), next(p.head) {
     p.head = this;
   }
   Mirror(const Mirror &) = delete;
@@ -170,7 +179,7 @@ public:
 protected:
   virtual void store(const void *) = 0;
   virtual bool receive(const RxFrame &, bool) = 0;
-  virtual Wire encode() const = 0;
+  virtual ext::Wire encode() const = 0;
   void restore() {
     if (known) {
       dirty = true;
@@ -185,6 +194,7 @@ public:
     return state;
   }
 };
+} // namespace detail
 template <class T> bool decode(const RxFrame &f, T &out) {
   if constexpr (std::is_enum_v<T>) {
     uint32_t raw;
@@ -206,11 +216,11 @@ template <class T> bool decode(const RxFrame &f, T &out) {
     return out.assign(
         {reinterpret_cast<const char *>(f.payload), size_t(f.length - 1)});
 }
-template <class T> class Data : public Mirror {
+template <class T> class Data : public detail::Mirror {
 protected:
   T local{};
-  Wire format(const T &v) const {
-    Wire w;
+  ext::Wire format(const T &v) const {
+    ext::Wire w;
     w.path(path).add("=");
     if constexpr (std::is_integral_v<T>)
       w.number(v);
@@ -219,7 +229,7 @@ protected:
     return w;
   }
   Error change(const T &v, bool strict, bool input = false) {
-    RuntimeCommand c;
+    detail::RuntimeCommand c;
     c.page = path.page;
     c.mirror = this;
     c.wire = format(v);
@@ -264,11 +274,11 @@ private:
     state = State::Confirmed;
     return true;
   }
-  Wire encode() const override { return format(local); }
+  ext::Wire encode() const override { return format(local); }
 
 public:
   using Type = T;
-  using Mirror::Mirror;
+  using detail::Mirror::Mirror;
   T snapshot() const {
     os::Lock g(port.mutex);
     return local;
@@ -329,16 +339,16 @@ public:
   Error accept(View v) { return set(v, false, true); }
 };
 template <> class TextData<0> {
-  Port &port;
+  ext::Port &port;
 
 public:
   using Type = String<RxFrame::MAX_PAYLOAD + 1>;
-  Path path;
-  TextData(Port &p, Path key) : port(p), path(key) {}
-  bool belongsTo(const Port &p) const { return &port == &p; }
+  ext::Path path;
+  TextData(ext::Port &p, ext::Path key) : port(p), path(key) {}
+  bool belongsTo(const ext::Port &p) const { return &port == &p; }
   // После возврата буфер свободен. FIFO хранит готовые байты.
   Error write(View v) {
-    RuntimeCommand c;
+    detail::RuntimeCommand c;
     c.page = path.page;
     c.wire.path(path).add("=").quoted(v);
     return port.submit(c);

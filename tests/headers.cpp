@@ -22,7 +22,7 @@ static_assert(std::is_same_v<decltype(io::fs::SaveDetails::sync), io::Status>);
 static_assert(std::is_same_v<decltype(io::fs::SaveDetails::cleanup), io::fs::Status>);
 
 static_assert(std::is_same_v<nex::wire::Port, serial::IPort>);
-static_assert(std::is_same_v<nex::MsTimer, timing::Timeout>);
+static_assert(sizeof(timing::Timeout) == 4);
 static_assert(std::is_same_v<decltype(&timing::Timeout::remaining),
                              misc::Millis (timing::Timeout::*)(misc::Millis) const noexcept>);
 

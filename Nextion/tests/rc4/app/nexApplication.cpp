@@ -1,3 +1,4 @@
+#include "limits.hpp"
 #include "core/nexNis.hpp"
 #include "nexApplication.hpp"
 #include "core/nexTimeout.hpp"
@@ -247,7 +248,7 @@ bool Application::waitForQueue(bool drain) noexcept {
     const auto waiting = [this, drain] {
         return drain ? _session.hasQueued() : _session.isQueueFull();
     };
-    MsTimer stall;
+    timing::Timeout stall;
     stall.start(nowMs(), _timeoutMs);
     std::size_t idlePolls = 0;
     static_assert(NEX_MAX_IDLE_POLLS > 0u);

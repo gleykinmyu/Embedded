@@ -42,7 +42,7 @@ endforeach()
 add_library(Nextion::Nextion ALIAS nextion)
 
 if(NEXTION_BUILD_TESTS AND BUILD_TESTING)
-    file(GLOB rc4_sources tests/rc4/app/*.cpp tests/rc4/comp/*.cpp tests/rc4/overlay/*.cpp tests/rc4/overlay/comp/*.cpp tests/rc4/full/*.cpp)
+    file(GLOB rc4_sources tests/rc4/core/*.cpp tests/rc4/app/*.cpp tests/rc4/comp/*.cpp tests/rc4/overlay/*.cpp tests/rc4/overlay/comp/*.cpp tests/rc4/full/*.cpp)
     add_library(nextion_rc4_fixture STATIC ${rc4_sources})
     target_include_directories(nextion_rc4_fixture PUBLIC tests/rc4)
     target_link_libraries(nextion_rc4_fixture PUBLIC nextion)
