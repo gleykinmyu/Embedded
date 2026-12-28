@@ -1,7 +1,7 @@
 #pragma once
 
-#include "nexTimeout.hpp"
-#include "nexTransaction.hpp"
+#include "core/nexTimeout.hpp"
+#include "core/nexTransaction.hpp"
 
 namespace nex {
 
@@ -84,7 +84,7 @@ private:
     Status _status = Status::Idle;
     bool _txActive = false;
 
-    MsTimer _responseTimer{};
+    timing::Timeout _responseTimer{};
 };
 
 inline const char* cstr(Session::Status s) noexcept {

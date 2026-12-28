@@ -1,5 +1,5 @@
 #include "nexSession.hpp"
-#include "nexGateway.hpp"
+#include "core/nexGateway.hpp"
 
 namespace nex {
 namespace {

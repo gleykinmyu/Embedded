@@ -46,7 +46,7 @@ int main() {
   SlidingText<16> slide(app, "sl", Page::Main);
   Waveform graph(app, "w", Page::Main, 5);
   REQUIRE(std::string(reset.key(Attribute::Foreground).property) == "pco");
-  REQUIRE(!Wire{}.path(reset.key(Attribute::Count)).valid);
+  REQUIRE(!ext::Wire{}.path(reset.key(Attribute::Count)).valid);
   Event e{EventKind::Touch, 4, 2, 1};
   REQUIRE(reset.released(e) && e.touchState() == TouchState::Release);
   e.bytes[0] = 1;

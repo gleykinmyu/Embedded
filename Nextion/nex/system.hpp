@@ -41,7 +41,7 @@ template <class App> class SystemApi {
   Error put(View name, int64_t n, int64_t max, int min = 0) {
     if (n < min || n > max)
       return Error::Invalid;
-    return app().command(Wire{}.add(name).add("=").number(n).view());
+    return app().command(ext::Wire{}.add(name).add("=").number(n).view());
   }
   Error delayVar(View name, int64_t n) {
     return put(name, n, 65535, n == 0 ? 0 : 3);
@@ -123,7 +123,7 @@ public:
   Error setCoordinatesEnabled(bool on) { return put(nis::var::sendxy, on, 1); }
   static constexpr unsigned AllComponents = 255;
   Error setTouchEnabled(bool on) {
-    return app().command(Wire{}
+    return app().command(ext::Wire{}
                              .instruction(nis::verb::tsw)
                              .number(AllComponents)
                              .add(",")
@@ -175,7 +175,7 @@ public:
         return Error::Invalid;
     } else if (!component.empty())
       return Error::Invalid;
-    return app().command(Wire{}
+    return app().command(ext::Wire{}
                              .instruction(nis::verb::cfgpio)
                              .number(pin)
                              .add(",")
@@ -228,7 +228,7 @@ public:
   Error play(int channel, int64_t id, bool loop = false) {
     if (unsigned(channel) > 1 || id < 0 || id > UINT32_MAX)
       return Error::Invalid;
-    return app().command(Wire{}
+    return app().command(ext::Wire{}
                              .instruction(nis::verb::play)
                              .number(channel)
                              .add(",")

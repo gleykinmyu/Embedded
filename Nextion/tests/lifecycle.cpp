@@ -130,7 +130,7 @@ template <class Profile> void producers() {
   until([&] { return a.pagePrepared(4); });
   auto pages = [&](int base) {
     for (int i = 0; i < 16; i++)
-      REQUIRE(a.navigate(base + i) == Error::Ok);
+      REQUIRE(a.navigate(uint8_t(base + i)) == Error::Ok);
   };
   std::thread left(pages, 10), right(pages, 40);
   for (int i = 0; i < 16; i++)

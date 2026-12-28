@@ -18,7 +18,7 @@ using Work = void (*)(void *);
 template <HmiKind K> using Widget = HmiWidget<K, 0, 1, 15, 0, 100>;
 template <class T, HmiKind Expected, size_t... I>
 constexpr bool exactBinding(std::index_sequence<I...>) {
-  return ((std::is_constructible_v<T, Port &, const Widget<HmiKind(I)> &> ==
+  return ((std::is_constructible_v<T, ext::Port &, const Widget<HmiKind(I)> &> ==
            (Expected == HmiKind(I))) && ...);
 }
 template <class T, HmiKind K>
@@ -61,7 +61,7 @@ template <class Leaf, class Base>
 constexpr bool lightweightLeaf =
     std::is_base_of_v<Base, Leaf> && !std::is_same_v<Base, Leaf> &&
     sizeof(Leaf) == sizeof(Base) && alignof(Leaf) == alignof(Base) &&
-    std::is_constructible_v<Leaf, Port &, const char *, PageId, ComponentId>;
+    std::is_constructible_v<Leaf, ext::Port &, const char *, PageId, ComponentId>;
 static_assert(lightweightLeaf<Checkbox, Selection>);
 static_assert(lightweightLeaf<Radio, Selection>);
 static_assert(lightweightLeaf<ToggleSwitch, Selection>);

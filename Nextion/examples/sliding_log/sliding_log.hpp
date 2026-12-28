@@ -70,7 +70,7 @@ public:
       return result;
     }
     if (!dirty) return nex::Error::Ok;
-    nex::Wire frame;
+    nex::ext::Wire frame;
     frame.path(key(nex::Attribute::Text)).add("=\"");
     for (size_t i = 0; i < count; ++i) {
       if (i) frame.add("\\r");

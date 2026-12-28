@@ -75,7 +75,7 @@ Result<PanelInfo> discover(wire::Port &io, uint32_t original,
     if (!wire::discardRx(io))
       break;
     constexpr auto &query = transfer::probe;
-    const MsTimer timer{os::now(), timeoutMs};
+    const timing::Timeout timer{os::now(), timeoutMs};
     size_t pos = 0, used = 0;
     constexpr size_t replyCapacity = 160;
     char line[replyCapacity];

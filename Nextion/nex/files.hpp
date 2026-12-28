@@ -6,7 +6,7 @@ namespace nex {
 template <class App> class Files {
   App &app;
   uint8_t page;
-  static View directory(View path, Wire &storage) {
+  static View directory(View path, ext::Wire &storage) {
     if (!path.empty() && path.back() == '/')
       path.remove_suffix(1);
     if (!valid(path))
@@ -33,37 +33,37 @@ template <class App> class Files {
   }
   Error one(View verb, View path) {
     return valid(path)
-               ? app.command(Wire{}.instruction(verb).quoted(path).view(), page)
+               ? app.command(ext::Wire{}.instruction(verb).quoted(path).view(), page)
                : Error::Invalid;
   }
   Error two(View verb, View from, View to) {
     if (!valid(from) || !valid(to) || from.substr(0, 4) != to.substr(0, 4))
       return Error::Invalid;
     return app.command(
-        Wire{}.instruction(verb).quoted(from).add(",").quoted(to).view(), page);
+        ext::Wire{}.instruction(verb).quoted(from).add(",").quoted(to).view(), page);
   }
   Error dirCommand(View verb, View path) {
-    Wire storage;
+    ext::Wire storage;
     auto dir = directory(path, storage);
     if (dir.empty())
       return Error::Invalid;
-    return app.command(Wire{}.instruction(verb).quoted(dir).view(), page);
+    return app.command(ext::Wire{}.instruction(verb).quoted(dir).view(), page);
   }
   static constexpr auto &resultRegister = nis::var::sys2;
   static constexpr int pendingResult = 2; // Only 0 and 1 are valid replies.
   Result<bool> find(View verb, View path, bool dir = false) {
-    Wire storage;
+    ext::Wire storage;
     if (dir)
       path = directory(path, storage);
     if (dir ? path.empty() : !valid(path))
       return {};
-    Wire w;
+    ext::Wire w;
     w.instruction(verb).quoted(path).add(",").add(resultRegister);
     if (!w.valid)
       return {};
     auto errors = app.statistics().errors;
     auto e = app.command(
-        Wire{}.add(resultRegister).add("=").number(pendingResult).view(), page);
+        ext::Wire{}.add(resultRegister).add("=").number(pendingResult).view(), page);
     if (e == Error::Ok)
       e = app.command(w.view(), page);
     if (e != Error::Ok)
@@ -82,7 +82,7 @@ template <class App> class Files {
         (count && offset > UINT32_MAX - (count - 1)))
       return Error::Invalid;
     String<TxFrame::MAX_PAYLOAD + 1> name;
-    if (!name.assign(Wire{}.quoted(path).view()) || !name.data[0])
+    if (!name.assign(ext::Wire{}.quoted(path).view()) || !name.data[0])
       return Error::Invalid;
     auto request =
         writing ? Transfer::writeFile(name.data, data, count)
@@ -93,7 +93,7 @@ template <class App> class Files {
 public:
   Files(App &owner, PageId quietPage) : app(owner), page(quietPage) {}
   Error create(View path, uint32_t bytes) {
-    return valid(path) ? app.command(Wire{}
+    return valid(path) ? app.command(ext::Wire{}
                                          .instruction(nis::verb::newfile)
                                          .quoted(path)
                                          .add(",")
@@ -108,11 +108,11 @@ public:
   Error createDir(View path) { return dirCommand(nis::verb::newdir, path); }
   Error removeDir(View path) { return dirCommand(nis::verb::deldir, path); }
   Error renameDir(View from, View to) {
-    Wire a, b;
+    ext::Wire a, b;
     auto src = directory(from, a), dst = directory(to, b);
     if (src.empty() || dst.empty() || src.substr(0, 4) != dst.substr(0, 4))
       return Error::Invalid;
-    return app.command(Wire{}
+    return app.command(ext::Wire{}
                            .instruction(nis::verb::redir)
                            .quoted(src)
                            .add(",")
@@ -127,12 +127,6 @@ public:
   Error read(Transfer &t, View path, uint8_t (&data)[N], uint32_t offset = 0,
              uint32_t count = N, FileCrc crc = FileCrc::None) {
     return transfer(t, path, data, false, offset, count, crc);
-  }
-  template <size_t N>
-  Error read(Transfer &t, View path, uint8_t (&data)[N], uint32_t offset,
-             uint32_t count, unsigned crc) {
-    return crc <= 255 ? read(t, path, data, offset, count, FileCrc(crc))
-                      : Error::Invalid;
   }
   template <size_t N>
   Error write(Transfer &t, View path, uint8_t (&data)[N], uint32_t count = N) {

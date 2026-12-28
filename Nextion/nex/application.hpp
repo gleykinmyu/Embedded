@@ -82,14 +82,14 @@ struct Ui {
   virtual void onEvent(const Event &) {}
 };
 template <class C = Config>
-class Application final : public Port, public SystemApi<Application<C>> {
+class Application final : public ext::Port, public SystemApi<Application<C>> {
   // A2 is a private synchronization echo, separate from project events A0/A1.
   static constexpr uint8_t MarkerHeader = 0xa2;
   static constexpr unsigned TokenBytes = 8;
   static constexpr uint8_t Ready = uint8_t(msg::evSystem::Code::NextionReady);
   static_assert(RxFrame::MAX_PAYLOAD >= TokenBytes,
                 "v1 sync marker needs 8 RX bytes");
-  static_assert(C::fifo < 65535,
+  static_assert(C::fifo && C::events && C::fifo < 65535,
                 "queued and active writes must fit strictPending");
   static_assert(C::mode == Mode::OnFailure || C::mode == Mode::Always,
                 "normal operation requires error responses");
@@ -99,7 +99,7 @@ class Application final : public Port, public SystemApi<Application<C>> {
   bool (*drained)(wire::Port &);
   os::Task<C::protocolStackWords> protocol;
   os::Task<C::uiStackWords> display;
-  os::Ring<RuntimeCommand, C::fifo> fifo;
+  os::Ring<detail::RuntimeCommand, C::fifo> fifo;
   os::Ring<Event, C::events> events;
   Statistics stats{};
   bool running = false, online = false, prepared = false, lost = false,
@@ -110,7 +110,7 @@ class Application final : public Port, public SystemApi<Application<C>> {
     return p == Global || !running || !display.current() ||
            callbackEpoch == epoch;
   }
-  Mirror *cursor = nullptr;
+  detail::Mirror *cursor = nullptr;
   unsigned consecutive = 0, missed = 0;
   RxFramer parser;
   enum class Phase {
@@ -139,8 +139,8 @@ class Application final : public Port, public SystemApi<Application<C>> {
     uint8_t phase = 0, page = Global, expect = 0;
     bool waiting = false, prepared = false;
   } lastFailure{};
-  RuntimeCommand active{};
-  Wire tx{};
+  detail::RuntimeCommand active{};
+  ext::Wire tx{};
   size_t offset = 0;
   bool waiting = false;
   uint32_t progress = 0, sent = 0, lastRx = 0, attempt = 0, drainMs = 0;
@@ -152,7 +152,7 @@ class Application final : public Port, public SystemApi<Application<C>> {
   bool measuringBoot = false, firstProbe = false;
   uint32_t drainTimeoutMs() const {
     // Allow the last drain tick, then expire on the next one.
-    constexpr auto limit = MsTimer::kMaxDuration;
+    constexpr auto limit = timing::Timeout::kMaxDuration;
     if (C::stallMs >= limit || drainMs >= limit - C::stallMs)
       return limit;
     return C::stallMs + drainMs + 1u;
@@ -185,7 +185,7 @@ class Application final : public Port, public SystemApi<Application<C>> {
     if constexpr (C::logging)
       C::log(e);
   }
-  bool stale(const RuntimeCommand &c) const {
+  bool stale(const detail::RuntimeCommand &c) const {
     return c.page != Global && (page != c.page || epoch != c.epoch);
   }
   // A page event can overtake an in-flight write. Only a missing local
@@ -198,8 +198,8 @@ class Application final : public Port, public SystemApi<Application<C>> {
       return Error::PageChanged;
     return Error::Panel;
   }
-  void complete(RuntimeCommand &c, Error e, const RxFrame *f = nullptr) {
-    Mirror *m = c.mirror;
+  void complete(detail::RuntimeCommand &c, Error e, const RxFrame *f = nullptr) {
+    detail::Mirror *m = c.mirror;
     if (m && c.strict)
       --m->strictPending;
     if (m && f && c.expect) {
@@ -330,7 +330,7 @@ class Application final : public Port, public SystemApi<Application<C>> {
       note(Error::Overflow);
     }
   }
-  void send(Phase next, const Wire &w, uint32_t now) {
+  void send(Phase next, const ext::Wire &w, uint32_t now) {
     phase = next;
     tx = w;
     offset = 0;
@@ -347,11 +347,11 @@ class Application final : public Port, public SystemApi<Application<C>> {
     }
     ++stats.syncAttempts;
     // Poison an incomplete ASCII instruction before its terminator.
-    send(Phase::Boundary, Wire{}.add("~"), now);
+    send(Phase::Boundary, ext::Wire{}.add("~"), now);
   }
   void marker(uint32_t now) {
     ++attempt;
-    Wire w;
+    ext::Wire w;
     w.add(nis::verb::printh);
     constexpr char hex[] = "0123456789ABCDEF";
     auto argument = [&](uint8_t byte) {
@@ -370,11 +370,11 @@ class Application final : public Port, public SystemApi<Application<C>> {
     return v.size() > verb.size() && v[verb.size()] == ' ' &&
            v.substr(0, verb.size()) == verb;
   }
-  static Wire ackMode(BkCmd mode) {
+  static ext::Wire ackMode(BkCmd mode) {
     // All defined modes are single digits. Keep 64-bit division out of minimal.
     static_assert(unsigned(BkCmd::Always) < 10);
     const char suffix[] = {'=', char('0' + unsigned(mode))};
-    return Wire{}.add(nis::var::bkcmd).add({suffix, sizeof suffix});
+    return ext::Wire{}.add(nis::var::bkcmd).add({suffix, sizeof suffix});
   }
   static bool hasStartupSuffix(const RxFrame &f) {
     constexpr auto n = msg::evSystem::StartupLength;
@@ -388,11 +388,11 @@ class Application final : public Port, public SystemApi<Application<C>> {
   // Keep navigation active until sendme has completed. No scheduler pass
   // between the page instruction and the query, even with a one-slot FIFO.
   void finishWrite(Error result, uint32_t now, const RxFrame *f = nullptr) {
-    if (active.kind == RuntimeCommand::Kind::Navigate) {
+    if (active.kind == detail::RuntimeCommand::Kind::Navigate) {
       if (result == Error::Panel)
         note(result);
       active.expect = msg::evPage::Header;
-      send(Phase::Operation, Wire{}.add(nis::verb::sendme), now);
+      send(Phase::Operation, ext::Wire{}.add(nis::verb::sendme), now);
       return;
     }
     complete(active, result, f);
@@ -502,7 +502,7 @@ class Application final : public Port, public SystemApi<Application<C>> {
     }
     // In error-only mode a rejected page can report its status while
     // sendme is still draining. Keep waiting for the actual page number.
-    if (phase == Phase::Operation && active.kind == RuntimeCommand::Kind::Navigate &&
+    if (phase == Phase::Operation && active.kind == detail::RuntimeCommand::Kind::Navigate &&
         active.expect && msg::Status::isErrorHeader(h)) {
       note(Error::Panel);
       return;
@@ -518,20 +518,20 @@ class Application final : public Port, public SystemApi<Application<C>> {
           return;
         }
         send(Phase::ServicePage,
-             Wire{}.instruction(nis::verb::get).add(nis::var::dp), now);
+             ext::Wire{}.instruction(nis::verb::get).add(nis::var::dp), now);
         return;
       }
       if (phase == Phase::ServicePage && h == msg::getNumeric::Header) {
         uint32_t actual = Global;
         decode(f, actual);
         auto *service = static_cast<typename C::Service *>(active.reply);
-        if (actual != active.page || stale(active) || io.available() ||
+        if (active.revision || actual != active.page || stale(active) || io.available() ||
             !service->begin()) {
           disconnect(Error::Unsafe, now);
           return;
         }
         phase = Phase::Binary;
-        auto outcome = service->pump();
+        auto outcome = service->pump(now);
         if (outcome != Error::Busy)
           disconnect(outcome, now);
         return;
@@ -548,7 +548,7 @@ class Application final : public Port, public SystemApi<Application<C>> {
         disconnect(Error::Panel, now);
         return;
       }
-      send(Phase::Page, Wire{}.add(nis::verb::sendme), now);
+      send(Phase::Page, ext::Wire{}.add(nis::verb::sendme), now);
     } else if (phase == Phase::Page && h == msg::evPage::Header) {
       selectPage(f.payload[0], now);
       missed = 0;
@@ -594,7 +594,7 @@ class Application final : public Port, public SystemApi<Application<C>> {
   }
   void schedule(uint32_t now) {
     if (C::heartbeatMs && now - lastRx >= C::heartbeatMs) {
-      send(Phase::Ping, Wire{}.add(nis::verb::sendme), now);
+      send(Phase::Ping, ext::Wire{}.add(nis::verb::sendme), now);
       return;
     }
     const bool stateSelected =
@@ -611,7 +611,11 @@ class Application final : public Port, public SystemApi<Application<C>> {
         ++consecutive;
     }
     if constexpr (!std::is_void_v<typename C::Service>) {
-      if (active.kind == RuntimeCommand::Kind::Service) {
+      if (active.kind == detail::RuntimeCommand::Kind::Service) {
+        if (active.revision) {
+          complete(active, Error::Unsafe);
+          return;
+        }
         send(Phase::ServiceMode, active.wire, now);
         return;
       }
@@ -641,7 +645,7 @@ class Application final : public Port, public SystemApi<Application<C>> {
         return;
       }
       if (phase == Phase::Binary) {
-        auto outcome = static_cast<typename C::Service *>(active.reply)->pump();
+        auto outcome = static_cast<typename C::Service *>(active.reply)->pump(now);
         if (outcome != Error::Busy)
           disconnect(outcome, now);
         return;
@@ -662,7 +666,7 @@ class Application final : public Port, public SystemApi<Application<C>> {
         if (parser.takeError() != RxFramer::Error::None)
           parser.reset();
       }
-      if (!asleep && MsTimer{progress, stats.retryMs}.timedOut(now)) {
+      if (!asleep && timing::Timeout{progress, stats.retryMs}.timedOut(now)) {
         wire::clear(io);
         beginSync(now);
       }
@@ -673,7 +677,7 @@ class Application final : public Port, public SystemApi<Application<C>> {
       return;
     }
     if (phase != Phase::Idle && !waiting && offset == tx.used) {
-      if (drained ? drained(io) : MsTimer{progress, drainMs}.timedOut(now)) {
+      if (drained ? drained(io) : timing::Timeout{progress, drainMs}.timedOut(now)) {
         waiting = true;
         sent = now;
         switch (phase) {
@@ -688,11 +692,11 @@ class Application final : public Port, public SystemApi<Application<C>> {
           break;
         case Phase::ServiceMode:
           send(Phase::ServiceCheck,
-               Wire{}.instruction(nis::verb::get).add(nis::var::bkcmd), now);
+               ext::Wire{}.instruction(nis::verb::get).add(nis::var::bkcmd), now);
           break;
         case Phase::ModeSet:
           send(Phase::Verify,
-               Wire{}.instruction(nis::verb::get).add(nis::var::bkcmd), now);
+               ext::Wire{}.instruction(nis::verb::get).add(nis::var::bkcmd), now);
           break;
         case Phase::Operation:
           if (active.wire.view() == nis::sleep) {
@@ -709,7 +713,7 @@ class Application final : public Port, public SystemApi<Application<C>> {
         default:
           break;
         }
-      } else if (MsTimer{progress, drainTimeoutMs()}.timedOut(now)) {
+      } else if (timing::Timeout{progress, drainTimeoutMs()}.timedOut(now)) {
         disconnect(Error::Timeout, now);
         return;
       } else
@@ -743,7 +747,7 @@ class Application final : public Port, public SystemApi<Application<C>> {
       const bool restarting =
           phase == Phase::Operation && active.expect == Ready;
       const auto responseMs = restarting ? C::bootTimeoutMs : C::timeoutMs;
-      if (MsTimer{sent, responseMs}.timedOut(now)) {
+      if (timing::Timeout{sent, responseMs}.timedOut(now)) {
         if (phase == Phase::Ping && ++missed < C::misses) {
           lastRx = now;
           phase = Phase::Idle;
@@ -771,7 +775,7 @@ class Application final : public Port, public SystemApi<Application<C>> {
         stats.txBytes += uint32_t(n);
         offset += n;
         progress = now;
-      } else if (MsTimer{progress, C::stallMs}.timedOut(now))
+      } else if (timing::Timeout{progress, C::stallMs}.timedOut(now))
         disconnect(Error::Timeout, now);
     }
   }
@@ -981,7 +985,7 @@ public:
       return Error::Busy;
     asleep = false;
     wire::clear(io);
-    send(Phase::Wake, Wire{}.add(nis::wake), C::now());
+    send(Phase::Wake, ext::Wire{}.add(nis::wake), C::now());
     return Error::Ok;
   }
   bool ready() {
@@ -1033,7 +1037,7 @@ private:
     os::Lock l(mutex);
     note(e);
   }
-  Error submit(RuntimeCommand &c, const void *value = nullptr) override {
+  Error submit(detail::RuntimeCommand &c, const void *value = nullptr) override {
     os::Lock l(mutex);
     bool blocked = false;
     uint32_t since = 0;
@@ -1057,7 +1061,7 @@ private:
     if (protocol.current())
       return fail(Error::Unsafe);
     auto session = generation;
-    if (c.kind != RuntimeCommand::Kind::Service)
+    if (c.kind != detail::RuntimeCommand::Kind::Service)
       c.epoch = epoch;
     for (;;) {
       if (!running || !online || session != generation)
@@ -1069,7 +1073,7 @@ private:
       if (stale(c) || !currentRoute(c.page))
         return fail(Error::PageChanged);
       if constexpr (C::fifoWaitMs != 0) {
-        if (blocked && MsTimer{since, C::fifoWaitMs}.timedOut(C::now()))
+        if (blocked && timing::Timeout{since, C::fifoWaitMs}.timedOut(C::now()))
           return fail(Error::Busy);
       }
       if (fifo.count < C::fifo)
@@ -1103,7 +1107,7 @@ public:
   Error serviceOnPage(S &transfer, typename S::Request request,
                       PageId quietPage) {
     static_assert(std::is_same_v<S, typename C::Service>);
-    RuntimeCommand c;
+    detail::RuntimeCommand c;
     {
       os::Lock lock(mutex);
       if (quietPage == Global || !online || page != quietPage ||
@@ -1113,14 +1117,14 @@ public:
       }
       c.page = page;
       c.epoch = epoch;
-      c.kind = RuntimeCommand::Kind::Service; // Service pins the page epoch before setup.
+      c.kind = detail::RuntimeCommand::Kind::Service; // Service pins the page epoch before setup.
     }
     auto setup = transfer.setup(io, request);
     if (setup != Error::Ok) {
       reject(setup);
       return setup;
     }
-    Reply &response = transfer;
+    detail::Reply &response = transfer;
     response = {};
     c.reply = &response;
     c.wire = ackMode(BkCmd::Off);
@@ -1143,6 +1147,16 @@ public:
   }
   void cancelTransfer() {
     os::Lock l(mutex);
+    // Service commands have no mirror. Their revision is the cancellation flag.
+    // The protocol task owns completion and must retain the caller's buffers
+    // until the handshake has drained or the binary transfer has been aborted.
+    for (size_t i = 0; i < fifo.count; ++i) {
+      auto &c = fifo.slots[(fifo.head + i) % C::fifo];
+      if (c.kind == detail::RuntimeCommand::Kind::Service) c.revision = 1;
+    }
+    if (phase == Phase::ServiceMode || phase == Phase::ServiceCheck ||
+        phase == Phase::ServicePage)
+      active.revision = 1;
     if (phase == Phase::Binary)
       phase = Phase::CancelBinary;
   }
@@ -1178,7 +1192,7 @@ public:
         return Error::Unsafe;
       }
     }
-    RuntimeCommand c;
+    detail::RuntimeCommand c;
     c.page = p;
     c.wire.add(v);
     if (v == nis::verb::sendme)
@@ -1193,8 +1207,8 @@ public:
       reject(Error::Invalid);
       return Error::Invalid;
     }
-    RuntimeCommand c;
-    c.kind = RuntimeCommand::Kind::Navigate;
+    detail::RuntimeCommand c;
+    c.kind = detail::RuntimeCommand::Kind::Navigate;
     c.wire.instruction(nis::verb::page).number(p);
     return submit(c);
   }
@@ -1236,9 +1250,9 @@ public:
       return {{}, Error::Unsafe};
     using T = typename A::Type;
     Result<T> result;
-    Reply r;
-    RuntimeCommand c;
-    if constexpr (std::is_base_of_v<Mirror, A>) {
+    detail::Reply r;
+    detail::RuntimeCommand c;
+    if constexpr (std::is_base_of_v<detail::Mirror, A>) {
       if (&a.port != this)
         return result;
       c.mirror = &a;
