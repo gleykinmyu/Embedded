@@ -1,0 +1,79 @@
+#requires -Version 7.4
+param(
+    [switch]$Flash,
+    [switch]$NoLto,
+    $Bin = "$PSScriptRoot/../../../arm-io20/bin",
+    $Cube = "$HOME/.platformio/packages/framework-stm32cubef4",
+    $OutputDir = "$PSScriptRoot/../../../consolev31"
+)
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+Push-Location $PSScriptRoot
+try {
+    $drivers = "$Cube/Drivers"
+    $hal = "$drivers/STM32F4xx_HAL_Driver"
+    $usb = "$Cube/Middlewares/ST/STM32_USB_Device_Library"
+    # Keep object paths relative for the Windows LTO plugin under Cyrillic workspace paths.
+    $OutputDir = [IO.Path]::GetRelativePath($PWD.Path, [IO.Path]::GetFullPath($OutputDir, $PWD.Path))
+    $out = if ($NoLto) { "$OutputDir/nolto" } else { "$OutputDir/lto" }
+    $out = if ($Flash) { "$out/flash" } else { "$out/ram" }
+    New-Item -ItemType Directory -Force $out | Out-Null
+
+    $flags = @(
+        '-mcpu=cortex-m4', '-mthumb', '-mfloat-abi=soft', '-Os', '-g',
+        '-ffunction-sections', '-fdata-sections', '-DSTM32F407xx', '-DUSE_HAL_DRIVER',
+        '-Wall', '-Wextra', '-Wno-unused-parameter', '-Werror',
+        '-I.', "-I$hal/Inc", "-I$drivers/CMSIS/Include",
+        "-I$drivers/CMSIS/Device/ST/STM32F4xx/Include", "-I$usb/Core/Inc", "-I$usb/Class/CDC/Inc"
+    )
+    if (!$NoLto) { $flags += '-flto' }
+
+    $sources = @(
+        'board.c', 'startup.c', 'irq.c', 'clock.c', 'usb_device.c', 'usb_descriptors.c', 'cdc.c',
+        "$hal/Src/stm32f4xx_hal_pcd.c", "$hal/Src/stm32f4xx_hal_pcd_ex.c",
+        "$hal/Src/stm32f4xx_ll_usb.c", "$usb/Core/Src/usbd_core.c",
+        "$usb/Core/Src/usbd_ctlreq.c", "$usb/Core/Src/usbd_ioreq.c", "$usb/Class/CDC/Src/usbd_cdc.c"
+    )
+    $ld = 'ram.ld'
+    if ($Flash) {
+        $ld = 'flash.ld'
+        $flags += '-DBENCH_FLASH'
+    }
+
+    $objects = @()
+    foreach ($file in $sources) {
+        $obj = "$out/$(Split-Path $file -Leaf).o"
+        & "$Bin/arm-none-eabi-gcc" @flags -c $file -o $obj
+        $objects += $obj
+    }
+    & "$Bin/arm-none-eabi-g++" @flags -std=c++20 -fno-exceptions -fno-rtti `
+        -I../include -I../../io20/include -I../../misc20/include -c main.cpp -o "$out/main.o"
+    & "$Bin/arm-none-eabi-gcc" @flags -nostartfiles -T $ld '-Wl,--gc-sections' `
+        @objects "$out/main.o" -o "$out/bench.elf"
+    & "$Bin/arm-none-eabi-size" "$out/bench.elf"
+    & "$Bin/arm-none-eabi-objcopy" -O binary "$out/bench.elf" "$out/bench.bin"
+    # Verify the final linked addresses, including the Thumb bit, with and without LTO.
+    $symbols = @{}
+    & "$Bin/arm-none-eabi-nm" -n "$out/bench.elf" | ForEach-Object {
+        if ($_ -match '^([0-9a-fA-F]+) \w (vectors|reset_handler|SysTick_Handler|OTG_FS_IRQHandler|bench_metrics)$') {
+            $symbols[$Matches[2]] = [Convert]::ToUInt32($Matches[1], 16)
+        }
+    }
+    $image = [IO.File]::ReadAllBytes((Resolve-Path "$out/bench.bin").Path)
+    $base = if ($Flash) { 0x08000000 } else { 0x20000000 }
+    $offset = $symbols.vectors - $base
+    if ($symbols.Count -ne 5 -or $offset -lt 0 -or ($offset % 512) -or
+        ($Flash -and ($offset -ne 0 -or $image.Length -gt 16384)) -or
+        [BitConverter]::ToUInt32($image, $offset) -ne 0x20020000) {
+        throw 'Invalid image layout or incomplete symbol table'
+    }
+    $indices = @{ reset_handler=1; SysTick_Handler=15; OTG_FS_IRQHandler=83 }
+    foreach ($name in $indices.Keys) {
+        $entry = [BitConverter]::ToUInt32($image, $offset + 4 * $indices[$name])
+        if ($entry -ne ($symbols[$name] -bor 1)) { throw "Wrong vector for $name" }
+    }
+    "PASS vectors, image {0} bytes, bench_metrics 0x{1:X8}" -f $image.Length, $symbols.bench_metrics
+    Get-FileHash "$out/bench.bin" | Format-List
+} finally {
+    Pop-Location
+}

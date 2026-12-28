@@ -23,6 +23,7 @@ target_link_libraries(controller PRIVATE motion20 Nextion::Nextion)
 | job20 | [Job ownership and completion queues](job20/README.md). Set EMBEDDED_ETL_INCLUDE to the directory containing etl/delegate.h |
 | task20 | [Queues, events and backend setup](task20/README.md). Select `TASK20_DESKTOP` or `TASK20_FREERTOS`. |
 | motion20 | Motion model and fixed-speed calculations |
+| console20 | [Bounded service console](console20/README.md) over io::IByteStream |
 | serial20 | Serial ports, buffers and simulator |
 | modbus20 | [RTU slave, typed banks, UTF-8 and optional WB Fast Modbus](modbus20/README.md) · [v0.2.0 Hardware Preview](modbus20/RELEASE.md) |
 | w25q16 | [Portable W25Q16JV driver](drivers/w25q16/README.md) |
@@ -75,7 +76,7 @@ Windows host tests and examples, and [ARM link checks](tests/arm/README.md).
 Windows includes the HostVolume storage and ConfigManager tests when ETL
 is enabled. The ARM checks do not run firmware on a board.
 
-For standalone tests configure misc20, mem20, time20, motion20, serial20 or Nextion as the source directory.
+For standalone tests configure misc20, mem20, time20, motion20, serial20, console20 or Nextion as the source directory.
 
 ## Licensing
 
