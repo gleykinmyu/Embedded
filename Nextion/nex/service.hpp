@@ -4,10 +4,11 @@
 #include "../core/nexTransaction.hpp"
 #include "application.hpp"
 #include <atomic>
+#include <span>
 namespace nex {
 // One statically allocated adapter per simultaneous service caller.
 // Construct with the same UART. Only Application's Protocol Task pumps it.
-class Transfer final : public Reply {
+class Transfer final : public detail::Reply {
   wire::Port &uart;
   Gateway gateway;
   detail::ServiceSession session;
@@ -32,72 +33,73 @@ public:
     WriteFile,
     Upload
   };
-  struct Request {
-    Kind kind;
-    uint8_t *data;
-    uint32_t count;
-    uint32_t offset = 0;
-    const char *quotedPath = nullptr;
+  class Request {
+    friend class Transfer;
+    Kind kind{};
+    const uint8_t *data{};
+    uint8_t *destination{};
+    uint32_t count{}, offset{};
+    const char *quotedPath{};
     FileCrc crc = FileCrc::None;
-    uint8_t component = 0, channel = 0;
-    nex::TftUpload *upload = nullptr;
+    uint8_t component{}, channel{};
+    nex::TftUpload *upload{};
     nex::TftUpload::Options options{};
-    uint32_t capacity =
-        0; // Zero retains the legacy caller-sized pointer contract.
+    Request() = default;
+    Request(Kind k, std::span<const uint8_t> buffer, size_t n)
+        : kind(k), data(buffer.data()) {
+      if (n == std::dynamic_extent) n = buffer.size();
+      const bool query = k == Kind::ReadFile && !n;
+      if (n > UINT32_MAX || buffer.size() < (query ? 4u : n))
+        data = nullptr;
+      else
+        count = uint32_t(n);
+    }
+  public:
+    Kind operation() const noexcept { return kind; }
   };
 
-  template <size_t N>
-  static Request readEeprom(uint32_t offset, uint8_t (&data)[N],
-                            uint32_t count = N) {
-    Request r{Kind::ReadEeprom, data, count, offset};
-    r.capacity = N;
+  // Views and quoted paths are borrowed until serviceOnPage returns.
+  static Request readEeprom(uint32_t offset, std::span<uint8_t> data,
+                            size_t count = std::dynamic_extent) {
+    Request r(Kind::ReadEeprom, data, count);
+    r.destination = data.data();
+    r.offset = offset;
     return r;
   }
-  template <size_t N>
-  static Request writeEeprom(uint32_t offset, uint8_t (&data)[N],
-                             uint32_t count = N) {
-    Request r{Kind::WriteEeprom, data, count, offset};
-    r.capacity = N;
+  static Request writeEeprom(uint32_t offset, std::span<const uint8_t> data,
+                             size_t count = std::dynamic_extent) {
+    Request r(Kind::WriteEeprom, data, count);
+    r.offset = offset;
     return r;
   }
-  template <size_t N>
-  static Request readFile(const char *path, uint8_t (&data)[N],
-                          uint32_t offset = 0, uint32_t count = N,
+  static Request readFile(const char *path, std::span<uint8_t> data,
+                          uint32_t offset = 0, size_t count = std::dynamic_extent,
                           FileCrc crc = FileCrc::None) {
-    Request r{Kind::ReadFile, data, count, offset, path, crc};
-    r.capacity = N;
+    Request r(Kind::ReadFile, data, count);
+    r.destination = data.data();
+    r.offset = offset;
+    r.quotedPath = path;
+    r.crc = crc;
     return r;
   }
-  template <size_t N>
-  static Request readFile(const char *path, uint8_t (&data)[N], uint32_t offset,
-                          uint32_t count, unsigned crc) {
-    return readFile(path, data, offset, count,
-                    crc <= 255 ? FileCrc(crc) : FileCrc(255));
-  }
-  template <size_t N>
-  static Request writeFile(const char *path, uint8_t (&data)[N],
-                           uint32_t count = N) {
-    Request r{Kind::WriteFile, data, count, 0, path};
-    r.capacity = N;
+  static Request writeFile(const char *path, std::span<const uint8_t> data,
+                           size_t count = std::dynamic_extent) {
+    Request r(Kind::WriteFile, data, count);
+    r.quotedPath = path;
     return r;
   }
-  template <size_t N>
   static Request wave(ComponentId component, WaveChannel channel,
-                      uint8_t (&data)[N]) {
-    return wave(component, uint8_t(channel), data);
-  }
-  template <size_t N>
-  static Request wave(ComponentId component, uint8_t channel,
-                      uint8_t (&data)[N]) {
-    Request r{Kind::Wave, data, N};
+                      std::span<const uint8_t> data) {
+    Request r(Kind::Wave, data, data.size());
     r.component = component;
-    r.channel = channel;
-    r.capacity = N;
+    r.channel = uint8_t(channel);
     return r;
   }
   static Request upload(nex::TftUpload &image, uint32_t size,
                         nex::TftUpload::Options options) {
-    Request r{Kind::Upload, nullptr, size};
+    Request r;
+    r.kind = Kind::Upload;
+    r.count = size;
     r.upload = &image;
     r.options = options;
     return r;
@@ -113,7 +115,7 @@ private:
     if ((r.kind == Kind::Upload ? !r.upload : !r.data) ||
         (!r.count && !sizeQuery) || (sizeQuery && r.crc != FileCrc::None) ||
         (r.kind == Kind::ReadFile && !validCrc(r.crc)) ||
-        (r.capacity && r.capacity < (sizeQuery ? 4u : r.count)) ||
+        (r.count && r.offset > UINT32_MAX - (r.count - 1)) ||
         ((r.kind == Kind::ReadFile || r.kind == Kind::WriteFile) &&
          !r.quotedPath) ||
         (r.kind == Kind::Wave && r.channel > unsigned(WaveChannel::Ch3)))
@@ -140,7 +142,7 @@ private:
                           raw ? nex::Transaction::Kind::RawDataRx
                               : nex::Transaction::Kind::TransparentTx};
       if (raw)
-        tx.bindRx(r.data);
+        tx.bindRx(r.destination);
       else
         tx.bindTx(r.data);
       return session.accepts(tx) &&
@@ -182,11 +184,10 @@ private:
     gateway.resetReceive();
     pending = false;
   }
-  Error pump() {
+  Error pump(uint32_t now) {
     if (!pending) return Error::Unsafe;
     std::optional<Message> event;
     using Outcome = detail::ServiceHooks::Outcome;
-    const auto now = os::now();
     if (!gateway.transmit(now, timeout)) {
       finish(true);
       return Error::Unsafe;

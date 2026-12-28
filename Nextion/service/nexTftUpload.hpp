@@ -63,7 +63,7 @@ private:
 
     TftSource& source_;
     Options options_;
-    MsTimer timer_;
+    timing::Timeout timer_;
     Phase phase_ = Phase::Probe;
     uint32_t fileSize_ = 0;
     std::atomic<uint32_t> acknowledged_{0};

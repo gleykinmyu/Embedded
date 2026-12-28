@@ -60,7 +60,7 @@ public:
       auto end = app.get(maximum());
       if (!end) return end.error;
       sampling = false;
-      if (uint32_t(y.value) + 48 >= end.value) resume();
+      if (y.value >= 0 && int64_t(y.value) + 48 >= end.value) resume();
     }
     if (!follow) return nex::Error::Ok;
     // A one-slot FIFO may have accepted the text but not the scroll command.
@@ -70,7 +70,7 @@ public:
       return result;
     }
     if (!dirty) return nex::Error::Ok;
-    nex::Wire frame;
+    nex::ext::Wire frame;
     frame.path(key(nex::Attribute::Text)).add("=\"");
     for (size_t i = 0; i < count; ++i) {
       if (i) frame.add("\\r");

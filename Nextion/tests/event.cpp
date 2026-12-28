@@ -43,8 +43,7 @@ int main() {
     queue.drop(4);
     if (!queue.empty() || queue.peekLinear(runs)) return 5;
 
-    static_assert(std::is_same_v<nex::MsTimer, timing::Timeout>);
-    nex::MsTimer timer;
+    timing::Timeout timer;
     timer.start(UINT32_MAX - 1, 2);
     timer.startOnce(0, 50);
     if (timer.timedOut(UINT32_MAX) || !timer.timedOut(0) || !timer.timedOut(1)) return 6;
@@ -63,9 +62,9 @@ int main() {
     retry.drop(runs[0].n);
     if (retry.peekLinear(runs) != 1 || runs[0].n != 2 ||
         runs[0].data[0] != 'd' || runs[0].data[1] != 'e') return 12;
-    static_assert(sizeof(nex::MsTimer) == sizeof(std::uint32_t));
+    static_assert(sizeof(timing::Timeout) == sizeof(std::uint32_t));
     timer.start(UINT32_MAX - 1, 5);
-    if (timer.timedOut(2) || !timer.timedOut(3) || !timer.timedOut(3 + nex::MsTimer::kMaxDuration)) return 13;
+    if (timer.timedOut(2) || !timer.timedOut(3) || !timer.timedOut(3 + timing::Timeout::kMaxDuration)) return 13;
     timer.start(42, 0);
     if (!timer.timedOut(42)) return 14;
 

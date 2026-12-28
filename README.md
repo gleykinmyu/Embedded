@@ -48,7 +48,7 @@ See the [io20 migration guide](io20/MIGRATION.md) for the new result fields, fil
 
 ## Millisecond timeouts
 
-`timing::Timeout` and its Nextion alias `nex::MsTimer` occupy four bytes.
+`timing::Timeout` occupies four bytes.
 The high bit records whether the timer is armed. Use the same monotonic
 clock for start and polling. Both the maximum duration and the maximum
 lateness of a poll are `Timeout::kMaxDuration` (0x3fffffff ms, about 12.43 days).

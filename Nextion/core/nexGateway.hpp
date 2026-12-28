@@ -123,7 +123,7 @@ private:
     wire::Port& _stream;
     RxFramer _rxFramer;
     TxFramer _txFramer;
-    MsTimer _txStallTimer{};
+    timing::Timeout _txStallTimer{};
     std::uint32_t _lastRxByteAt = 0;
     Status _status = Status::OK;
 };

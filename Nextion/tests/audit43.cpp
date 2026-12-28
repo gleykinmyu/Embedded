@@ -144,7 +144,7 @@ static void delayed(bool lost, bool leave = false) {
   Descriptor<int32_t> raw{{"sys0"}};
   REQUIRE(a.start());
   until([&] { return a.pagePrepared(4); });
-  wave.add(0, 1);
+  wave.add(WaveChannel::Ch0, 1);
   Result<int32_t> r;
   std::thread reader([&] { r = a.get(raw); });
   until([&] { return p.split.load(); });

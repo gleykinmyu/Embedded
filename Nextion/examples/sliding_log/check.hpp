@@ -2,18 +2,18 @@
 #include "sliding_log.hpp"
 
 namespace example {
-struct Recorder final : nex::Port {
-  nex::Wire last;
+struct Recorder final : nex::ext::Port {
+  nex::ext::Wire last;
   unsigned calls = 0, fail = 0;
   bool currentRoute(uint8_t) const override { return true; }
-  nex::Error submit(nex::RuntimeCommand &c, const void *) override {
+  nex::Error submit(nex::detail::RuntimeCommand &c, const void *) override {
     if (++calls == fail) return nex::Error::Busy;
     if (c.wire.view().find(".txt=") != nex::View::npos) last = c.wire;
     return nex::Error::Ok;
   }
   void reject(nex::Error) override {}
-  uint16_t y = 0;
-  nex::Result<uint16_t> get(nex::Number<uint16_t>&) { return {y, nex::Error::Ok}; }
+  int32_t y = -32;
+  nex::Result<int32_t> get(nex::Number<int32_t>&) { return {y, nex::Error::Ok}; }
   nex::Result<uint16_t> get(nex::Descriptor<uint16_t>) { return {200, nex::Error::Ok}; }
 };
 
