@@ -11,6 +11,14 @@ struct BackoffClock : Config {
   static uint32_t now() { return tick.load(); }
 };
 struct SilentPanel : Panel {
+  std::atomic<bool> fault{false}, faultOnByte{false};
+  Status getStatus() override { return fault ? Status::DataError : Status::OK; }
+  void clearErrors() override { fault = false; }
+  size_t read(uint8_t *p, size_t n) override {
+    auto got = Panel::read(p, n);
+    if (got && faultOnByte.exchange(false)) fault = true;
+    return got;
+  }
   std::atomic<unsigned> drainedMarkers{0};
   static bool idle(nex::wire::Port &io) {
     auto &p = static_cast<SilentPanel &>(io);
@@ -20,7 +28,7 @@ struct SilentPanel : Panel {
     return true;
   }
 };
-void checkBackoff() {
+void checkBackoff(bool noisy = false) {
   SilentPanel panel;
   Ui ui;
   Application<BackoffClock> app(panel, ui, SilentPanel::idle);
@@ -42,12 +50,19 @@ void checkBackoff() {
   }
   // All five seconds of backoff remain. No Ready packet.
   panel.silent = false;
-  panel.inject({0, 0, 0});
+  if (noisy) {
+    std::lock_guard<std::mutex> guard(panel.lock);
+    panel.fault = panel.faultOnByte = true;
+    panel.push({0, 0, 0});
+    panel.push({0x88});
+  } else {
+    panel.inject({0, 0, 0});
+  }
   until([&] { return app.ready(); });
   auto s = app.statistics();
   REQUIRE(s.syncAttempts == 9 && !s.retryMs && s.peakRetryMs == 5000);
   REQUIRE(s.bootSource == BootSource::Preamble && s.bootSyncValid && s.bootLinkValid);
-  REQUIRE(s.startups == 1 && !s.readyFrames && !s.startupSyncMs);
+  REQUIRE(s.startups == 1 && s.readyFrames == unsigned(noisy) && !s.startupSyncMs);
   REQUIRE(!s.errors && !s.timeouts && !s.disconnects && !s.reconnects);
   panel.opened = false;
   until([&] { return !app.ready(); });
@@ -65,6 +80,7 @@ void checkBackoff() {
 }
 int main() {
   checkBackoff();
+  checkBackoff(true);
   Panel p;
   Ui ui;
   Application<Manual> app(p, ui, Panel::idle);

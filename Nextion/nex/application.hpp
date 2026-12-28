@@ -669,7 +669,14 @@ class Application final : public ext::Port, public SystemApi<Application<C>> {
       for (unsigned i = 0; i < 256; ++i) {
         uint8_t b;
         const auto rx = wire::read(io, &b, 1);
-        if (rx.failed() || !rx.count)
+        // serial20 drops bad UART samples before buffering. A latched
+        // fault can accompany a valid byte already popped from the FIFO.
+        // In backoff only, discard partial framing but keep that byte.
+        if (rx.failed()) {
+          wire::clear(io);
+          parser.reset();
+        }
+        if (!rx.count)
           break;
         ++stats.rxBytes;
         if (parser.appendByte(b))
