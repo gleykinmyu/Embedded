@@ -1,4 +1,4 @@
-# Nextion after 1.0.0-rc5 with Embedded C++20
+# Nextion 1.0.0-rc6 with Embedded C++20
 
 [Changes since RC5 and RAM sizing](docs/API-NEXT.ru.md)
 

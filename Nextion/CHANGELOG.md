@@ -1,6 +1,11 @@
 # Nextion changes
 
-## Unreleased
+## 1.0.0-rc6
+
+- Preserve signed SlidingText offsets and prevent unsigned wrap in SlidingLog.
+- Keep valid bytes received with latched UART errors during reconnect.
+- Recover a startup preamble after one unknown header in backoff. Measure
+  sync and link latency from the preamble or a standalone READY frame.
 
 - Require tagged ID enums and checked integer conversions. Use typed scroll, wave and file options.
 - Move extension helpers to nex::ext and isolate RC4 session code in tests.
