@@ -7,9 +7,9 @@ void operator delete(void*, size_t) noexcept {
     __builtin_trap();
 }
 #ifdef BENCH_FLASH
-constexpr auto identity = "F407 FLASH bench synthetic v3.1";
+constexpr auto identity = "F407 FLASH bench synthetic v3.2";
 #else
-constexpr auto identity = "F407 RAM bench synthetic v3.1";
+constexpr auto identity = "F407 RAM bench synthetic v3.2";
 #endif
 
 extern "C" void run() {

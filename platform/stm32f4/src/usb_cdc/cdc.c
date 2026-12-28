@@ -2,16 +2,19 @@
 #include "usbd_cdc.h"
 #include <string.h>
 
-extern USBD_HandleTypeDef usb_device;
+extern USBD_HandleTypeDef stm32f4_cdc_device;
 static USBD_CDC_HandleTypeDef storage;
-void* class_storage(unsigned n) {
+void* stm32f4_cdc_class_storage(unsigned n) {
     return n <= sizeof storage ? &storage : NULL;
 }
 
 // Cube arms the first OUT in class Init. A completed packet owns the
 // endpoint until consumed or discarded, even when its payload is forgotten.
-static uint8_t rx[CDC_DATA_FS_OUT_PACKET_SIZE] __attribute__((aligned(4)));
-static uint8_t tx[CDC_DATA_FS_IN_PACKET_SIZE] __attribute__((aligned(4)));
+_Static_assert(CDC_DATA_FS_IN_PACKET_SIZE == 64 && CDC_DATA_FS_OUT_PACKET_SIZE == 64,
+               "USB FS driver expects 64-byte CDC bulk endpoints");
+_Static_assert(CDC_IN_EP == 0x81, "USB FS TX FIFO 1 is reserved for CDC data");
+_Alignas(4) static uint8_t rx[CDC_DATA_FS_OUT_PACKET_SIZE];
+_Alignas(4) static uint8_t tx[CDC_DATA_FS_IN_PACKET_SIZE];
 static size_t cursor, received;
 static uint32_t epoch;
 static bool needs_arm, transmitting, dtr, suspended, failed;
@@ -20,24 +23,24 @@ static void discard_input(void) {
     ++epoch;
     cursor = received = 0;
 }
-void cdc_fail(void) {
+void stm32f4_cdc_fail(void) {
     failed = true;
-    usb_notify();
+    stm32f4_cdc_notify();
 }
-void cdc_reset(void) {
+void stm32f4_cdc_reset(void) {
     // Called only after bus reset or a peripheral reset with callbacks stopped.
     discard_input();
     storage.TxState = 0;
     needs_arm = transmitting = dtr = suspended = failed = false;
 }
-uint32_t cdc_epoch(void) {
+uint32_t stm32f4_cdc_epoch(void) {
     return epoch;
 }
-bool cdc_has_input(void) {
+bool stm32f4_cdc_has_input(void) {
     return received != 0;
 }
 
-CdcStatus cdc_status(void) {
+CdcStatus stm32f4_cdc_status(void) {
     if (failed)
         return CDC_ERROR;
     if (!dtr || suspended)
@@ -48,19 +51,19 @@ CdcStatus cdc_status(void) {
 static void rearm(void) {
     if (!needs_arm || suspended || failed || received)
         return;
-    if (USBD_CDC_ReceivePacket(&usb_device) != USBD_OK || failed) {
-        cdc_fail();
+    if (USBD_CDC_ReceivePacket(&stm32f4_cdc_device) != USBD_OK || failed) {
+        stm32f4_cdc_fail();
         return;
     }
     needs_arm = false;
 }
-void cdc_suspend(void) {
+void stm32f4_cdc_suspend(void) {
     if (transmitting || storage.TxState)
-        cdc_fail(); // Cancel before a pending IN can cross the session boundary.
+        stm32f4_cdc_fail(); // Cancel before a pending IN can cross the session boundary.
     suspended = true;
     discard_input();
 }
-void cdc_resume(void) {
+void stm32f4_cdc_resume(void) {
     if (!suspended)
         return;
     suspended = false;
@@ -69,15 +72,15 @@ void cdc_resume(void) {
 static int8_t init(void) {
     discard_input();
     dtr = suspended = needs_arm = false;
-    if (USBD_CDC_SetRxBuffer(&usb_device, rx) != USBD_OK)
-        cdc_fail();
+    if (USBD_CDC_SetRxBuffer(&stm32f4_cdc_device, rx) != USBD_OK)
+        stm32f4_cdc_fail();
     return failed ? USBD_FAIL : USBD_OK;
 }
 static int8_t deinit(void) {
     discard_input();
     dtr = false;
     if (transmitting)
-        cdc_fail();
+        stm32f4_cdc_fail();
     return USBD_OK;
 }
 static int8_t control(uint8_t cmd, uint8_t* data, uint16_t size) {
@@ -92,7 +95,7 @@ static int8_t control(uint8_t cmd, uint8_t* data, uint16_t size) {
             discard_input();
             dtr = next;
             if (transmitting || storage.TxState)
-                cdc_fail();
+                stm32f4_cdc_fail();
             else
                 rearm();
         }
@@ -101,7 +104,7 @@ static int8_t control(uint8_t cmd, uint8_t* data, uint16_t size) {
 }
 static int8_t receive(uint8_t* data, uint32_t* length) {
     if (data != rx || *length > sizeof rx || needs_arm) {
-        cdc_fail();
+        stm32f4_cdc_fail();
         return USBD_FAIL;
     }
     needs_arm = true;
@@ -118,9 +121,9 @@ static int8_t done(uint8_t* data, uint32_t* length, uint8_t ep) {
         transmitting = false;
     return USBD_OK;
 }
-USBD_CDC_ItfTypeDef cdc_interface = {init, deinit, control, receive, done};
+USBD_CDC_ItfTypeDef stm32f4_cdc_interface = {init, deinit, control, receive, done};
 
-size_t cdc_read(uint8_t* dst, size_t capacity) {
+size_t stm32f4_cdc_read(uint8_t* dst, size_t capacity) {
     if (!dtr || suspended || failed || !received)
         return 0;
     size_t count = received - cursor;
@@ -134,24 +137,24 @@ size_t cdc_read(uint8_t* dst, size_t capacity) {
     }
     return count;
 }
-size_t cdc_write(const uint8_t* src, size_t length) {
-    if (cdc_status() != CDC_READY || !length)
+size_t stm32f4_cdc_write(const uint8_t* src, size_t length) {
+    if (stm32f4_cdc_status() != CDC_READY || !length)
         return 0;
     if (length > sizeof tx)
         length = sizeof tx;
     memcpy(tx, src, length);
-    if (USBD_CDC_SetTxBuffer(&usb_device, tx, length) != USBD_OK) {
-        cdc_fail();
+    if (USBD_CDC_SetTxBuffer(&stm32f4_cdc_device, tx, length) != USBD_OK) {
+        stm32f4_cdc_fail();
         return 0;
     }
     // Publish ownership before starting IN. Never overwrite a completion
     // that arrived inside the submit call.
     transmitting = true;
-    const uint8_t result = USBD_CDC_TransmitPacket(&usb_device);
+    const uint8_t result = USBD_CDC_TransmitPacket(&stm32f4_cdc_device);
     if (result == USBD_OK && !failed)
         return length;
     transmitting = false;
     if (result != USBD_BUSY || failed)
-        cdc_fail();
+        stm32f4_cdc_fail();
     return 0;
 }

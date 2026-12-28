@@ -4,7 +4,7 @@ param(
     [switch]$NoLto,
     $Bin = "$PSScriptRoot/../../../arm-io20/bin",
     $Cube = "$HOME/.platformio/packages/framework-stm32cubef4",
-    $OutputDir = "$PSScriptRoot/../../../consolev31"
+    $OutputDir = "$PSScriptRoot/../../../console-cdc"
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -19,7 +19,10 @@ try {
     $out = if ($Flash) { "$out/flash" } else { "$out/ram" }
     New-Item -ItemType Directory -Force $out | Out-Null
 
+    $platform = "../../platform/stm32f4"
+    $cdc = "$platform/src/usb_cdc"
     $flags = @(
+        "-I$platform/include", "-I$platform/config/usb_cdc",
         '-mcpu=cortex-m4', '-mthumb', '-mfloat-abi=soft', '-Os', '-g',
         '-ffunction-sections', '-fdata-sections', '-DSTM32F407xx', '-DUSE_HAL_DRIVER',
         '-Wall', '-Wextra', '-Wno-unused-parameter', '-Werror',
@@ -29,7 +32,8 @@ try {
     if (!$NoLto) { $flags += '-flto' }
 
     $sources = @(
-        'board.c', 'startup.c', 'irq.c', 'clock.c', 'usb_device.c', 'usb_descriptors.c', 'cdc.c',
+        'board.c', 'startup.c', 'irq.c', 'clock.c', 'usb_descriptors.c',
+        "$cdc/usb_device.c", "$cdc/cdc.c", "$cdc/usb_irq.c",
         "$hal/Src/stm32f4xx_hal_pcd.c", "$hal/Src/stm32f4xx_hal_pcd_ex.c",
         "$hal/Src/stm32f4xx_ll_usb.c", "$usb/Core/Src/usbd_core.c",
         "$usb/Core/Src/usbd_ctlreq.c", "$usb/Core/Src/usbd_ioreq.c", "$usb/Class/CDC/Src/usbd_cdc.c"
@@ -46,10 +50,13 @@ try {
         & "$Bin/arm-none-eabi-gcc" @flags -c $file -o $obj
         $objects += $obj
     }
-    & "$Bin/arm-none-eabi-g++" @flags -std=c++20 -fno-exceptions -fno-rtti `
-        -I../include -I../../io20/include -I../../misc20/include -c main.cpp -o "$out/main.o"
+    foreach ($file in "main.cpp", "$cdc/stream.cpp") {
+        & "$Bin/arm-none-eabi-g++" @flags -std=c++20 -fno-exceptions -fno-rtti `
+            -I../include -I../../io20/include -I../../misc20/include -c $file -o "$out/$(Split-Path $file -Leaf).o"
+        $objects += "$out/$(Split-Path $file -Leaf).o"
+    }
     & "$Bin/arm-none-eabi-gcc" @flags -nostartfiles -T $ld '-Wl,--gc-sections' `
-        @objects "$out/main.o" -o "$out/bench.elf"
+        @objects -o "$out/bench.elf"
     & "$Bin/arm-none-eabi-size" "$out/bench.elf"
     & "$Bin/arm-none-eabi-objcopy" -O binary "$out/bench.elf" "$out/bench.bin"
     # Verify the final linked addresses, including the Thumb bit, with and without LTO.

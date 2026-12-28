@@ -24,3 +24,8 @@ function(stm32f4_sd_bound_init hal_sd_source)
     set_property(SOURCE "${hal_sd_source}" APPEND PROPERTY COMPILE_DEFINITIONS
         SDMMC_CmdAppCommand=embedded_sd_cmd55)
 endfunction()
+
+# The optional Cube bridge uses C as well as C++. Keep C++-only projects working.
+if(CMAKE_C_COMPILER_LOADED)
+    add_subdirectory(src/usb_cdc)
+endif()
