@@ -11,9 +11,17 @@ foreach(unit demo checks)
  target_compile_options(${unit} PRIVATE -Wall -Wextra -Werror -UNDEBUG -fno-exceptions -fno-rtti)
  add_test(NAME ${unit} COMMAND ${unit})
 endforeach()
-add_executable(cdc_checks tests/cdc.cpp bench/cdc.c bench/usb_device.c bench/irq.c)
-target_include_directories(cdc_checks PRIVATE tests/fake)
-target_link_libraries(cdc_checks PRIVATE console20 serial20)
+set(platform ../platform/stm32f4)
+add_library(io20 INTERFACE)
+target_include_directories(io20 INTERFACE ../io20/include ../misc20/include)
+add_subdirectory(${platform}/src/usb_cdc usb_cdc)
+target_include_directories(stm32f4_usb_cdc PRIVATE ${platform}/tests/fake)
+target_compile_options(stm32f4_usb_cdc PRIVATE -Wall -Wextra -Werror
+  $<$<COMPILE_LANGUAGE:C>:-Wno-unused-parameter>
+  $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions;-fno-rtti>)
+add_executable(cdc_checks tests/cdc.cpp bench/irq.c)
+target_include_directories(cdc_checks PRIVATE ${platform}/tests/fake ${platform}/src/usb_cdc)
+target_link_libraries(cdc_checks PRIVATE stm32f4_usb_cdc console20 serial20)
 target_compile_options(cdc_checks PRIVATE -Wall -Wextra -Werror -UNDEBUG
   $<$<COMPILE_LANGUAGE:C>:-Wno-unused-parameter>
   $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions;-fno-rtti>)

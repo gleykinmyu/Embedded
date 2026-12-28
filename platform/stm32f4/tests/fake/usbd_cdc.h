@@ -51,9 +51,9 @@ typedef struct {
         uint8_t is_stall;
     } IN_ep[16], OUT_ep[16];
 } PCD_HandleTypeDef;
-extern USBD_HandleTypeDef usb_device;
-extern USBD_CDC_ItfTypeDef cdc_interface;
-void* class_storage(unsigned);
+extern USBD_HandleTypeDef stm32f4_cdc_device;
+extern USBD_CDC_ItfTypeDef stm32f4_cdc_interface;
+void* stm32f4_cdc_class_storage(unsigned);
 uint8_t USBD_CDC_SetTxBuffer(USBD_HandleTypeDef*, uint8_t*, uint32_t);
 uint8_t USBD_CDC_SetRxBuffer(USBD_HandleTypeDef*, uint8_t*);
 uint8_t USBD_CDC_TransmitPacket(USBD_HandleTypeDef*);

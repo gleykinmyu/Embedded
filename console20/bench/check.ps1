@@ -7,7 +7,7 @@ $s.DtrEnable=$true
 $s.ReadTimeout=3000
 $s.WriteTimeout=3000
 $eol="`r`n.`r`n"
-$info=if ($Flash) {'F407 FLASH bench synthetic v3.1'} else {'F407 RAM bench synthetic v3.1'}
+$info=if ($Flash) {'F407 FLASH bench synthetic v3.2'} else {'F407 RAM bench synthetic v3.2'}
 function Confirm-Reply([string]$expected) {
     $actual=$s.ReadTo($eol)
     if ($actual -cne $expected) {throw "Received [$actual] instead of [$expected]"}

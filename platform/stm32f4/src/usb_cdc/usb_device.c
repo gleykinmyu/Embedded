@@ -3,42 +3,42 @@
 #include <string.h>
 
 static PCD_HandleTypeDef pcd;
-USBD_HandleTypeDef usb_device;
-extern USBD_CDC_ItfTypeDef cdc_interface;
-extern USBD_DescriptorsTypeDef descriptors;
+USBD_HandleTypeDef stm32f4_cdc_device;
+extern USBD_CDC_ItfTypeDef stm32f4_cdc_interface;
+extern USBD_DescriptorsTypeDef stm32f4_cdc_descriptors;
 
 // Cube ignores some LL results. Latch errors before returning to middleware.
 static USBD_StatusTypeDef checked(HAL_StatusTypeDef result) {
     if (result == HAL_OK)
         return USBD_OK;
-    cdc_fail();
+    stm32f4_cdc_fail();
     return USBD_FAIL;
 }
 void HAL_PCD_SetupStageCallback(PCD_HandleTypeDef* h) {
-    USBD_LL_SetupStage(&usb_device, (uint8_t*)h->Setup);
+    USBD_LL_SetupStage(&stm32f4_cdc_device, (uint8_t*)h->Setup);
 }
 void HAL_PCD_DataOutStageCallback(PCD_HandleTypeDef* h, uint8_t ep) {
-    USBD_LL_DataOutStage(&usb_device, ep, h->OUT_ep[ep].xfer_buff);
+    USBD_LL_DataOutStage(&stm32f4_cdc_device, ep, h->OUT_ep[ep].xfer_buff);
 }
 void HAL_PCD_DataInStageCallback(PCD_HandleTypeDef* h, uint8_t ep) {
-    USBD_LL_DataInStage(&usb_device, ep, h->IN_ep[ep].xfer_buff);
+    USBD_LL_DataInStage(&stm32f4_cdc_device, ep, h->IN_ep[ep].xfer_buff);
 }
 void HAL_PCD_ResetCallback(PCD_HandleTypeDef* h) {
-    cdc_reset();
-    USBD_LL_SetSpeed(&usb_device, USBD_SPEED_FULL);
-    USBD_LL_Reset(&usb_device);
+    stm32f4_cdc_reset();
+    USBD_LL_SetSpeed(&stm32f4_cdc_device, USBD_SPEED_FULL);
+    USBD_LL_Reset(&stm32f4_cdc_device);
 }
 void HAL_PCD_SuspendCallback(PCD_HandleTypeDef* h) {
-    cdc_suspend();
-    USBD_LL_Suspend(&usb_device);
+    stm32f4_cdc_suspend();
+    USBD_LL_Suspend(&stm32f4_cdc_device);
 }
 void HAL_PCD_ResumeCallback(PCD_HandleTypeDef* h) {
-    USBD_LL_Resume(&usb_device);
-    cdc_resume();
+    USBD_LL_Resume(&stm32f4_cdc_device);
+    stm32f4_cdc_resume();
 }
 void HAL_PCD_DisconnectCallback(PCD_HandleTypeDef* h) {
-    cdc_fail();
-    USBD_LL_DevDisconnected(&usb_device);
+    stm32f4_cdc_fail();
+    USBD_LL_DevDisconnected(&stm32f4_cdc_device);
 }
 USBD_StatusTypeDef USBD_LL_Init(USBD_HandleTypeDef* d) {
     pcd.Instance = USB_OTG_FS;
@@ -98,33 +98,42 @@ uint32_t USBD_LL_GetRxDataSize(USBD_HandleTypeDef* d, uint8_t ep) {
 
 // Initialization and recovery run in thread mode with the USB line disabled.
 // SysTick remains available for Cube delays. NVIC pending is cleared on restart.
-void usb_start(void) {
-    usb_irq_clear();
-    if (USBD_Init(&usb_device, &descriptors, 0) != USBD_OK || cdc_status() == CDC_ERROR ||
-        USBD_RegisterClass(&usb_device, &USBD_CDC) != USBD_OK ||
-        USBD_CDC_RegisterInterface(&usb_device, &cdc_interface) != USBD_OK ||
-        USBD_Start(&usb_device) != USBD_OK || cdc_status() == CDC_ERROR) {
-        cdc_fail();
+static void usb_start(void) {
+    stm32f4_cdc_irq_clear();
+    if (USBD_Init(&stm32f4_cdc_device, &stm32f4_cdc_descriptors, 0) != USBD_OK ||
+        stm32f4_cdc_status() == CDC_ERROR ||
+        USBD_RegisterClass(&stm32f4_cdc_device, &USBD_CDC) != USBD_OK ||
+        USBD_CDC_RegisterInterface(&stm32f4_cdc_device, &stm32f4_cdc_interface) != USBD_OK ||
+        USBD_Start(&stm32f4_cdc_device) != USBD_OK || stm32f4_cdc_status() == CDC_ERROR) {
+        stm32f4_cdc_fail();
         return;
     }
-    usb_irq_enable();
+    stm32f4_cdc_irq_enable();
 }
-void usb_handle_irq(void) {
-    if (cdc_status() != CDC_ERROR)
+bool stm32f4_cdc_start(void) {
+    if (!stm32f4_cdc_configure_irq())
+        return false;
+    usb_start();
+    // Cube startup failures are latched and retried by service().
+    return true;
+}
+void stm32f4_cdc_irq(void) {
+    if (stm32f4_cdc_status() != CDC_ERROR)
         HAL_PCD_IRQHandler(&pcd);
-    if (cdc_status() == CDC_ERROR)
-        usb_irq_disable();
+    if (stm32f4_cdc_status() == CDC_ERROR)
+        stm32f4_cdc_irq_disable();
+    stm32f4_cdc_notify();
 }
 
-bool usb_service(void) {
+bool stm32f4_cdc_service(void) {
     static bool disconnecting;
     static uint32_t since;
     if (!disconnecting) {
-        const uint32_t saved = usb_lock();
-        bool error = cdc_status() == CDC_ERROR;
+        const uint32_t saved = stm32f4_cdc_lock();
+        bool error = stm32f4_cdc_status() == CDC_ERROR;
         if (error)
-            usb_irq_disable();
-        usb_unlock(saved);
+            stm32f4_cdc_irq_disable();
+        stm32f4_cdc_unlock(saved);
         if (!error)
             return false;
         if (pcd.Instance)
@@ -139,8 +148,8 @@ bool usb_service(void) {
     __DSB();
     __HAL_RCC_USB_OTG_FS_RELEASE_RESET();
     memset(&pcd, 0, sizeof pcd);
-    memset(&usb_device, 0, sizeof usb_device);
-    cdc_reset();
+    memset(&stm32f4_cdc_device, 0, sizeof stm32f4_cdc_device);
+    stm32f4_cdc_reset();
     disconnecting = false;
     usb_start();
     return false;

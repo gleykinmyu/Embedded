@@ -1,0 +1,19 @@
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+// Configure clocks, pins and a running HAL tick first. Call once in thread mode.
+// False means unsafe IRQ masking. Cube failures are handled by service.
+bool stm32f4_cdc_start(void);
+// Forward OTG_FS_IRQHandler here. No other USB stack may own OTG_FS.
+void stm32f4_cdc_irq(void);
+// Keep calling in thread mode while recovery is in progress (true).
+bool stm32f4_cdc_service(void);
+bool stm32f4_cdc_take_notification(void);
+bool stm32f4_cdc_pending(void);
+void stm32f4_cdc_notify(void);
+#ifdef __cplusplus
+}
+#endif

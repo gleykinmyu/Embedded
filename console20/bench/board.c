@@ -1,4 +1,4 @@
-#include "cdc.h"
+#include "bench.h"
 #include "stm32f4xx_hal.h"
 #include <string.h>
 extern bool clock_start(void);
@@ -17,7 +17,10 @@ __attribute__((used)) void boot(void) {
     GPIOA->AFR[1] = (GPIOA->AFR[1] & ~0xff000u) | 0xaa000u;
     GPIOA->OSPEEDR |= 15 << 22;
     GPIOA->MODER = (GPIOA->MODER & ~(15u << 22)) | (10u << 22);
-    usb_start();
+    if (!stm32f4_cdc_start()) {
+        for (;;)
+            __WFI();
+    }
     run();
 }
 #ifndef BENCH_FLASH

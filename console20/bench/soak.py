@@ -21,7 +21,7 @@ def require(ok, detail):
 
 def run(port, pool, seconds, image):
     time.sleep(.12)
-    expected = f"F407 {image} bench synthetic v3.1".encode() + END
+    expected = f"F407 {image} bench synthetic v3.2".encode() + END
 
     def identify():
         port.write(b"info\n")

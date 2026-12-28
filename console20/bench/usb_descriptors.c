@@ -29,4 +29,5 @@ static uint8_t* serial(USBD_SpeedTypeDef s, uint16_t* n) {
     USBD_GetString((uint8_t*)id, str, n);
     return str;
 }
-USBD_DescriptorsTypeDef descriptors = {device, language, maker, product, serial, product, product};
+USBD_DescriptorsTypeDef stm32f4_cdc_descriptors = {device, language, maker,  product,
+                                                   serial, product,  product};

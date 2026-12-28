@@ -8,7 +8,7 @@ target_link_libraries(controller PRIVATE console20)
 
 Публичный заголовок `<console/console.hpp>` предоставляет `svc::Console<View>`. Для работы нужны таблица команд, снимок состояния приложения и реализация `io::IByteStream`. Ядро не выделяет память динамически. Один экземпляр обслуживает один поток из одного контекста.
 
-[Пример](demo.cpp) использует serial20 и [модель CDC](cdc_model.hpp). [Стенд STM32F407](bench/README.md) содержит отдельный [адаптер Cube CDC ACM](bench/cdc_stream.hpp) и синтетические команды. В библиотечную цель не входят HAL, обработчики прерываний, дескрипторы USB и конфигурация платы.
+[Пример](demo.cpp) использует serial20 и [модель CDC](cdc_model.hpp). [Стенд STM32F407](bench/README.md) содержит отдельный [адаптер Cube CDC ACM](../platform/stm32f4/USB_CDC.md) и синтетические команды. В библиотечную цель не входят HAL, обработчики прерываний, дескрипторы USB и конфигурация платы.
 ```text
 владелец Runtime → tick → копия Snapshot → View на один poll
                                               ↓

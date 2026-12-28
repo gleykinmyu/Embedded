@@ -1,5 +1,9 @@
 # STM32F4 adapters
 
+[USB FS CDC ACM over io::IByteStream](USB_CDC.md) is available as a separate target.
+
+## GPIO and SPI
+
 The application owns GPIO assignments, Cube configuration, SPI initialization
 and recovery. The tested build targets STM32F407. Supply a CMake target
 `cube` exporting MCU definitions, HAL configuration, CMSIS, GPIO, SPI and
