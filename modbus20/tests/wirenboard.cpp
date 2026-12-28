@@ -1,4 +1,5 @@
 #include "../examples/wb/panel.hpp"
+#include <array>
 #include <cassert>
 #include <cstdio>
 #include <serial/simulator.hpp>
@@ -22,7 +23,44 @@ struct Hardware : serial::Simulator {
     }
 };
 uint32_t now = UINT32_MAX - 1000;
+static void identity() {
+    char model[21] = "DO24";
+    char signature[4] = {'D', 'O', '2', '4'};
+    WirenBoardBank service;
+    assert(!service.init({"", "sig", 42, {}}, {}));
+    assert(!service.init({"model", "", 42, {}}, {}));
+    assert(!service.init({"123456789012345678901", "sig", 42, {}}, {}));
+    assert(!service.init({"model", "1234567890123", 42, {}}, {}));
+    assert(!service.init({"model", "sig", 42, {}, "12345678901234567890123456"}, {}));
+    assert(!service.init({"model", "sig", 42, {}, "bad\n"}, {}));
+    assert(service.init({model,
+                         signature,
+                         0x56789abc,
+                         {255, 255, 255, 99},
+                         MODBUS_WB_FLASH("1234567890123456789012345"),
+                         0x1234abcd0011ffffULL},
+                        {}));
+    UnifiedMap<WirenBoardBank> map;
+    assert(map.add(service, {}));
+    auto& regs = map.access();
+    std::array<uint16_t, 8> words{};
+    words[4] = 0xffff;
+    assert(regs.holding(200, 5, words.data()) == Result::Ok);
+    assert((words == std::array<uint16_t, 8>{'D', 'O', '2', '4', 0}));
+    words = {0, 0, 0, 0, 0xffff};
+    assert(regs.input(290, 5, words.data()) == Result::Ok);
+    assert((words == std::array<uint16_t, 8>{'D', 'O', '2', '4', 0}));
+    assert(regs.holding(219, 3, words.data()) == Result::Ok);
+    assert(words[0] == 0 && words[1] == '1' && words[2] == '2');
+    assert(regs.input(244, 1, words.data()) == Result::Ok && words[0] == '5');
+    assert(regs.input(244, 2, words.data()) == Result::IllegalAddress);
+    assert(regs.holding(264, 8, words.data()) == Result::Ok);
+    assert(
+        (words == std::array<uint16_t, 8>{'9', '9', 0x1234, 0xabcd, 0x11, 0xffff, 0x5678, 0x9abc}));
+}
+
 int main() {
+    identity();
     Hardware hw;
     serial::BufferedPort<Hardware, 256, 2> uart(hw);
     assert(uart.open({.baud = 115200, .stopBits = serial::StopBits::Two}) == S::Ok);
@@ -165,20 +203,39 @@ int main() {
     m.service.setUptime(0x10002);
     assert(transact({17, 4, 0, 104, 0, 2}) == Bytes({17, 4, 4, 0, 1, 0, 2}));
     assert(transact({17, 4, 0, 200, 0, 20}).size() == 43);
-    assert(transact({17, 4, 0, 200, 0, 2}) == Bytes({17, 4, 4, 'L', 'V', 'G', 'L'}));
-    assert(transact({17, 4, 0, 250, 0, 4}) ==
-           Bytes({17, 4, 8, '0', '.', '1', '.', '0', '-', 'r', 'c'}));
+    assert(transact({17, 4, 0, 200, 0, 2}) == Bytes({17, 4, 4, 0, 'L', 0, 'V'}));
+    assert(transact({17, 4, 0, 250, 0, 4}) == Bytes({17, 4, 8, 0, '0', 0, '.', 0, '1', 0, '.'}));
     assert(transact({17, 4, 1, 14, 0, 2}) == Bytes({17, 4, 4, 13, 0, 92, 168}));
     assert(transact({17, 4, 1, 34, 0, 12}).size() == 27);
     assert(transact({17, 4, 1, 64, 0, 8}) ==
            Bytes({17, 4, 16, 0, 0, 0, 1, 0, 0, 255, 255, 0, 0, 0, 1, 0, 1, 0, 0}));
     assert(transact({17, 6, 0, 120, 0, 1}) == Bytes({17, 134, 2}));
     assert(transact({17, 4, 1, 244, 0, 1}) == Bytes({17, 4, 2, 0, 24}));
+    for (uint8_t fc : {3, 4}) {
+        assert(transact({17, fc, 0, 110, 0, 3}) == Bytes({17, fc, 6, 4, 128, 0, 0, 0, 2}));
+        auto model = transact({17, fc, 0, 200, 0, 20});
+        assert(model.size() == 43);
+        for (unsigned i = 0; i < 20; ++i)
+            assert(!model[3 + 2 * i] && model[4 + 2 * i] == "LVGLPanelTeaching-r6"[i]);
+        assert(transact({17, fc, 1, 34, 0, 2}) == Bytes({17, fc, 4, 0, 'p', 0, '2'}));
+    }
+    assert(transact({17, 6, 0, 200, 0, 1}) == Bytes({17, 134, 2}));
+    assert(transact({17, 16, 1, 14, 0, 1, 2, 0, 1}) == Bytes({17, 144, 2}));
+    assert(transact({17, 3, 1, 14, 0, 2}) == Bytes({17, 3, 4, 13, 0, 92, 168}));
+    AreaSpec storage[2]{};
+    uint16_t data[2]{};
+    AreaSpec overlap[] = {{AreaType::Input, 0, 1, data}, {AreaType::Holding, 0, 1, data + 1}};
+    RegisterAccess unified(storage, 2, {}, RegisterLayout::Unified);
+    assert(!unified.add_areas(overlap, 2) && !unified.size());
+    RegisterAccess separate(storage, 2);
+    assert(separate.add_areas(overlap, 2));
     assert(slave.statistics().arbitrationLate == 0);
     using Old = Bank<6, Holding<>, Input<Clicks>>;
     Old legacy;
     StaticMap<Old, WirenBoardBank> conflict;
     WirenBoardBank other;
+    assert(!other.init({"Device", "Device", 42, {255, 255, 255, 127}}, {}));
+    assert(other.init({"Device", "Device", 42, {255, 255, 255, 99}}, {}));
     assert(other.init({"Device", "Device", 42, {1, 2, 3, 0}}, {}));
     assert(conflict.add(legacy, {.input = 100}));
     assert(!conflict.add(other, {}) && conflict.access().size() == 1);

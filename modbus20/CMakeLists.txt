@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(modbus20 VERSION 0.2.0 LANGUAGES C CXX)
+project(modbus20 VERSION 0.3.0 LANGUAGES C CXX)
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     include(CTest)
     add_subdirectory(../serial20 serial20)

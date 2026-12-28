@@ -16,7 +16,8 @@ struct Events {
 
 // One non-owning entry per event-producing bank, not per field or register.
 // Registration is single-threaded and must finish before the first request.
-template<class A = Areas<16>, class E = Events<16>, size_t Sources = A::count>
+template<class A = Areas<16>, class E = Events<16>, size_t Sources = A::count,
+         RegisterLayout Layout = RegisterLayout::Separate>
 class RegisterMap {
 public:
     static constexpr size_t areaCount = A::count, eventCount = E::count;
@@ -37,7 +38,7 @@ private:
     size_t used = 0, slots = 0;
 
 public:
-    explicit RegisterMap(LockRef lock = {}) : regs(storage.data(), areaCount, lock) {}
+    explicit RegisterMap(LockRef lock = {}) : regs(storage.data(), areaCount, lock, Layout) {}
     RegisterMap(const RegisterMap&) = delete;
     RegisterMap& operator=(const RegisterMap&) = delete;
     RegisterAccess& access() noexcept { return regs; }
@@ -105,4 +106,11 @@ public:
 template<class... Banks>
 using StaticMap = RegisterMap<Areas<(Banks::kAreaCount + ...)>, Events<(Banks::kEventCount + ...)>,
                               (size_t(Banks::kEventCount != 0) + ...)>;
+template<class A, class E, size_t Sources = A::count>
+using UnifiedRegisterMap = RegisterMap<A, E, Sources, RegisterLayout::Unified>;
+
+template<class... Banks>
+using UnifiedMap =
+    UnifiedRegisterMap<Areas<(Banks::kAreaCount + ...)>, Events<(Banks::kEventCount + ...)>,
+                       (size_t(Banks::kEventCount != 0) + ...)>;
 } // namespace modbus
