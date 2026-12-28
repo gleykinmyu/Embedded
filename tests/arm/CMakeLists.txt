@@ -33,19 +33,33 @@ target_link_libraries(freertos PRIVATE task20 job20 kernel c gcc)
 target_sources(freertos PRIVATE runtime.cpp)
 
 stm32f4_sd_bound_init("${HAL}/Src/stm32f4xx_hal_sd.c")
-target_sources(cube PRIVATE "${HAL}/Src/stm32f4xx_hal_sd.c" "${HAL}/Src/stm32f4xx_ll_sdmmc.c")
+target_sources(cube PRIVATE "${HAL}/Src/stm32f4xx_hal_dma.c"
+    "${HAL}/Src/stm32f4xx_hal_sd.c" "${HAL}/Src/stm32f4xx_ll_sdmmc.c")
 target_link_libraries(stm32f4_sd PUBLIC cube)
 arm_check(sd407 platform/stm32f4/tests/sd407.cpp exerciseSd)
 target_link_libraries(sd407 PRIVATE stm32f4_sd c gcc)
+if(EMBEDDED_ETL_INCLUDE)
+    arm_check(sd407_dma platform/stm32f4/tests/sd407.cpp exerciseSd)
+    target_compile_definitions(sd407_dma PRIVATE CHECK_DMA)
+    target_link_libraries(sd407_dma PRIVATE stm32f4_sd_dma stm32f4_sd cube c gcc)
+endif()
 
 # Optional RAM-only read test. Building never starts a debugger.
-add_executable(sd_probe EXCLUDE_FROM_ALL sd-readonly/probe.cpp
-    "${root}/io20/adapters/fatfs/diskio.cpp" "${root}/third_party/FatFs/ff.c")
-target_include_directories(sd_probe PRIVATE sd-readonly "${root}/io20/adapters/fatfs"
-    "${root}/third_party/FatFs")
-target_link_libraries(sd_probe PRIVATE stm32f4_sd c gcc)
-target_link_options(sd_probe PRIVATE -nostdlib "-T${CMAKE_CURRENT_SOURCE_DIR}/sd-readonly/ram.ld"
-    "-Wl,--gc-sections")
-set_property(TARGET sd_probe APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/sd-readonly/ram.ld")
-add_custom_command(TARGET sd_probe POST_BUILD
-    COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:sd_probe> ${CMAKE_CURRENT_BINARY_DIR}/probe.bin)
+function(add_sd_probe name image)
+    add_executable(${name} EXCLUDE_FROM_ALL sd-readonly/probe.cpp
+        "${root}/io20/adapters/fatfs/diskio.cpp" "${root}/third_party/FatFs/ff.c")
+    target_include_directories(${name} PRIVATE sd-readonly "${root}/io20/adapters/fatfs"
+        "${root}/third_party/FatFs")
+    target_link_libraries(${name} PRIVATE stm32f4_sd c gcc)
+    target_link_options(${name} PRIVATE -nostdlib "-T${CMAKE_CURRENT_SOURCE_DIR}/sd-readonly/ram.ld"
+        "-Wl,--gc-sections")
+    set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/sd-readonly/ram.ld")
+    add_custom_command(TARGET ${name} POST_BUILD
+        COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:${name}> ${CMAKE_CURRENT_BINARY_DIR}/${image}.bin)
+endfunction()
+add_sd_probe(sd_probe probe)
+if(EMBEDDED_ETL_INCLUDE)
+    add_sd_probe(sd_dma_probe probe_dma)
+    target_compile_definitions(sd_dma_probe PRIVATE CHECK_DMA)
+    target_link_libraries(sd_dma_probe PRIVATE stm32f4_sd_dma stm32f4_sd cube c gcc)
+endif()

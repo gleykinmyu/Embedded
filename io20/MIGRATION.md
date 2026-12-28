@@ -1,5 +1,16 @@
 # Migrating io20 consumers
 
+## Removable block devices
+
+Include `<io/removable.hpp>` and wrap a dedicated device with
+`io::block::RemovableDevice media(disk, generation);` before binding it.
+The board supplies `std::uint32_t generation() noexcept`. Zero means absent.
+A new insertion gets a new nonzero number, even if the CID did not change.
+Latch short disconnects on the board. Once observed, an invalidated session
+cannot become usable by a simple level change. Remount from the owning task.
+This wrapper cannot cancel an in-flight hardware operation or invalidate
+filesystem caches on its own. Process removal events even while idle.
+
 ## Device transactions and timeouts
 
 Link `io20` for the configured SPI and I2C contracts. With manual include

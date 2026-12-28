@@ -1,4 +1,4 @@
-# STM32F4 polling adapter
+# STM32F4 adapters
 
 The application owns GPIO assignments, Cube configuration, SPI initialization
 and recovery. The tested build targets STM32F407. Supply a CMake target
@@ -117,8 +117,73 @@ also has independent waits for SCR and data transfers. Test worst-case
 latency separately before setting watchdog limits.
 
 See the [read-only F407 test and results](../../tests/arm/sd-readonly/README.md).
-TODO: evaluate DMA separately with memory accessibility, alignment, ownership,
-abort and stale completion tests. Keep polling as the baseline.
+### Optional F407 SDIO DMA
+
+Link `stm32f4_sd_dma` and supply ETL headers, HAL SD, DMA and LL SDMMC.
+Use the same bounded CMD55 integration as polling. The polling target alone
+does not need ETL. The synchronous IBlockDevice API and single owner stay
+the same. `card.usesDma()` reports the selected transport. Initialization
+and bus-width probes still use polling to avoid mixing DMA with SCR reads.
+
+```cpp
+#include <stm32f4/sd_dma.hpp>
+#include <task/events.hpp>
+using namespace stm32f4::sd;
+enum class Done : uint32_t { Transfer = 1 };
+using Events = task::Events<Done, 1>;
+static Events done;
+alignas(16) static uint8_t buffer[4096]; // place in SRAM1/2
+static auto dma = Dma::bind<Done::Transfer>(buffer, done);
+static Device card(hsd, WidthPolicy::Automatic, dma);
+```
+
+The factory borrows the event receiver. The constructor taking two ETL
+delegates remains available to projects with a different scheduler.
+The driver has no GPIO or card-detect dependency. A board using removable
+media must invalidate its media generation on removal, debounce insertion
+and request a remount from task context.
+
+Set configTASK_NOTIFICATION_ARRAY_ENTRIES >= 2 across the complete kernel
+and application. Bind done to the owning task before enabling interrupts.
+Index 0 stays available for that task's normal work. For bare metal use
+`Dma dma(buffer);` with IRQs and a running clock. The owner spins until the
+same callbacks update the transfer state. Supply both delegates or neither.
+
+The board initializes dedicated DMA2 streams 3 and 6, channel 4 (one each for RX and TX),
+word alignment, memory increment, fixed peripheral, PFCTRL, full FIFO,
+INC4 bursts and very high priority. Link both handles before calling the
+device. Forward SDIO and both stream IRQs to HAL. Forward SD RX/TX complete
+to readCompleteFromISR/writeCompleteFromISR and error/abort to errorFromISR.
+Use the same syscall-safe preemption priority on all three vectors. See the
+[bare-metal wiring](../../tests/arm/sd-readonly/dma.hpp). The driver controls
+these IRQ enables during recovery. Do not share the streams or their IRQs.
+
+Reserve a dedicated, 16-byte aligned, whole-sector workspace in F407
+0x20000000..0x2001ffff for the entire peripheral lifetime. By default all transfers
+use staging, including aligned buffers. A 4096-byte workspace batches up
+to eight sectors per command. Caller buffers may be in CCM or unaligned.
+The workspace must never overlap them. No automatic write retry. A failed
+multi-command operation may have committed a prefix. A late wake alone
+cannot complete a request. A fault requires teardown and initialization.
+If the stream cannot be stopped, leave its memory reserved and recover the
+peripheral at board level. HAL setup, IRQ handling and abort can exceed the
+nominal wait budget.
+
+Direct transfers are opt-in. Before initialization call `dma.enableDirect(onStuck)`
+with a non-returning board fault handler. It is called only if a direct
+transfer cannot be stopped, and must enter a safe state without recycling
+any DMA memory or resuming the caller. If this policy is unavailable, keep
+staging enabled. The direct path requires the entire user span inside
+internal F407 SRAM1/2, 16-byte alignment and exclusive use during the call.
+It bypasses the staging capacity. CCM, external memory and misaligned data
+still use the workspace. On failure the receive buffer may already have
+changed. A normal timeout return requires that the stream is disabled.
+
+Optional `dma.setReadyPause(pause)` calls a nonthrowing function after
+three busy CMD13 responses on DMA writes, then after each further busy
+response while more than 1 ms remains. Keep this pause short. The caller
+must tolerate scheduling overshoot. Default is continuous polling. These
+settings are exclusive to the owner and must stay fixed during a transfer.
 
 ### Automatic bus width
 

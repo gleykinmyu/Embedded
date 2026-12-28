@@ -26,6 +26,7 @@ target_link_libraries(controller PRIVATE motion20 Nextion::Nextion)
 | serial20 | Serial ports, buffers and simulator |
 | w25q16 | [Portable W25Q16JV driver](drivers/w25q16/README.md) |
 | stm32f4_io | [Optional STM32F4 GPIO and polling SPI](platform/stm32f4/README.md), requires application-supplied Cube HAL |
+| stm32f4_sd, stm32f4_sd_dma | [SDIO polling and optional F407 DMA](platform/stm32f4/README.md), DMA requires ETL |
 | Nextion::Nextion | UART events, typed requests and transfer services |
 
 See the [Nextion integration guide](Nextion/README.md) for dependencies, configuration and tests.

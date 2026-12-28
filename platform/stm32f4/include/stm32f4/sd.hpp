@@ -18,12 +18,15 @@ struct Failure {
     bool pollingStatus{};
 };
 
-// Exclusive polling SDIO handle. Board provides clocks, pins, CD and MSP hooks.
+class Dma;
+// Exclusive SDIO handle. Board provides clocks, pins, CD and MSP hooks.
 // Cube's blocking init and internal commands may outlast the requested budget.
 class Device final : public io::block::IBlockDevice {
 public:
     explicit Device(SD_HandleTypeDef& handle, WidthPolicy policy = WidthPolicy::Configured) noexcept
         : handle_(handle), policy_(policy) {}
+    Device(SD_HandleTypeDef&, WidthPolicy, Dma&) noexcept;
+    [[nodiscard]] bool usesDma() const noexcept { return dma_ != nullptr; }
     [[nodiscard]] BusWidth busWidth() const noexcept { return width_; }
     Device(const Device&) = delete;
     Device& operator=(const Device&) = delete;
@@ -38,12 +41,29 @@ public:
     [[nodiscard]] const Failure& lastFailure() const noexcept { return failure_; }
 
 private:
-    struct Operation;
+    friend class Dma;
+    enum class Probe { None, Narrow, Wide };
+    static io::Status classify(HAL_StatusTypeDef, std::uint32_t) noexcept;
+    struct Operation {
+        bool widthProbe{};
+        Phase phase;
+        misc::Millis start;
+        timing::Timeout budget;
+        io::block::Address first;
+        std::uint32_t count;
+        Operation(Phase p, misc::Millis timeout, io::block::Address address = 0,
+                  std::uint32_t blocks = 0) noexcept
+            : phase(p), start(HAL_GetTick()), budget(start, timeout), first(address),
+              count(blocks) {}
+        misc::Millis remaining() const noexcept { return budget.remaining(HAL_GetTick()); }
+    };
+    Dma* dma_{};
+    io::Status (*runDma_)(Device&, Operation&, std::uint8_t*) noexcept {};
     io::Status startBus(Operation&, BusWidth) noexcept;
     io::Status selectWidth(Operation&) noexcept;
     io::Status transfer(Phase, io::block::Address, std::uint8_t*, std::size_t, misc::Millis,
-                        bool widthProbe = false) noexcept;
-    io::Status waitReady(const Operation&) noexcept;
+                        Probe probe = Probe::None) noexcept;
+    io::Status waitReady(const Operation&, void (*pause)() noexcept = nullptr) noexcept;
     io::Status fail(const Operation&, io::Status, bool polling = false) noexcept;
     SD_HandleTypeDef& handle_;
     io::block::State state_{io::block::State::Uninitialized};

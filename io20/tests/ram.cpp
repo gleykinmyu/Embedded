@@ -1,4 +1,5 @@
 #include "diskio.hpp"
+#include <io/removable.hpp>
 #include "fat.hpp"
 #include <array>
 #include <cassert>
@@ -92,6 +93,20 @@ constexpr std::array disks{Disk{a, 123}, Disk{b, 0}};
 } // namespace
 
 void testBlockAdapter() {
+    static RamDisk medium;
+    static std::uint32_t generation;
+    io::block::RemovableDevice slot(medium, *+[]() noexcept { return generation; });
+    assert(slot.initialize(10) == Status::NotReady && medium.starts == 0);
+    generation = 1;
+    assert(slot.initialize(10) == Status::Ok);
+    generation = 0;
+    assert(slot.state() == State::Uninitialized);
+    generation = 1;
+    assert(slot.sync(10) == Status::NotReady && medium.syncs == 0);
+    assert(slot.initialize(10) == Status::Ok && medium.starts == 2);
+    generation = 2;
+    assert(!slot.layout() && slot.state() == State::Uninitialized);
+    slot.deinitialize();
     assert(disk_status(0) == STA_NOINIT);
     assert(io::fatfs::bind({}) == Status::InvalidArgument);
     constexpr std::array invalid{Disk{a, RamDisk::kMaxTimeout + 1}};
