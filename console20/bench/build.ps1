@@ -2,6 +2,9 @@
 param(
     [switch]$Flash,
     [switch]$NoLto,
+    [switch]$RamTrial,
+    $Ecc = "../../../svcUpdateECC",
+    $Trial = "../../../svcTrial",
     $Bin = "$PSScriptRoot/../../../arm-io20/bin",
     $Cube = "$HOME/.platformio/packages/framework-stm32cubef4",
     $OutputDir = "$PSScriptRoot/../../../console-cdc"
@@ -39,6 +42,19 @@ try {
         "$usb/Core/Src/usbd_ctlreq.c", "$usb/Core/Src/usbd_ioreq.c", "$usb/Class/CDC/Src/usbd_cdc.c"
     )
     $ld = 'ram.ld'
+    $main = 'main.cpp'
+    if ($RamTrial) {
+        if ($Flash) { throw 'Trial loader is SRAM-only' }
+        $out = "$out/trial"
+        New-Item -ItemType Directory -Force $out | Out-Null
+        $main = 'update/receiver.cpp'
+        $ld = 'update/receiver.ld'
+        $tls = "$Cube/Middlewares/Third_Party/mbedTLS"
+        $flags += @("-I$Ecc", "-I$Trial", "-I$tls/include", '-DuECC_SUPPORTS_secp160r1=0',
+                    '-DuECC_SUPPORTS_secp192r1=0', '-DuECC_SUPPORTS_secp224r1=0',
+                    '-DuECC_SUPPORTS_secp256k1=0')
+        $sources += @("$Ecc/uECC.c", "$tls/library/sha256.c", "$tls/library/platform_util.c")
+    }
     if ($Flash) {
         $ld = 'flash.ld'
         $flags += '-DBENCH_FLASH'
@@ -50,7 +66,7 @@ try {
         & "$Bin/arm-none-eabi-gcc" @flags -c $file -o $obj
         $objects += $obj
     }
-    foreach ($file in "main.cpp", "$cdc/stream.cpp") {
+    foreach ($file in $main, "$cdc/stream.cpp") {
         & "$Bin/arm-none-eabi-g++" @flags -std=c++20 -fno-exceptions -fno-rtti `
             -I../include -I../../io20/include -I../../misc20/include -c $file -o "$out/$(Split-Path $file -Leaf).o"
         $objects += "$out/$(Split-Path $file -Leaf).o"
@@ -67,7 +83,7 @@ try {
         }
     }
     $image = [IO.File]::ReadAllBytes((Resolve-Path "$out/bench.bin").Path)
-    $base = if ($Flash) { 0x08000000 } else { 0x20000000 }
+    $base = if ($Flash) { 0x08000000 } elseif ($RamTrial) { 0x20010000 } else { 0x20000000 }
     $offset = $symbols.vectors - $base
     if ($symbols.Count -ne 5 -or $offset -lt 0 -or ($offset % 512) -or
         ($Flash -and ($offset -ne 0 -or $image.Length -gt 16384)) -or
