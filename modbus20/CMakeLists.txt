@@ -17,7 +17,7 @@ target_compile_features(modbus20 INTERFACE cxx_std_20)
 target_link_libraries(modbus20 INTERFACE serial20 time20 modbus20_nano)
 
 if(EMBEDDED_HOST_TESTS OR (CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR AND BUILD_TESTING))
-    foreach(unit tests/model tests/protocol tests/arbitration tests/malformed tests/mixed tests/slave examples/buttons)
+    foreach(unit tests/model tests/protocol tests/arbitration tests/malformed tests/mixed tests/slave tests/wirenboard examples/buttons)
         get_filename_component(name "${unit}" NAME)
         set(target modbus20_${name})
         add_executable(${target} ${unit}.cpp)

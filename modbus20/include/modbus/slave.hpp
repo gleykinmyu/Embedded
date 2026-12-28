@@ -26,14 +26,30 @@ class FastModbus {
     fast::ArbitrationEngine<Port> engine;
     fast::ArbitrationEngine<Port> discovery;
     fast::ArbitrationEngine<Port>* current = nullptr;
+    uint16_t tolerance;
     bool valid;
 
 public:
     FastModbus(Port& port, uint32_t baud, uint8_t symbolBits, uint16_t toleranceUs)
-        : engine(port, modern), discovery(port, legacy),
+        : engine(port, modern), discovery(port, legacy), tolerance(toleranceUs),
           valid(modern.configure(baud, symbolBits, false, toleranceUs) &&
                 legacy.configure(baud, symbolBits, true, toleranceUs)) {}
     bool ok() const { return valid; }
+    io::Status reconfigure(serial::IPort& uart, const serial::Config& cfg, uint8_t bits) {
+        if (engine.active() || discovery.active() || !uart.txIdle())
+            return io::Status::WouldBlock;
+        fast::Schedule a, b;
+        if (!a.configure(cfg.baud, bits, false, tolerance) ||
+            !b.configure(cfg.baud, bits, true, tolerance))
+            return io::Status::Unsupported;
+        auto status = uart.configure(cfg);
+        if (status == io::Status::Ok) {
+            modern = a;
+            legacy = b;
+            valid = true;
+        }
+        return status;
+    }
     bool start(fast::Arbitration plan, uint32_t end) {
         current = plan.legacy ? &discovery : &engine;
         return current->start(plan, end);
@@ -104,7 +120,7 @@ public:
         requires std::is_same_v<Extension, NoFast>
         : link(t), map(m), workspace(w) {}
     Slave(RtuTransport t, Map& m, Space& w, Extension& f)
-        requires (!std::is_same_v<Extension, NoFast>)
+        requires(!std::is_same_v<Extension, NoFast>)
         : link(t), map(m), workspace(w), ext(&f) {}
     ~Slave() { cancel(); }
     bool begin(Config config) {
@@ -130,6 +146,16 @@ public:
         return true;
     }
     bool busy() const { return phase != Phase::Idle; }
+    // The PDU bridge uses a private virtual RTU address. The outer dispatcher
+    // owns wire addresses. Preserve subscriptions and pending snapshots.
+    bool setAddress(uint8_t address) {
+        if (!backend || busy() || !address || address > 247)
+            return false;
+        if constexpr (enabled)
+            device->setAddress(address);
+        cfg.address = address;
+        return true;
+    }
     uint32_t nextDeadline() const {
         if constexpr (enabled)
             if (phase == Phase::Arbitrating)

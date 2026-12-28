@@ -5,6 +5,9 @@ to the Modbus module. Its API may change as more hardware is tested.
 See the [release notes and hardware checklist](RELEASE.md) for measured results
 and limits of each target.
 
+Branch addition after v0.1.0 — [experimental WirenBoardBank](examples/wb/README.md).
+The published tag retains the original API and examples.
+
 A single RTU slave serves standard requests and optional Wiren Board Fast Modbus
 on one serial line. The C++20 model, transport and tests use the existing Embedded
 headers. The protocol and arbitration subset also builds with AVR-GCC in C++14.

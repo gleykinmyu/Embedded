@@ -189,6 +189,13 @@ public:
         slots[0].priority = 1;
         slots[0].pending = true;
     }
+    bool setAddress(uint8_t address) {
+        if (!address || address > 247)
+            return false;
+        id = address;
+        scanned = false;
+        return true;
+    }
     bool bind(uint8_t type, uint16_t addr, uint8_t width) {
         if (used >= N || !width || width > Width || !type || type > 4 || find(type, addr))
             return false;

@@ -26,6 +26,8 @@ struct AreaSpec {
     void* mem;
     WriteSink sink = nullptr;
     void* ctx = nullptr;
+    // Optional owner for transactional holding registers. Runs under the map lock.
+    Result (*writeWords)(void*, uint16_t, uint16_t, const uint16_t*) = nullptr;
 };
 
 inline constexpr size_t bit_storage_bytes(size_t bits) noexcept {
@@ -104,6 +106,7 @@ public:
         for (size_t i = 0; i < n; ++i) {
             const auto& s = specs[i];
             if (s.type > AreaType::Coils || !s.count || !s.mem ||
+                (s.writeWords && s.type != AreaType::Holding) ||
                 uint32_t(s.start) + s.count > Addresses::none)
                 return false;
             if constexpr (SIZE_MAX <= UINT16_MAX) {
@@ -199,7 +202,12 @@ private:
                 for (size_t i = 0; i < n; ++i)
                     set_bit(mem, off + i, get_bit(src, i));
             } else {
-                std::memmove(mem + off, src, sizeof(T) * n);
+                if (s->writeWords) {
+                    auto result = s->writeWords(s->ctx, off, n, src);
+                    if (result != Result::Ok)
+                        return result;
+                } else
+                    std::memmove(mem + off, src, sizeof(T) * n);
             }
             if (s->sink)
                 s->sink(s->ctx, off, n);
