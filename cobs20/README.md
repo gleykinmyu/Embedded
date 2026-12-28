@@ -16,7 +16,7 @@ target_link_libraries(controller PRIVATE cobs20)
 
 constexpr auto bound = cobs::maxFrameSize(256);
 static_assert(bound && bound.value == 259);
-std::array<std::byte, bound.value> wire{};
+std::array<std::uint8_t, bound.value> wire{};
 auto result = cobs::encodeFrame(payload, wire);
 if (result)
     send_now(cobs::Input(wire).first(result.value));
@@ -86,6 +86,21 @@ COBS alone cannot reliably detect changed bytes or missing separators.
 For example, joining two bodies can produce a different valid message.
 The codec sets no transport, addressing, timing or session policy.
 
+## Stream integration and memory
+
+Both codecs use spans of std::uint8_t. The input and output types match
+io::ConstBytes and io::Bytes exactly. See the [stream test](tests/stream.cpp)
+for two frames split across reads. Process the valid prefix of a short read
+even when it ends with EndOfStream. Preserve the unsent suffix after a
+partial write. Only the integration test links io20.
+
+Buffer functions use caller storage and constant scratch space. On Cortex-M4F
+Receiver<260> occupies 268 bytes including its single 260-byte array. It
+decodes directly into that array without saving the encoded frame. A caller
+using read() supplies a separate chunk of any convenient size. For 256 data
+bytes and a four-byte CRC, TX can use a 260-byte source plus a disjoint
+263-byte wire buffer. These are application buffers, separate from UART rings.
+
 ## Optional CRC
 
 Link both `cobs20` and `crc20` for the [tested example](examples/checked.cpp).
@@ -110,8 +125,8 @@ for mode in Debug Release; do
   cmake --build build/$mode
   ctest --test-dir build/$mode --output-on-failure
 done
-inc="-Icobs20/include -Imisc20/include -Icrc20/include"
-for src in cobs20/tests/codec.cpp crc20/tests/iso_hdlc.cpp cobs20/examples/checked.cpp; do
+inc="-Iio20/include -Icobs20/include -Imisc20/include -Icrc20/include"
+for src in cobs20/tests/stream.cpp cobs20/tests/codec.cpp crc20/tests/iso_hdlc.cpp cobs20/examples/checked.cpp; do
   clang++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all $inc "$src" -o build/san && ./build/san || exit 1
 done
 clang++ -std=c++20 -O3 -DNDEBUG $inc cobs20/tests/bench.cpp cobs20/tests/probe.cpp -o build/bench
@@ -129,14 +144,14 @@ independent next-code-index decoder and 100000 xorshift32 cases (seed
 `0xc0b52026`) cover valid frames, random chunk sizes and changed bytes.
 A mutation may leave a valid message. The oracle checks the actual result.
 
-Local PASS on Windows x64 with LLVM-MinGW 23.1.6, 29/29 tests in both builds
-and all three sanitizer executables. Host Receiver<256> size was 272 bytes.
+Local PASS on Windows x64 with LLVM-MinGW 23.1.6, 30/30 tests in both builds
+and all four sanitizer executables. Host Receiver<256> size was 272 bytes.
 Median of three runs, 200000 calls each, input bytes 00 through FF,
 separate translation units without LTO, in ns per call.
 
 | encodeFrame | decode | feed (whole frame) | CRC32 |
 |---:|---:|---:|---:|
-| 105.3 | 74.0 | 236.8 | 896.0 |
+| 107.3 | 76.4 | 241.9 | 866.8 |
 
 Object compilation PASS. Sizes in bytes. The receiverSize symbol measures
 the instance. Each stack column is a compiler-reported static wrapper

@@ -21,10 +21,10 @@ void measure(const char* name, F operation) {
                 std::chrono::duration<double, std::nano>(elapsed).count() / count, total);
 }
 int main() {
-    std::array<std::byte, 256> input{}, decoded{};
+    std::array<std::uint8_t, 256> input{}, decoded{};
     for (unsigned i = 0; i < input.size(); ++i)
-        input[i] = std::byte(i);
-    std::array<std::byte, cobs::maxFrameSize(256).value> wire{};
+        input[i] = std::uint8_t(i);
+    std::array<std::uint8_t, cobs::maxFrameSize(256).value> wire{};
     Rx rx;
     measure("CRC32", [&] { return checksum(input); });
     measure("encodeFrame", [&] { return packFrame(input, wire).value; });

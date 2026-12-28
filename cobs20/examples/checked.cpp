@@ -5,7 +5,7 @@
 
 // Example policy only. Reserve four bytes at the end of the sender's message.
 namespace {
-using B = std::byte;
+using B = std::uint8_t;
 constexpr std::size_t crcBytes = 4;
 
 auto trailer(cobs::Input payload) {

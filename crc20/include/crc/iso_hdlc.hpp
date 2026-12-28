@@ -11,9 +11,9 @@ class Crc32IsoHdlc {
 
 public:
     constexpr void reset() noexcept { state_ = initial; }
-    constexpr void update(std::span<const std::byte> bytes) noexcept {
+    constexpr void update(std::span<const std::uint8_t> bytes) noexcept {
         for (auto b : bytes) {
-            state_ ^= std::to_integer<std::uint32_t>(b);
+            state_ ^= b;
             for (unsigned i = 0; i < 8; ++i)
                 state_ = (state_ >> 1) ^ ((state_ & 1u) ? reflected : 0u);
         }
@@ -21,7 +21,7 @@ public:
     [[nodiscard]] constexpr std::uint32_t value() const noexcept { return state_ ^ initial; }
 };
 
-[[nodiscard]] constexpr std::uint32_t crc32IsoHdlc(std::span<const std::byte> bytes) noexcept {
+[[nodiscard]] constexpr std::uint32_t crc32IsoHdlc(std::span<const std::uint8_t> bytes) noexcept {
     Crc32IsoHdlc crc;
     crc.update(bytes);
     return crc.value();

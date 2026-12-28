@@ -7,8 +7,8 @@
 #include <span>
 
 namespace cobs {
-using Input = std::span<const std::byte>;
-using Output = std::span<std::byte>;
+using Input = std::span<const std::uint8_t>;
+using Output = std::span<std::uint8_t>;
 enum class Status : std::uint8_t { Ok, NoSpace, Malformed, Overflow, NeedMore, Frame, TooLarge };
 using Result = misc::Result<std::size_t, Status>;
 
@@ -39,7 +39,7 @@ constexpr Result pack(Input input, Output out, bool framed) noexcept {
         std::size_t needed = input.size() + (framed ? 2 : 1);
         unsigned run = 0;
         for (auto b : input) {
-            if (b == std::byte{})
+            if (b == 0)
                 run = 0;
             else if (++run == runLimit) {
                 ++needed;
@@ -51,17 +51,17 @@ constexpr Result pack(Input input, Output out, bool framed) noexcept {
     }
     std::size_t code = 0, next = 1;
     for (auto b : input) {
-        if (b != std::byte{}) {
+        if (b != 0) {
             out[next++] = b;
             if (next - code <= runLimit)
                 continue;
         }
-        out[code] = static_cast<std::byte>(next - code);
+        out[code] = static_cast<std::uint8_t>(next - code);
         code = next++;
     }
-    out[code] = static_cast<std::byte>(next - code);
+    out[code] = static_cast<std::uint8_t>(next - code);
     if (framed)
-        out[next++] = std::byte{};
+        out[next++] = 0;
     return {Status::Ok, next};
 }
 } // namespace detail
@@ -79,11 +79,11 @@ constexpr Result decode(Input body, Output out) noexcept {
         return {Status::Malformed, 0};
     std::size_t needed = 0;
     for (std::size_t i = 0; i < body.size();) {
-        const auto code = std::to_integer<unsigned>(body[i++]);
+        const unsigned code = body[i++];
         if (!code || code - 1 > body.size() - i)
             return {Status::Malformed, 0};
         for (unsigned j = 1; j < code; ++j)
-            if (body[i++] == std::byte{})
+            if (body[i++] == 0)
                 return {Status::Malformed, 0};
         needed += code - 1;
         if (code != 255 && i < body.size())
@@ -93,11 +93,11 @@ constexpr Result decode(Input body, Output out) noexcept {
         return {Status::NoSpace, 0};
     std::size_t n = 0;
     for (std::size_t i = 0; i < body.size();) {
-        const auto code = std::to_integer<unsigned>(body[i++]);
+        const unsigned code = body[i++];
         for (unsigned j = 1; j < code; ++j)
             out[n++] = body[i++];
         if (code != 255 && i < body.size())
-            out[n++] = std::byte{};
+            out[n++] = 0;
     }
     return {Status::Ok, n};
 }
@@ -110,7 +110,7 @@ struct [[nodiscard]] Event {
 
 template<std::size_t MaxPayload>
 class Receiver {
-    std::array<std::byte, MaxPayload> data_{};
+    std::array<std::uint8_t, MaxPayload> data_{};
     std::size_t size_{};
     std::uint8_t remaining_{};
     bool started_{}, zero_{}, dropping_{};
@@ -130,7 +130,7 @@ public:
         std::size_t used = 0;
         for (auto b : chunk) {
             ++used;
-            if (b == std::byte{}) {
+            if (b == 0) {
                 if (!started_) {
                     reset();
                     continue;
@@ -153,11 +153,11 @@ public:
                     continue;
                 }
                 // Only a following code confirms the preceding implicit zero.
-                data_[size_++] = std::byte{};
+                data_[size_++] = 0;
             }
             started_ = true;
-            remaining_ = std::to_integer<std::uint8_t>(b) - 1;
-            zero_ = b != std::byte{0xff};
+            remaining_ = b - 1;
+            zero_ = b != 0xff;
         }
         return {used, Status::NeedMore, {}};
     }

@@ -6,7 +6,7 @@ uses one 32-bit state, no lookup table, no allocation and no hardware peripheral
 ```cpp
 #include <crc/iso_hdlc.hpp>
 
-auto sum = crc::crc32IsoHdlc(bytes); // std::span<const std::byte>
+auto sum = crc::crc32IsoHdlc(bytes); // std::span<const std::uint8_t>
 crc::Crc32IsoHdlc running;
 running.update(bytes.first(split));
 auto prefix = running.value(); // non-destructive

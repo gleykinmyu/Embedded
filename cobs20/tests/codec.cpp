@@ -7,7 +7,7 @@
 
 namespace {
 using namespace cobs;
-using B = std::byte;
+using B = std::uint8_t;
 using Bytes = std::vector<B>;
 #define CHECK(expr)                                                                                \
     do {                                                                                           \
@@ -43,7 +43,7 @@ bool reference(Input body, Bytes& out) {
         else {
             if (previous != 255)
                 out.push_back(B{});
-            previous = std::to_integer<unsigned>(body[i]);
+            previous = body[i];
             next = i + previous;
         }
     }

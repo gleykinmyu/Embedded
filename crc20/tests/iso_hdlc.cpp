@@ -3,7 +3,7 @@
 #include <cstdlib>
 
 int main() {
-    using B = std::byte;
+    using B = std::uint8_t;
     constexpr std::array digits{B{0x31}, B{0x32}, B{0x33}, B{0x34}, B{0x35},
                                 B{0x36}, B{0x37}, B{0x38}, B{0x39}};
     static_assert(crc::crc32IsoHdlc({}) == 0);
