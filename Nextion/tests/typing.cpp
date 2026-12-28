@@ -95,6 +95,11 @@ int main() {
   check(combo.marker(), ComboMarker::Triangle, "cb.mode=1");
   REQUIRE(ticker.setScrollDirection(ScrollDirection::RightToLeft) == Error::Ok);
   check(ticker.direction(), ScrollDirection::RightToLeft, "st.dir=1");
+  for (int32_t y : {-32, -1, 0, 70, 102, 32767}) {
+    REQUIRE(slide.offset.write(y) == Error::Ok);
+    auto actual = app.get(slide.offset);
+    REQUIRE(actual && actual.value == y);
+  }
   REQUIRE(slide.setShowProgressBar(ShowProgressBar::Continuous) == Error::Ok);
   check(slide.progressMode(), ShowProgressBar::Continuous, "sl.left=2");
   REQUIRE(graph.clear(WaveChannel::Ch2) == Error::Ok);

@@ -316,7 +316,8 @@ template <size_t N, class S = Color> struct SlidingText : Text<N, S> {
   Descriptor<ShowProgressBar> progressMode() const {
     return {this->key(Attribute::Left)};
   }
-  Number<uint16_t> offset{this->port, this->key(Attribute::ValY)};
+  // The panel can return a negative val_y even when maxval_y is zero.
+  Number<int32_t> offset{this->port, this->key(Attribute::ValY)};
   Descriptor<uint16_t> maximum() { return {this->key(Attribute::MaxvalY)}; }
 };
 template <size_t N, class S = Color> struct ScrollText : Text<N, S> {

@@ -12,8 +12,8 @@ struct Recorder final : nex::ext::Port {
     return nex::Error::Ok;
   }
   void reject(nex::Error) override {}
-  uint16_t y = 0;
-  nex::Result<uint16_t> get(nex::Number<uint16_t>&) { return {y, nex::Error::Ok}; }
+  int32_t y = -32;
+  nex::Result<int32_t> get(nex::Number<int32_t>&) { return {y, nex::Error::Ok}; }
   nex::Result<uint16_t> get(nex::Descriptor<uint16_t>) { return {200, nex::Error::Ok}; }
 };
 
