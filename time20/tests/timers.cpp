@@ -1,12 +1,30 @@
 #include <timing/timeout.hpp>
 #include <timing/stopwatch.hpp>
 #include <timing/periodic_timer.hpp>
+#include <type_traits>
 
 using namespace timing;
 
 static_assert(sizeof(Timeout) == 4);
 static_assert(sizeof(Stopwatch) <= 8);
 static_assert(sizeof(PeriodicTimer) == 8);
+static_assert(!std::is_same_v<Timeout, TimeoutUs>);
+static_assert(!std::is_same_v<Stopwatch, StopwatchUs>);
+static_assert(!std::is_same_v<PeriodicTimer, PeriodicTimerUs>);
+static_assert(sizeof(TimeoutUs) == sizeof(Timeout));
+static_assert(sizeof(StopwatchUs) == sizeof(Stopwatch));
+static_assert(sizeof(PeriodicTimerUs) == sizeof(PeriodicTimer));
+static_assert(Timeout::unit == Unit::Milliseconds && TimeoutUs::unit == Unit::Microseconds);
+static_assert([] {
+    PeriodicTimerUs period;
+    StopwatchUs watch;
+    const auto start = UINT32_MAX - 3;
+    TimeoutUs deadline(start, 6);
+    watch.start(start);
+    period.start(start, 2);
+    return period.poll(2) == 3 && watch.elapsed(2) == 6 && deadline.remaining(1) == 1 &&
+           deadline.timedOut(2);
+}());
 
 constexpr bool checkBudget(std::uint32_t start, std::uint32_t duration) {
     Timeout timer;
