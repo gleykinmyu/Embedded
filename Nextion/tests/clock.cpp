@@ -46,6 +46,7 @@ void checkBackoff() {
   until([&] { return app.ready(); });
   auto s = app.statistics();
   REQUIRE(s.syncAttempts == 9 && !s.retryMs && s.peakRetryMs == 5000);
+  REQUIRE(s.bootSource == BootSource::Preamble && s.bootSyncValid && s.bootLinkValid);
   REQUIRE(s.startups == 1 && !s.readyFrames && !s.startupSyncMs);
   REQUIRE(!s.errors && !s.timeouts && !s.disconnects && !s.reconnects);
   panel.opened = false;
@@ -55,6 +56,11 @@ void checkBackoff() {
   panel.inject({0x88});
   until([&] { return app.ready(); });
   REQUIRE(app.statistics().reconnects == 1 && !app.statistics().retryMs);
+  auto ready = app.statistics();
+  REQUIRE(ready.bootSource == BootSource::Ready && ready.bootSyncValid && ready.bootLinkValid);
+  REQUIRE(!ready.startupSyncMs && !ready.startupLinkMs);
+  app.resetStatistics();
+  REQUIRE(app.statistics().bootSource == BootSource::None && !app.statistics().bootLinkValid);
   app.stop();
 }
 int main() {

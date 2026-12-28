@@ -22,6 +22,7 @@ struct Config {
   static constexpr bool reads = true, logging = false;
   static uint32_t now() { return os::now(); }
 };
+enum class BootSource : uint8_t { None, Preamble, Ready };
 struct Statistics {
   uint32_t completed = 0, errors = 0, losses = 0, reconnects = 0, timeouts = 0,
            rx = 0, heartbeats = 0;
@@ -35,6 +36,8 @@ struct Statistics {
            txBytes =
                0; // Normal protocol, excluding exclusive service payloads.
   uint32_t disconnects = 0, syncAttempts = 0, syncTimeouts = 0;
+  BootSource bootSource = BootSource::None;
+  bool bootSyncValid = false, bootLinkValid = false;
   uint32_t startups = 0, readyFrames = 0;
   uint32_t retryMs = 0, peakRetryMs = 0, startupSyncMs = 0, startupLinkMs = 0;
 };
@@ -284,6 +287,7 @@ class Application final : public ext::Port, public SystemApi<Application<C>> {
     bool reconnect = !online;
     stats.retryMs = 0;
     if (measuringBoot) {
+      stats.bootLinkValid = true;
       stats.startupLinkMs = now - startupAt;
       measuringBoot = false;
     }
@@ -342,6 +346,7 @@ class Application final : public ext::Port, public SystemApi<Application<C>> {
   }
   void beginSync(uint32_t now) {
     if (firstProbe) {
+      stats.bootSyncValid = true;
       stats.startupSyncMs = now - startupAt;
       firstProbe = false;
     }
@@ -414,10 +419,16 @@ class Application final : public ext::Port, public SystemApi<Application<C>> {
       if (startup) {
         ++stats.startups;
         startupPending = true;
-        startupAt = now;
-        measuringBoot = firstProbe = true;
       } else
         ++stats.readyFrames;
+      // READY can be the only frame. Keep the first timestamp for a pair.
+      if (startup || !measuringBoot) {
+        startupAt = now;
+        measuringBoot = firstProbe = true;
+        stats.bootSource = startup ? BootSource::Preamble : BootSource::Ready;
+        stats.bootSyncValid = stats.bootLinkValid = false;
+        stats.startupSyncMs = stats.startupLinkMs = 0;
+      }
       if (phase == Phase::Operation && active.expect == Ready) {
         complete(active, Error::Ok);
         phase = Phase::Idle;
@@ -1025,6 +1036,7 @@ public:
     os::Lock l(mutex);
     const auto delay = stats.retryMs;
     stats = {};
+    measuringBoot = firstProbe = false;
     lastFailure = {};
     stats.retryMs = stats.peakRetryMs = delay;
     fifo.peak = fifo.count;
