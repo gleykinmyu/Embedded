@@ -182,7 +182,7 @@ int main() {
     assert(other.init({"Device", "Device", 42, {1, 2, 3, 0}}, {}));
     assert(conflict.add(legacy, {.input = 100}));
     assert(!conflict.add(other, {}) && conflict.access().size() == 1);
-    using OldLabels = Bank<6, Holding<Text>>;
+    using OldLabels = Bank<6, Holding<Registers<32>>>; // map 2, one byte per word
     OldLabels oldLabels;
     StaticMap<OldLabels, WirenBoardBank> collision;
     assert(collision.add(oldLabels, {.holding = 12}));

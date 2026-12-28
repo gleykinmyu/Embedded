@@ -3,6 +3,7 @@
 #include "field.hpp"
 #include "register_access.hpp"
 #include <cassert>
+#include <string_view>
 #include <utility>
 
 namespace modbus {
@@ -50,6 +51,8 @@ consteval uint16_t offsetOf() {
 template<class T>
 constexpr bool validRegister() {
     using F = Raw<T>;
+    if constexpr (Utf8Field<F>)
+        return !event<T>;
     return (std::is_base_of_v<RegisterField<F::kWidth>, F> ||
             std::is_base_of_v<BlockField<F::kWidth>, F>) &&
            (!event<T> || (F::kPerItem && F::kWidth == 1));
@@ -171,7 +174,35 @@ public:
     }
 
     template<class F, class V>
-    void set(size_t i, const V& value) {
+    bool set(size_t i, const V& value) requires detail::Utf8Field<F> {
+        static_assert(detail::contains<F, H..., I...>);
+        if (i >= N)
+            return false;
+        std::string_view text;
+        if constexpr (std::is_array_v<V>) {
+            // An array need not be terminated. Strip only trailing zero padding.
+            size_t n = std::extent_v<V>;
+            while (n && !value[n - 1])
+                --n;
+            text = std::string_view(value, n);
+        } else if constexpr (std::is_pointer_v<V> || std::is_null_pointer_v<V>) {
+            if (!value)
+                return false;
+            const char* str = value;
+            size_t n = 0;
+            while (n < F::kBytes && str[n])
+                ++n;
+            if (str[n])
+                return false;
+            text = std::string_view(str, n);
+        } else {
+            text = std::string_view(value);
+        }
+        auto* dst = detail::contains<F, H...> ? holding_.data() : input_.data();
+        return F::encode(dst + wordIndex<F>(i), text.data(), text.size());
+    }
+    template<class F, class V>
+    void set(size_t i, const V& value) requires (!detail::Utf8Field<F>) {
         static_assert(has<F>());
         assert(i < limit<F>());
         if (i >= limit<F>())
@@ -186,7 +217,14 @@ public:
             store<F>(i, value);
     }
     template<class F, class V>
-    void set_and_mark(size_t i, const V& value) {
+    bool set_and_mark(size_t i, const V& value) requires detail::Utf8Field<F> {
+        if (!set<F>(i, value))
+            return false;
+        dirty_.mark(i);
+        return true;
+    }
+    template<class F, class V>
+    void set_and_mark(size_t i, const V& value) requires (!detail::Utf8Field<F>) {
         set<F>(i, value);
         if (i >= limit<F>())
             return;
@@ -242,6 +280,8 @@ public:
         if constexpr (kHoldingRegs)
             specs[p++] = {AreaType::Holding, uint16_t(a.holding), kHoldingRegs,
                           holding_.data(),   &sink<H...>,         this};
+        if constexpr ((detail::Utf8Field<H> || ...))
+            specs[0].writeWords = &writeHolding;
         if constexpr (kInputRegs)
             specs[p++] = {AreaType::Input, uint16_t(a.input), kInputRegs, input_.data()};
         if constexpr (kDiscreteBits)
@@ -259,6 +299,30 @@ public:
     }
 
 private:
+    // One aligned request replaces one text item. Reject crossing writes
+    // before touching memory, including writes starting in a numeric field.
+    static Result writeHolding(void* ctx, uint16_t off, uint16_t count, const uint16_t* src) {
+        auto* dst = static_cast<Bank*>(ctx)->holding_.data() + off;
+        Result result = Result::Ok;
+        auto handle = [&]<class F>() {
+            if constexpr (detail::Utf8Field<F>) {
+                constexpr auto first = offset<F>();
+                constexpr auto end = first + detail::fieldSpan<F>(N);
+                if (off < end && uint32_t(off) + count > first) {
+                    if (off < first || (off - first) % F::kWidth || count > F::kWidth)
+                        result = Result::IllegalAddress;
+                    else if (!F::replace(dst, src, count))
+                        result = Result::IllegalValue;
+                    return true;
+                }
+            }
+            return false;
+        };
+        if (!(handle.template operator()<H>() || ...))
+            std::memmove(dst, src, count * sizeof(uint16_t));
+        return result;
+    }
+
     static bool validBase(uint32_t base, uint16_t count) {
         return count ? base <= Addresses::none - count : base == kNoAddr;
     }

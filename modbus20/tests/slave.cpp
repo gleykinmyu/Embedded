@@ -81,6 +81,7 @@ int main() {
     Direction dir;
     Receiver rx;
     Slave slave(RtuTransport{uart, micros, &rx, &dir}, m, w, fastBus);
+    assert(!slave.begin({17, 0xf0000001UL}) && !slave.begin({17, 0xf0000000UL}));
     assert(!slave.begin({0}) && slave.begin({17, 0x0d005ca8, 10, 5000}));
     assert(!slave.begin({17}) && !m.add(info, {.input = 200}));
     tick = UINT32_MAX - 1000;
@@ -156,7 +157,7 @@ int main() {
     assert(basic.add(info, {.input = 0}));
     Slave<decltype(basic), decltype(w), NoFast, NoDiagnostics> simple({uart, micros, &rx, &dir},
                                                                       basic, w);
-    assert(simple.begin({17}));
+    assert(simple.begin({17, 0xf0000001UL}));
     rx.data = frame(poll);
     assert(simple.poll() == S::Ok && !simple.busy());
     rx.data = frame({17, 4, 0, 0, 0, 1});

@@ -8,12 +8,12 @@ struct MapVersion : U16 {};
 struct BootId : U32<> {};
 struct Enabled : U16 {};
 struct Color : U16 {};
-struct Text : Registers<32> {};
+struct Text : Utf8String<32> {};
 struct Clicks : U16 {};
 struct Pressed : Bit {};
 
 inline constexpr unsigned count = 6;
-inline constexpr uint16_t version = 4;
+inline constexpr uint16_t version = 5;
 inline constexpr auto codes = WirenBoardBank::rates;
 using Info = Bank<1, Holding<>, Input<MapVersion, BootId>>;
 using Buttons =
@@ -35,7 +35,7 @@ struct Model {
         if (std::find(codes.begin(), codes.end(), initial) == codes.end())
             return false;
         info.set<MapVersion>(0, version);
-        if (!service.init({"LVGL Panel", "LVGLPanelTeaching-r5", 0x0d005ca8, {0, 1, 0, -1}, "test"},
+        if (!service.init({"LVGL Panel", "LVGLPanelTeaching-r6", 0x0d005ca8, {0, 1, 0, -1}, "test"},
                           {initial, 0, 2, 17}))
             return false;
         return map.add(info, infoBase) && map.add(buttons, buttonBase) &&

@@ -78,6 +78,16 @@ void discovery() {
     printf("discovery: 64 slaves, 6 baud rates, 2 modes, %u rounds, 0 collisions\n", rounds);
 }
 void edges() {
+    for (uint8_t fc : {0x46, 0x60}) {
+        // The highest unscanned key must beat the lowest completion key.
+        VirtualBus boundary;
+        boundary.add(1, 0);
+        boundary.add(2, 0xefffffffUL);
+        assert(boundary.broadcast(frame({253, fc, 1}), 10).at(7) == 1);
+        assert(boundary.broadcast(frame({253, fc, 2}), 10).at(7) == 2);
+        assert(boundary.broadcast(frame({253, fc, 2}), 10).at(2) == 4);
+        assert(!boundary.collisions);
+    }
     for (unsigned bit = 0; bit < 32; ++bit) {
         VirtualBus bus;
         bus.add(1, 0);

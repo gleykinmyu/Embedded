@@ -6,7 +6,7 @@
 using namespace modbus;
 struct Enabled : U16 {};
 struct Color : U16 {};
-struct Label : Registers<32> {};
+struct Label : Utf8String<32> {};
 struct Clicks : U16 {};
 struct Pressed : Bit {};
 using Buttons =
@@ -29,6 +29,8 @@ static uint32_t micros() noexcept {
 
 int main() {
     Buttons buttons;
+    if (!buttons.set<Label>(0, "Start"))
+        return 7;
     Map registers;
     if (!registers.add(buttons, {.holding = 0, .input = 100, .discrete = 0}))
         return 1;

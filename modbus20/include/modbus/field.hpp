@@ -1,4 +1,5 @@
 #pragma once
+#include "utf8.hpp"
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -34,6 +35,12 @@ struct I16 : RegisterField<1> {};
 enum class WordOrder { HighFirst, LowFirst };
 
 namespace detail {
+template<class F>
+concept Utf8Field = requires {
+    F::kBytes;
+    requires std::is_base_of_v<Utf8String<F::kBytes>, F>;
+};
+
 template<class T, WordOrder O>
 struct DoubleWord : RegisterField<2> {
     using Value = T;
@@ -100,7 +107,9 @@ inline constexpr bool bits = std::is_base_of_v<BitField, T>;
 
 template<class F>
 auto read(const uint16_t* data) {
-    if constexpr (std::is_base_of_v<I16, F>) {
+    if constexpr (Utf8Field<F>) {
+        return F::decode(data);
+    } else if constexpr (std::is_base_of_v<I16, F>) {
         return std::bit_cast<std::int16_t>(data[0]);
     } else if constexpr (TypedWordPair<F>) {
         constexpr size_t high = F::order == WordOrder::HighFirst ? 0 : 1;

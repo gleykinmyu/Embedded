@@ -1,12 +1,13 @@
-# Experimental WirenBoardBank
+# WirenBoardBank
 
 [Panel layout](panel.hpp) · [Service bank](../../include/modbus/wirenboard.hpp) · [RTU integration test](../../tests/wirenboard.cpp)
 
-This optional C++20 component extends the Hardware Preview in a separate branch.
+This optional C++20 component ships with modbus20 v0.2.0 Hardware Preview.
 It follows the [WB common register table](https://wiki.wirenboard.com/wiki/Common_Modbus_Registers)
 and [version encoding](https://wiki.wirenboard.com/wiki/Modbus-hardware-version).
 Use the actual identity, build string, firmware version and unique serial of your device.
-Values in the panel example are fixtures.
+Values in the panel example are fixtures. For Fast discovery, assign serial
+numbers below `0xF0000000` with unique low 28 bits across the bus.
 
 | Range | Access | Representation |
 |---|---|---|
@@ -21,8 +22,13 @@ Values in the panel example are fixtures.
 
 No reboot, update, LED, response-delay, gap-read or analogue control is emulated.
 The bank reserves seven disjoint areas in one registration. The example moves
-press counters to IR500–505 and text to HR1000–1191. Do not use a map 2 or 3
-template with this layout. Verify IR0 equals 4 before any writes.
+press counters to IR500–505 and text to HR1000–1095. Each label occupies 16
+registers (32 UTF-8 bytes, high byte first, WB `string8`). The six start addresses
+are 1000, 1016, 1032, 1048, 1064 and 1080. For the external r6 panel fixture,
+verify IR0 equals 5 and IR290–301 contains `LVGLPanelTeaching-r6` before writes.
+Earlier maps can alias a label with HR110 or use a different label stride.
+The bank replaces a complete `Utf8String` on each aligned write and clears
+unused words. Numeric fields retain ordinary partial register writes.
 
 ```cpp
 #include <modbus/wirenboard.hpp>
@@ -30,7 +36,7 @@ using namespace modbus;
 WirenBoardBank service;
 StaticMap<WirenBoardBank> map;
 bool setupService() {
-    return service.init({"Lab panel", "Panel-r5", 0x0d000011, {1,2,3,-1}},
+    return service.init({"Lab panel", "Lab-panel-v1", 0x0d000011, {1,2,3,-1}},
                         {.baud=1152, .parity=0, .stops=2, .address=17})
         && map.add(service, {});
 }
@@ -40,6 +46,9 @@ Open the UART with service.settings().config(). Use the same baud and
 service.settings().bits() for FastModbus. Pass the address and service.serialNumber()
 to Slave::begin. Size the TX timeout for the slowest supported rate. A full
 256-byte frame at 1200 baud and 12 bits per character takes 2.56 seconds.
+The accepted HR110 codes are 12, 24, 48, 96, 192, 384, 576 and 1152.
+HR128 accepts addresses 1 through 247. Supply elapsed seconds through
+`service.setUptime(seconds)` before dispatching a request.
 
 Keep all service operations on the bus owner. FC06 and FC16 validate the entire
 write and stage it. Reads continue to show the applied configuration. After the

@@ -124,6 +124,11 @@ public:
         : link(t), map(m), workspace(w), ext(&f) {}
     ~Slave() { cancel(); }
     bool begin(Config config) {
+        // Scanned nodes use the 0xf....... key range. On a shared line
+        // the remaining 28 bits must also be unique among participants.
+        if constexpr (enabled)
+            if (config.serialNumber >= 0xf0000000UL)
+                return false;
         if (backend || !link.valid() || !config.address || config.address > 247 ||
             !config.txTimeoutUs || config.txTimeoutUs > timing::TimeoutUs::kMaxDuration ||
             config.turnaroundUs >= config.txTimeoutUs || !map.freeze())

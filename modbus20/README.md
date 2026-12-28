@@ -1,16 +1,45 @@
-# modbus20 v0.1.0 Hardware Preview
+# modbus20 v0.2.0 Hardware Preview
 
-Pin Embedded at `modbus20-v0.1.0` to reproduce this preview. The version applies
+Pin Embedded at `modbus20-v0.2.0` to reproduce this preview. The version applies
 to the Modbus module. Its API may change as more hardware is tested.
 See the [release notes and hardware checklist](RELEASE.md) for measured results
 and limits of each target.
 
-Branch addition after v0.1.0 — [experimental WirenBoardBank](examples/wb/README.md).
-The published tag retains the original API and examples.
-
 A single RTU slave serves standard requests and optional Wiren Board Fast Modbus
 on one serial line. The C++20 model, transport and tests use the existing Embedded
 headers. The protocol and arbitration subset also builds with AVR-GCC in C++14.
+
+The optional [WirenBoardBank](examples/wb/README.md) adds a device identity,
+uptime and staged serial settings. It requires a completion step on the bus
+owner after each request that stages a change. Existing slave applications
+can keep their maps unchanged if they omit the service bank.
+
+## UTF-8 fields
+
+```cpp
+#include <modbus/bank.hpp>
+struct Caption : modbus::Utf8String<32> {};
+modbus::Bank<6, modbus::Holding<Caption>> buttons;
+bool ok = buttons.set<Caption>(0, "Кнопка 1");
+auto snapshot = buttons.get<Caption>(0);
+// snapshot.c_str() is valid for the lifetime of snapshot.
+```
+
+Capacity is in bytes. A field takes ceil(bytes / 2) words per item, high byte
+first. Input and Holding support text. Text cannot be an event source.
+Use `char` arrays, null-terminated strings or `std::string_view`. Arrays may
+fill the entire field and may have trailing zero padding. Use a view when
+the source pointer refers to a buffer with a known length and no terminator.
+The caller owns locking as for other fields. `set` and `set_and_mark` return
+false for malformed UTF-8, embedded NUL or excess length and preserve the old
+value. An incoming write must start at the first word of one item. A short
+write replaces it and clears the remaining words. Invalid UTF-8 or nonzero
+bytes after padding return exception 03. Crossing fields or starting in the
+middle returns 02. Use an all-zero word to clear a string.
+
+[Standalone example](examples/utf8_small.cpp) uses only the C++11 field
+header on AVR. Bank integration requires C++20. Encoding and validation use
+constant scratch space. A decoded snapshot owns capacity + 1 bytes.
 
 ## Build
 
@@ -22,9 +51,16 @@ cmake --build build/modbus20 --config Release
 ctest --test-dir build/modbus20 -C Release --output-on-failure
 ```
 
-The root build includes these tests with `EMBEDDED_HOST_TESTS=ON`. Applications
-can use `add_subdirectory(Embedded EXCLUDE_FROM_ALL)` and
-`target_link_libraries(controller PRIVATE modbus20)`. CMake builds the pinned
+The root build includes these tests with `EMBEDDED_HOST_TESTS=ON`. To use the
+module from an application with an existing `controller` target, check out the
+tagged repository under `Embedded/` and add the following to CMakeLists.txt.
+
+```cmake
+add_subdirectory(Embedded EXCLUDE_FROM_ALL)
+target_link_libraries(controller PRIVATE modbus20)
+```
+
+CMake builds the pinned
 [upstream nanoMODBUS](https://github.com/debevv/nanoMODBUS/tree/91b5ebcfd83b66b2c9ee4f228aba6c8e77f56103)
 sources in [third_party](../third_party/nanoMODBUS) with the client disabled.
 Keep the same preprocessor switches for C and C++ translation units.
@@ -64,7 +100,14 @@ void pressed(size_t i) {
 }
 ```
 
-Use unique addresses and serial numbers. For ordinary RTU, omit the fourth
+Use a unique address for each slave. For Fast Modbus, `Slave::begin` requires
+`serialNumber < 0xF0000000`. Discovery reserves the upper range for devices
+already found. On one bus, the low 28 bits of each serial number must also
+be unique. Check this when assigning identities, since a slave cannot detect
+other devices' keys at startup. Direct users of `fast::Device` must enforce
+both rules themselves.
+
+Ordinary RTU has no serial-number constraint. Omit the fourth
 constructor argument, omit Event annotations to save model memory and call
 `slave.begin({.address=17})`. The default NanoBackend is constructed in-place.
 The supported standard functions are 01–06, 15 and 16. Broadcast writes at address
@@ -138,7 +181,8 @@ After begin succeeds, protocol() exposes the backend counters.
 
 ## Verification
 
-The host suite checks typed fields, locking, atomic registration and writes, address
+The host suite checks UTF-8 validation and replacement, staged UART and address
+changes, typed fields, locking, atomic registration and writes, address
 limits, partial TX and deferred RX switching, alternating standard and Fast traffic,
 malformed frames, ACK and virtual arbitration among 64 devices. Virtual timing does
 not validate electrical behavior or worst-case interrupt latency.

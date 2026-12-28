@@ -4,6 +4,8 @@ This standalone AVR-GCC example uses the same `modbus::NanoCore`, `modbus::fast:
 `ArbitrationEngine` and `timing::TimeoutUs` as the host tests. It targets C++14 with
 avr-libc and binds a single register directly to nanoMODBUS. The C++20 model, serial
 driver and generic slave façade are outside this profile.
+For Fast discovery, assign serial numbers below `0xF0000000` with distinct
+low 28 bits on this bus. This example uses the low-level device directly.
 
 ## Build and inspect
 
@@ -19,6 +21,11 @@ and writes to `modbus20-avr` in the temporary directory. The second shows how to
 both paths. The script builds the upstream C library and C++ application with matching
 feature macros, links `slave.elf`, prints `avr-size`, and produces `slave.hex`,
 `slave.map` and per-function stack usage files. It does not flash hardware.
+
+With `avr-gcc`, `avr-g++` and `avr-size` on PATH, run
+`bash .github/scripts/modbus-cross.sh avr` from the repository root to
+link both the slave and a separate [C++11 UTF-8 example](../utf8_small.cpp).
+The two ELF files are under `build/modbus-cross/avr`.
 
 ## Board profile
 

@@ -22,6 +22,12 @@ with the GNU ld READONLY output section attribute. The linker script targets the
 F407VG flash base at 0x08000000, 1 MiB of flash and 128 KiB of contiguous SRAM.
 It reserves at least 4 KiB of address space for the stack and leaves CCM unused.
 
+For the CI build, put the Arm GNU tools on PATH and set `CMSIS_CORE` to
+the CMSIS Core include directory and `CMSIS_DEVICE` to the STM32F4 device
+repository root. Run `bash .github/scripts/modbus-cross.sh stm32` from the
+Embedded root. It links the slave and compiles the UTF-8 bank test separately.
+The outputs are under `build/modbus-cross/stm32`.
+
 ## Hardware and data
 
 Use a cold reset with VDD 3.3 V. The example assumes the HSI clock at reset, sets
@@ -36,6 +42,8 @@ counter. USART2 runs at 115200 baud with 8 data bits, no parity and 2 stop bits.
 | PA0 | Active-high Discovery user button, 20 ms debounce |
 
 Slave address 17 and example serial number `0x0d000012` must be unique on the bus.
+For Fast discovery, keep serial numbers below `0xF0000000` and assign unique
+low 28 bits per device.
 Discrete Input 0 holds the current button state. Input Register 100 counts debounced
 presses modulo 65536. Both support ordinary reads and WB Fast Modbus subscriptions.
 

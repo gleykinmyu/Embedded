@@ -28,7 +28,7 @@ jobs:
       - name: Build and run portable tests
         run: |
           cmake -S . -B build/host -DEMBEDDED_HOST_TESTS=ON -DEMBEDDED_ETL_INCLUDE="$PWD/build/etl/include"
-          for module in host mem20 time20 motion20 serial20 Nextion; do
+          for module in host mem20 time20 motion20 serial20 Nextion modbus20; do
             if [ "$module" != host ]; then
               cmake -S "$module" -B "build/$module"
             fi
@@ -81,6 +81,20 @@ jobs:
             ctest --test-dir $build --output-on-failure --no-tests=error
           }
 
+  atmega328p:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install AVR embedded toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-avr avr-libc
+      - name: Link ATmega328P Modbus slave and standalone UTF-8 example
+        run: bash .github/scripts/modbus-cross.sh avr
+
   stm32f407:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -122,7 +136,9 @@ jobs:
       - name: Install Arm embedded toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-dev
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-dev libstdc++-arm-none-eabi-newlib
+      - name: Link STM32F407VG Modbus slave and compile UTF-8 Bank tests
+        run: bash .github/scripts/modbus-cross.sh stm32
       - name: Compile and link STM32 HAL and FreeRTOS checks
         run: |
           cmake -S tests/arm -B build/arm \
