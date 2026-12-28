@@ -245,6 +245,7 @@ void printRxLine(const RxFrame& wire, const Message& parsed) noexcept {
         } else if constexpr (std::is_same_v<T, msg::evTouch>) {
             NEX_DBG_TRACE_RX("RX msg evTouch page=%u comp=%u %s", static_cast<unsigned>(m.route.page),
                 static_cast<unsigned>(m.route.comp),
+                m.state == TouchState::LongPress ? "LongPress" :
                 m.state == TouchState::Press ? "Press" : "Release");
         } else if constexpr (std::is_same_v<T, msg::evTouchXY>) {
             NEX_DBG_TRACE_RX("RX msg evTouchXY mode=0x%02X x=%u y=%u %s",
@@ -352,6 +353,8 @@ bool Get::serialize(TxFrame& tx) const noexcept {
 
 bool Component::serialize(TxFrame& tx) const noexcept {
     _status = Status::OK;
+    if (_kind == Kind::Click && _arg.arg01 > 1u)
+        return fail(Status::InvalidFields);
     const CompRef target{_page, _comp};
     if (_kind == Kind::Refresh) {
         if (!printLiteral(tx, nis::verb::ref) || !printSpace(tx))

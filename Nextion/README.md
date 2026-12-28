@@ -1,6 +1,6 @@
-# Nextion 1.0.0-rc6 with Embedded C++20
+# Nextion 1.0.0-rc7 with Embedded C++20
 
-[Changes since RC5 and RAM sizing](docs/API-NEXT.ru.md)
+[LongPress in RC7](#длительное-нажатие) · [RC6 migration and RAM sizing](docs/API-NEXT.ru.md)
 
 [RC5 migration and measurements](docs/RC5.ru.md)
 
@@ -67,3 +67,40 @@ use a simulation build with a 168 MHz SysTick input even if RCC reports HSI.
 Keep the hardware clock configuration separate.
 
 [Пример SlidingLog на основе SlidingText и mem20](examples/sliding_log/)
+
+### Длительное нажатие
+
+Для HMI с расширением события компонента включите настройку в конфигурации приложения.
+
+```cpp
+struct PanelConfig : nex::Config {
+  static constexpr bool extendedTouch = true;
+};
+```
+
+По умолчанию парсер принимает только Release (0) и Press (1). В расширенном
+режиме для 0x65 разрешён также LongPress (2). Координаты 0x67/0x68 и команда
+`click` по-прежнему принимают только 0/1. Поддержка требуется с обеих сторон.
+Обычный HMI самостоятельно LongPress не формирует.
+
+В Suite43 на странице 05 Touch Capture запускает таймер на 800 мс.
+Отключите автоматическую отправку ID для обоих событий управляемой кнопки.
+При коротком касании HMI отправляет Press → Release, при удержании Press →
+LongPress ровно один раз. После LongPress отпускание не вызывает Release.
+Порог задаёт HMI. На смене страницы отменяйте таймер. На потере связи
+сбрасывайте локальное состояние подсветки и незавершённых действий.
+
+```cpp
+void onEvent(const nex::Event& e) override {
+  if (button.pressed(e))     highlight();
+  if (button.released(e))    selectGroup();
+  if (button.longPressed(e)) openSettings();
+}
+```
+
+В обработчике с готовой маршрутизацией доступны `e.isPress()`, `e.isRelease()`
+и `e.isLongPress()`. Смысл Release как короткого действия зависит от HMI.
+Не считайте любое событие, отличное от Press, отпусканием.
+
+TODO: при появлении задачи автоповтора согласовать отдельный LongRelease
+и отмену жеста. Сейчас физический момент отпускания после LongPress по 0x65 неизвестен.

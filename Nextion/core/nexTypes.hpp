@@ -172,10 +172,11 @@ enum class NumFormat : uint8_t {
     Hex      = 2,
 };
 
-/** Код нажатия/отпускания в touch-событиях и UART `click` (0 / 1). */
+/** LongPress is an opt-in 0x65 extension. Coordinates and click use 0/1 only. */
 enum class TouchState : uint8_t {
     Release = 0x00,
     Press   = 0x01,
+    LongPress = 0x02,
 };
 
 // --- NIS: протокол / система ---------------------------------------------------

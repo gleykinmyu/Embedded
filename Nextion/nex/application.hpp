@@ -6,6 +6,7 @@
 namespace nex {
 using Mode = BkCmd;
 struct Config {
+  static constexpr bool extendedTouch = false;
   using Service = void;
   static constexpr Mode mode = Mode::Always;
   static constexpr int firstPwmPin = 4; // Enhanced. Set to 6 for Intelligent.
@@ -44,6 +45,7 @@ struct Statistics {
 struct Event {
   EventKind kind = EventKind::None;
   bool isPress() const { return isTouch(TouchState::Press); }
+  bool isLongPress() const { return isTouch(TouchState::LongPress); }
   bool isRelease() const { return isTouch(TouchState::Release); }
   uint8_t page = Global, component = 0, length = 0;
   uint8_t bytes[RxFrame::MAX_PAYLOAD]{};
@@ -63,13 +65,14 @@ struct Event {
       raw = bytes[length - 1];
     else
       return {};
-    if (raw > uint8_t(TouchState::Press))
+    if (raw > uint8_t(kind == EventKind::Touch ? TouchState::LongPress
+                                               : TouchState::Press))
       return {};
     return static_cast<TouchState>(raw);
   }
   bool isTouch(TouchState state) const {
     return kind == EventKind::Touch && length == 1 &&
-           bytes[0] <= uint8_t(TouchState::Press) && bytes[0] == uint8_t(state);
+           touchState() == state;
   }
 };
 struct Ui {
@@ -684,7 +687,7 @@ class Application final : public ext::Port, public SystemApi<Application<C>> {
         if (!rx.count)
           break;
         ++stats.rxBytes;
-        if (parser.appendByte(b))
+        if (parser.appendByte(b, C::extendedTouch))
           frame(parser.frame, now);
         if (parser.takeError() != RxFramer::Error::None)
           parser.reset();
@@ -752,7 +755,7 @@ class Application final : public ext::Port, public SystemApi<Application<C>> {
       if (!rx.count)
         break;
       ++stats.rxBytes;
-      if (parser.appendByte(b))
+      if (parser.appendByte(b, C::extendedTouch))
         frame(parser.frame, now);
       if (phase == Phase::Retry || phase == Phase::Binary ||
           phase == Phase::Quarantine)
