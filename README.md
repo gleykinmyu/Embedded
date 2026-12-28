@@ -24,6 +24,7 @@ target_link_libraries(controller PRIVATE motion20 Nextion::Nextion)
 | task20 | [Queues, events and backend setup](task20/README.md). Select `TASK20_DESKTOP` or `TASK20_FREERTOS`. |
 | motion20 | Motion model and fixed-speed calculations |
 | serial20 | Serial ports, buffers and simulator |
+| modbus20 | [RTU slave, typed register banks and optional Fast Modbus](modbus20/README.md) · [v0.1.0 Hardware Preview](modbus20/RELEASE.md) |
 | w25q16 | [Portable W25Q16JV driver](drivers/w25q16/README.md) |
 | stm32f4_io | [Optional STM32F4 GPIO and polling SPI](platform/stm32f4/README.md), requires application-supplied Cube HAL |
 | Nextion::Nextion | UART events, typed requests and transfer services |
