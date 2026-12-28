@@ -1,7 +1,7 @@
 // Built inside an exported standalone project by tests/rtos_lifecycle.py.
 #include "board.hpp"
-#include <v1/components.hpp>
-using namespace nex::v1;
+#include <nex/components.hpp>
+using namespace nex;
 board::Serial uart;
 extern "C" void USART2_IRQHandler() { uart.interrupt(); }
 struct Profile : Config {

@@ -1,12 +1,12 @@
 #include "panel.hpp"
-#include "v1/components.hpp"
-using namespace nex::v1;
+#include "nex/components.hpp"
+using namespace nex;
 enum class Page : uint8_t { Main = 4, Settings = 6 };
 enum class Control : uint8_t { Reset = 2 };
-template <> struct nex::v1::IdTag<Page> {
+template <> struct nex::IdTag<Page> {
   using type = PageTag;
 };
-template <> struct nex::v1::IdTag<Control> {
+template <> struct nex::IdTag<Control> {
   using type = ComponentTag;
 };
 static_assert(sizeof(PageId) == 1 && sizeof(ComponentId) == 1);
@@ -46,7 +46,7 @@ int main() {
   SlidingText<16> slide(app, "sl", Page::Main);
   Waveform graph(app, "w", Page::Main, 5);
   REQUIRE(std::string(reset.key(Attribute::Foreground).property) == "pco");
-  REQUIRE(!Wire{}.path(reset.key(Attribute::Count)).valid);
+  REQUIRE(!ext::Wire{}.path(reset.key(Attribute::Count)).valid);
   Event e{EventKind::Touch, 4, 2, 1};
   REQUIRE(reset.released(e) && e.touchState() == TouchState::Release);
   e.bytes[0] = 1;
@@ -95,6 +95,11 @@ int main() {
   check(combo.marker(), ComboMarker::Triangle, "cb.mode=1");
   REQUIRE(ticker.setScrollDirection(ScrollDirection::RightToLeft) == Error::Ok);
   check(ticker.direction(), ScrollDirection::RightToLeft, "st.dir=1");
+  for (int32_t y : {-32, -1, 0, 70, 102, 32767}) {
+    REQUIRE(slide.offset.write(y) == Error::Ok);
+    auto actual = app.get(slide.offset);
+    REQUIRE(actual && actual.value == y);
+  }
   REQUIRE(slide.setShowProgressBar(ShowProgressBar::Continuous) == Error::Ok);
   check(slide.progressMode(), ShowProgressBar::Continuous, "sl.left=2");
   REQUIRE(graph.clear(WaveChannel::Ch2) == Error::Ok);

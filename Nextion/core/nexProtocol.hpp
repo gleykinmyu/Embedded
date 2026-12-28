@@ -34,7 +34,8 @@ namespace nex {
      * `length` — только полезная нагрузка (`serialize` ≤ `MAX_PAYLOAD`); `TxFramer` дописывает `0xFF×3`.
      */
     struct TxFrame {
-        static constexpr uint16_t MAX_PAYLOAD = 160; //TODO сделать настраиваемым
+        static_assert(NEX_TX_MAX_PAYLOAD >= 64 && NEX_TX_MAX_PAYLOAD <= 65532);
+        static constexpr uint16_t MAX_PAYLOAD = NEX_TX_MAX_PAYLOAD;
         uint8_t payload[MAX_PAYLOAD + Physical::TERM_COUNT]{};
         uint16_t length = 0;
     };

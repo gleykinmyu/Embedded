@@ -1,6 +1,6 @@
-#include "v1/binding.hpp"
+#include "nex/binding.hpp"
 #include "panel.hpp"
-using namespace nex::v1;
+using namespace nex;
 struct Profile : Config {
   static constexpr unsigned refreshMs = 15;
 };

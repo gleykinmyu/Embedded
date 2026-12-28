@@ -1,6 +1,6 @@
 #include "panel.hpp"
-#include "v1/application.hpp"
-using namespace nex::v1;
+#include "nex/application.hpp"
+using namespace nex;
 struct Test : Config {
   static constexpr unsigned fifo = 1, events = 2, timeoutMs = 300, stallMs = 150,
                             retryMs = 8, heartbeatMs = 0, refreshMs = 10;
@@ -233,6 +233,7 @@ void startupEvents() {
   p.inject({0x88});
   until([&] { return app.statistics().reconnects == 1 && ui.boots == 2; });
   auto pair = app.statistics();
+  REQUIRE(pair.bootSource == BootSource::Preamble && pair.bootLinkValid);
   REQUIRE(pair.disconnects == 1 && pair.startups == 2 && pair.readyFrames == 2);
   REQUIRE(!pair.errors && !pair.timeouts);
   p.silent = true;
@@ -243,6 +244,7 @@ void startupEvents() {
   p.inject({0x88});
   until([&] { return app.statistics().reconnects == 2; });
   auto restored = app.statistics();
+  REQUIRE(restored.bootSource == BootSource::Preamble && restored.bootLinkValid);
   REQUIRE(restored.disconnects == 2 && restored.readyFrames == 3);
   REQUIRE(!restored.errors && !restored.timeouts && restored.syncAttempts >= 5);
   p.inject({0x88});

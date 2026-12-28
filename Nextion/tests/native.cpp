@@ -50,7 +50,7 @@ private:
 
 void checkQueue() {
     using Queue = nex::detail::TransactionQueue;
-    constexpr nex::Route route{2, 5};
+    constexpr nex::WireRoute route{2, 5};
     unsigned destructions = 0;
     {
         Queue queue;
@@ -133,7 +133,7 @@ void checkStandardFrames() {
     receive({0, 0, 0, 0xff, 0xff, 0xff});
     CHECK(std::get<nex::msg::evSystem>(message).code == nex::msg::evSystem::Code::StartupPreamble);
     receive({0x65, 2, 5, 1, 0xff, 0xff, 0xff});
-    CHECK(std::get<nex::msg::evTouch>(message).route == nex::Route(2, 5));
+    CHECK(std::get<nex::msg::evTouch>(message).route == nex::WireRoute(2, 5));
     receive({0x66, 0xff, 0xff, 0xff, 0xff});
     CHECK(std::get<nex::msg::evPage>(message).page == 0xff);
     for (uint8_t mode : {0x67u, 0x68u}) {
@@ -295,22 +295,22 @@ public:
     unsigned responses = 0;
     std::string stringResponse;
     nex::msg::evUser lastGlobal{};
-    nex::Route lastBadRoute{};
+    nex::WireRoute lastBadRoute{};
 
     void onUserEvent(const nex::msg::evUser& e) noexcept override {
         lastGlobal = e;
         ++globalEvents;
     }
-    void onUnknownUserRoute(nex::Route route) noexcept override {
+    void onUnknownUserRoute(nex::WireRoute route) noexcept override {
         ++badRoutes;
         lastBadRoute = route;
     }
-    void onResponse(const nex::msg::getNumeric& value, nex::Route route, uint8_t tag) noexcept override {
-        CHECK(value.value == 100 && route == nex::Route(0, 1) && tag == 5);
+    void onResponse(const nex::msg::getNumeric& value, nex::WireRoute route, uint8_t tag) noexcept override {
+        CHECK(value.value == 100 && route == nex::WireRoute(0, 1) && tag == 5);
         ++responses;
     }
-    void onResponse(const nex::msg::getString& value, nex::Route route, uint8_t tag) noexcept override {
-        CHECK(route == nex::Route(0, 1) && tag == static_cast<uint8_t>(nex::attr::Id::Txt));
+    void onResponse(const nex::msg::getString& value, nex::WireRoute route, uint8_t tag) noexcept override {
+        CHECK(route == nex::WireRoute(0, 1) && tag == static_cast<uint8_t>(nex::attr::Id::Txt));
         stringResponse.assign(value.chars, value.length);
     }
 };
@@ -338,7 +338,7 @@ void checkUserEvents() {
     app.update();
     CHECK(app.responses == 1);
     const auto& event = app.page.component.last;
-    CHECK(event.route == nex::Route(0, 1) && event.length == (fitsBinarySample ? 4 : 1));
+    CHECK(event.route == nex::WireRoute(0, 1) && event.length == (fitsBinarySample ? 4 : 1));
     nex::UserEventReader bytes(event);
     if (fitsBinarySample) {
         uint32_t word = 0;
@@ -353,7 +353,7 @@ void checkUserEvents() {
 
     stream.rx = {0xa1, 2, 0, 99, 0xff, 0xff, 0xff, 0xa1, 2, 1, 0, 0xff, 0xff, 0xff};
     app.update();
-    CHECK(app.badRoutes == 2 && app.lastBadRoute == nex::Route(1, 0));
+    CHECK(app.badRoutes == 2 && app.lastBadRoute == nex::WireRoute(1, 0));
 
     for (uint8_t length : {0u, 1u}) {
         stream.rx = {0xa1, length};
@@ -385,10 +385,10 @@ void checkTypedGetOrder() {
     nex::FullApplication app(stream, {320, 240}, {clockMs, 20});
     MockStream anotherStream;
     nex::FullApplication another(anotherStream, {320, 240}, {clockMs, 20});
-    CHECK(!another.get(app.sys[0]));
+    CHECK(!another.requestRead(app.sys[0]));
 
     app.sys[0] = 100;
-    CHECK(app.get(app.sys[0]));
+    CHECK(app.requestRead(app.sys[0]));
     app.sys[0] = 200;
     stream.writeBudget = 128;
     app.update();
@@ -429,7 +429,7 @@ public:
                 stream_.rx.insert(stream_.rx.end(), {0xa0, 1, static_cast<uint8_t>(i + 2),
                     0xff, 0xff, 0xff});
             stream_.writeBudget = 9;
-            CHECK(get(sys[0]));
+            CHECK(requestRead(sys[0]));
             CHECK(eventValues.size() == 1 && e.data[0] == 1);
             CHECK(currentPage() == 1);
         }
@@ -482,7 +482,7 @@ public:
     std::vector<Result> results;
     std::vector<int32_t> responses;
     void onCompletion(const Completion& c) noexcept override { results.push_back(c.result); }
-    void onResponse(const nex::msg::getNumeric& response, nex::Route route, uint8_t tag) noexcept override {
+    void onResponse(const nex::msg::getNumeric& response, nex::WireRoute route, uint8_t tag) noexcept override {
         Application::onResponse(response, route, tag);
         responses.push_back(response.value);
     }
@@ -498,15 +498,15 @@ void checkRecovery() {
     stream.writeBudget = 512;
     CompletionTestApp app(stream);
 
-    CHECK(app.get(app.sys[0]));
-    CHECK(app.get(app.sys[1]));
+    CHECK(app.requestRead(app.sys[0]));
+    CHECK(app.requestRead(app.sys[1]));
     app.sys[2] = 42;
     app.update();
     ticks += 20;
     app.update();
     CHECK(app.results == (std::vector<Result>{Result::Timeout}));
     CHECK(app.lastError().isAppError());
-    CHECK(!app.get(app.sys[0]));
+    CHECK(!app.requestRead(app.sys[0]));
     stream.rx = {0x71, 99, 0, 0, 0, 0xff, 0xff, 0xff, 0x71, 99, 0, 0, 0, 0xff, 0xff, 0xff};
     app.update();
     app.update();
@@ -515,7 +515,7 @@ void checkRecovery() {
     CHECK(app.lastError().isAppError());
     CHECK(app.resumeReadsAfterSync());
 
-    CHECK(app.get(app.sys[0]));
+    CHECK(app.requestRead(app.sys[0]));
     app.update();
     ticks += 20;
     stream.rx = {0x71, 7, 0, 0, 0, 0xff, 0xff, 0xff, 0x71, 7, 0, 0, 0, 0xff, 0xff, 0xff};
@@ -564,7 +564,7 @@ void checkUncorrelatedAcknowledgement() {
     app.update();
     CHECK(app.results == (std::vector<Result>{Result::Sent, Result::Sent}));
 
-    CHECK(app.get(app.sys[1]));
+    CHECK(app.requestRead(app.sys[1]));
     stream.rx = {0x1a, 0xff, 0xff, 0xff, 0x71, 10, 0, 0, 0, 0xff, 0xff, 0xff};
     app.update();
     CHECK(app.results.back() == Result::Success && app.lastError().status ==
@@ -607,21 +607,21 @@ void checkRequestSession() {
     MockStream stream;
     stream.writeBudget = 128;
     EventTestApp app(stream);
-    CHECK(!app.get(app.page.component.text));
+    CHECK(!app.requestRead(app.page.component.text));
     stream.rx = {0x66, 0, 0xff, 0xff, 0xff};
     app.update();
-    CHECK(app.get(app.page.component.text));
+    CHECK(app.requestRead(app.page.component.text));
     stream.rx = {0x70, 'a', 0, 'b', 0xff, 0xff, 0xff};
     app.update();
     CHECK(app.stringResponse == std::string("a\0b", 3));
 
-    CHECK(app.get(app.page.component.text));
+    CHECK(app.requestRead(app.page.component.text));
     stream.rx = {0x88, 0xff, 0xff, 0xff, 0x70, 'x', 0xff, 0xff, 0xff};
     app.update();
     CHECK(app.lastError().isAppError() && app.stringResponse == std::string("a\0b", 3));
-    CHECK(!app.get(app.page.component.text));
+    CHECK(!app.requestRead(app.page.component.text));
     CHECK(app.resumeReadsAfterSync());
-    CHECK(app.get(app.page.component.text));
+    CHECK(app.requestRead(app.page.component.text));
 }
 
 void checkServiceUnavailable() {

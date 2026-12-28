@@ -1,10 +1,10 @@
-#include <nexEvent.hpp>
+#include <nex.hpp>
 #include <serial/simulator.hpp>
 #include <timing/timestamp.hpp>
 #include <array>
 #include <cstdio>
 
-// Only Nextion::Event is linked, so its public dependencies must carry the clock configuration.
+// Only Nextion::Nextion is linked, so its public dependencies must carry the clock configuration.
 #ifdef EXPECT_TIMESTAMP_BYTES
 static_assert(sizeof(timing::Timestamp) == EXPECT_TIMESTAMP_BYTES);
 #endif
@@ -14,9 +14,9 @@ int main() {
     serial::BufferedPort<serial::Simulator, 16, 16> port(uart);
     if (port.open({.baud = 115200}) != io::Status::Ok)
         return 1;
-    nex::AppUI<2> app(port, {320, 240}, {[]() noexcept -> std::uint32_t { return 0; }});
-    app.requestCurrentPage();
-    app.update();
+    nex::Gateway gateway(port);
+    if (!gateway.pushCommand(nex::cmd::Page::sendMe()) || !gateway.transmit(0, 100))
+        return 4;
 
     constexpr std::array<std::uint8_t, 9> query{'s', 'e', 'n', 'd', 'm', 'e', 0xff, 0xff, 0xff};
     std::size_t sent = 0;

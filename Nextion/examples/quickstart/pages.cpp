@@ -1,7 +1,7 @@
 #include "tests/panel.hpp"
-#include "v1/components.hpp"
+#include "nex/components.hpp"
 
-using namespace nex::v1;
+using namespace nex;
 
 int main() {
   Panel panel;

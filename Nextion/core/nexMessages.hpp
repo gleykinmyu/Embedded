@@ -105,7 +105,7 @@ namespace nex {
             constexpr static uint8_t Header = 0x65;
             /** Длина кадра без `0xFF×3` (заголовок + page, id, event; NIS: 7 байт). */
             constexpr static uint16_t Length = 4;
-            Route route;
+            WireRoute route;
             TouchState state;
         };
 
@@ -120,7 +120,7 @@ namespace nex {
             /** Длина кадра без `0xFF×3` (заголовок + X, Y, event; NIS: 9 байт). */
             constexpr static uint16_t Length = 6;
             Mode mode;
-            Point pos{};
+            WirePoint pos{};
             TouchState state;
         };
 
@@ -186,7 +186,7 @@ namespace nex {
         struct evUserComp : UserPayload {
             static constexpr uint8_t Header = 0xa1u;
             static constexpr uint8_t RouteLength = 2u;
-            Route route{};
+            WireRoute route{};
         };
 
         /** Нет фиксированной длины кадра (`0x70` и неизвестный заголовок). */
@@ -237,7 +237,7 @@ namespace nex {
             /** Зарезервирован для `MsgBox::showError` (прочие `tag` — код вызывающего). */
             static constexpr uint8_t kTagError = 0xFFu;
 
-            Route route;
+            WireRoute route;
             uint8_t tag = 0u;
             Action action = Action::None;
         };

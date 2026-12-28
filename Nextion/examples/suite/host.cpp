@@ -69,7 +69,7 @@ struct Sim : TestStream {
 };
 // Simulator only. Never put writes of persistent defaults in the hardware loop.
 static bool checkBrightness(suite::Runtime &app) {
-  using namespace nex::v1;
+  using namespace nex;
   auto check = [&](int current, int saved) {
     auto a = app.readBrightness();
     auto b = app.readBrightnessDefault();
@@ -83,7 +83,7 @@ static bool checkBrightness(suite::Runtime &app) {
          check(100, 100);
 }
 static bool checkCanvas(suite::Runtime &app) {
-  using namespace nex::v1;
+  using namespace nex;
   auto pg = app.currentPage();
   Canvas canvas(app, pg);
   auto errors = app.statistics().errors;
@@ -99,7 +99,7 @@ static bool checkCanvas(suite::Runtime &app) {
   return result && app.statistics().errors == errors;
 }
 static bool checkTypes(suite::Suite &s) {
-  using namespace nex::v1;
+  using namespace nex;
   using suite::Page;
   auto &app = s.app;
   const auto errors = app.statistics().errors;
@@ -135,9 +135,9 @@ static bool checkTypes(suite::Suite &s) {
 }
 int main(int argc, char **argv) {
   Sim p;
-  const bool brightness = argc > 2 && nex::v1::View(argv[2]) == "--brightness";
-  const bool canvas = argc > 2 && nex::v1::View(argv[2]) == "--canvas";
-  const bool types = argc > 2 && nex::v1::View(argv[2]) == "--types";
+  const bool brightness = argc > 2 && nex::View(argv[2]) == "--brightness";
+  const bool canvas = argc > 2 && nex::View(argv[2]) == "--canvas";
+  const bool types = argc > 2 && nex::View(argv[2]) == "--types";
   p.trace = argc > 2 && !types && !brightness && !canvas;
   if (argc < 2 || !p.connectLocal(std::atoi(argv[1])))
     return 2;
@@ -146,9 +146,9 @@ int main(int argc, char **argv) {
     std::fflush(stdout);
   });
   bench.app.start();
-  auto start = nex::v1::os::now();
-  while (!bench.app.ready() && nex::v1::os::now() - start < 4000)
-    nex::v1::os::pause();
+  auto start = nex::os::now();
+  while (!bench.app.ready() && nex::os::now() - start < 4000)
+    nex::os::pause();
   bool ok = bench.app.ready() &&
             (types        ? checkTypes(bench)
              : canvas     ? checkCanvas(bench.app)

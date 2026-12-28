@@ -1,6 +1,6 @@
 #include "panel.hpp"
-#include "v1/files.hpp"
-using namespace nex::v1;
+#include "nex/files.hpp"
+using namespace nex;
 struct BinaryPanel final : Panel {
   size_t remaining = 0;
   std::atomic<bool> blockPayload{false}, stalled{false};
@@ -71,15 +71,16 @@ void binary() {
     until([&] { return app.ready(); });
     Image source;
     nex::TftUpload upload(source);
-    Transfer::Request r{kind, bytes, 5, 0, "\"ram/sample.bin\""};
-    r.component = 1;
-    r.upload = &upload;
-    r.options = {"NX8048P050_011", 250000, 250000};
+    auto r = kind == Transfer::Kind::Upload
+        ? Transfer::upload(upload, 5, {"NX8048P050_011", 250000, 250000})
+        : kind == Transfer::Kind::Wave ? Transfer::wave(1, WaveChannel::Ch0, bytes)
+        : kind == Transfer::Kind::WriteFile ? Transfer::writeFile("\"ram/sample.bin\"", bytes)
+        : Transfer::writeEeprom(0, bytes);
     if (kind == Transfer::Kind::WriteFile) {
       Files fs(app, 4);
       REQUIRE(fs.write(t, "ram/sample.bin", bytes) == Error::Ok);
     } else
-      REQUIRE(app.service(t, r, true) == Error::Ok);
+      REQUIRE(app.serviceOnPage(t, r, app.currentPage()) == Error::Ok);
     if (kind == Transfer::Kind::Upload) {
       REQUIRE(upload.acknowledged() == 5 &&
               p.captured == std::vector<uint8_t>(5, 42));
@@ -101,9 +102,11 @@ void stopBinary() {
     Image image;
     nex::TftUpload upload(image);
     uint8_t bytes[5]{};
-    Transfer::Request request{kind, bytes, 5, 0, "\"ram/sample.bin\""};
-    request.upload = &upload;
-    request.options = {"NX8048P050_011", 250000, 250000};
+    auto request = kind == Transfer::Kind::Upload
+        ? Transfer::upload(upload, 5, {"NX8048P050_011", 250000, 250000})
+        : kind == Transfer::Kind::Wave ? Transfer::wave(1, WaveChannel::Ch0, bytes)
+        : kind == Transfer::Kind::WriteFile ? Transfer::writeFile("\"ram/sample.bin\"", bytes)
+        : Transfer::writeEeprom(0, bytes);
     REQUIRE(app.start());
     until([&] { return app.pagePrepared(4); });
     p.blockPayload = true;
@@ -128,13 +131,43 @@ void stopBinary() {
     }
     app.panelResetConfirmed();
     until([&] { return app.pagePrepared(4); });
-    REQUIRE(app.service(transfer, Transfer::writeEeprom(0, bytes), true) ==
+    REQUIRE(app.serviceOnPage(transfer, Transfer::writeEeprom(0, bytes), app.currentPage()) ==
             Error::Ok);
     REQUIRE(app.stop() == Error::Ok);
   }
 }
+// Hold the quiet-mode handshake until cancellation is recorded.
+void cancelBeforePayload() {
+  struct Gate : Panel {
+    std::atomic<bool> gated{false};
+    void execute(std::string s) override {
+      if (s == "get bkcmd" && mode == 0) {
+        gated = true;
+        return;
+      }
+      Panel::execute(s);
+    }
+  } p;
+  Ui ui;
+  Application<ServiceConfig> app(p, ui, Panel::idle);
+  Transfer transfer(app);
+  std::array<uint8_t, 8> data{};
+  REQUIRE(app.start());
+  until([&] { return app.pagePrepared(4); });
+  std::thread caller([&] {
+    REQUIRE(app.serviceOnPage(transfer, Transfer::readEeprom(0, data), 4) == Error::Unsafe);
+  });
+  until([&] { return p.gated.load(); });
+  app.cancelTransfer();
+  { std::lock_guard<std::mutex> guard(p.lock); p.numeric(0); }
+  caller.join();
+  REQUIRE(!p.count("rept 0,8"));
+  until([&] { return app.ready(); });
+  REQUIRE(app.stop() == Error::Ok);
+}
 #include "embedded20.inc"
 int main() {
+  cancelBeforePayload();
   embedded20();
   binary();
   stopBinary();
@@ -143,10 +176,10 @@ int main() {
   Application<ServiceConfig> app(p, ui, Panel::idle);
   Transfer transfer(p, 200);
   uint8_t data[9]{};
-  Transfer::Request read{Transfer::Kind::ReadEeprom, data, 5};
+  auto read = Transfer::readEeprom(0, std::span{data}.first<5>());
   app.start();
   until([&] { return app.ready(); });
-  REQUIRE(app.service(transfer, read, false) == Error::Unsafe);
+  REQUIRE(app.serviceOnPage(transfer, read, Global) == Error::Unsafe);
   REQUIRE(app.serviceOnPage(transfer, read, 3) == Error::Unsafe);
   REQUIRE(app.serviceOnPage(transfer, Transfer::readEeprom(0, data, 10), 4) ==
           Error::Invalid);
@@ -162,7 +195,7 @@ int main() {
   until([&] { return app.pagePrepared(4); });
   auto syncCount = p.count("bkcmd=3");
   std::thread worker(
-      [&] { REQUIRE(app.service(transfer, read, true) == Error::Ok); });
+      [&] { REQUIRE(app.serviceOnPage(transfer, read, app.currentPage()) == Error::Ok); });
   until([&] { return p.count("rept 0,5"); });
   REQUIRE(app.serviceOnPage(transfer, read, 4) == Error::Busy);
   p.inject({0, 1});
@@ -170,7 +203,7 @@ int main() {
   REQUIRE(data[1] == 1 && data[4] == 255);
   until([&] { return app.ready(); });
   REQUIRE(p.count("bkcmd=3") == syncCount + 1);
-  REQUIRE(app.service(transfer, read, true) == Error::Timeout);
+  REQUIRE(app.serviceOnPage(transfer, read, app.currentPage()) == Error::Timeout);
   auto before = p.count("bkcmd=2");
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   REQUIRE(!app.ready() && p.count("bkcmd=2") == before);
@@ -214,7 +247,7 @@ int main() {
   app.panelResetConfirmed();
   until([&] { return app.ready(); });
   std::thread cancel(
-      [&] { REQUIRE(app.service(transfer, read, true) == Error::Unsafe); });
+      [&] { REQUIRE(app.serviceOnPage(transfer, read, app.currentPage()) == Error::Unsafe); });
   until([&] { return p.count("rept 0,5") == 3; });
   app.cancelTransfer();
   cancel.join();

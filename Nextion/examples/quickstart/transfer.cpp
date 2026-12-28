@@ -1,8 +1,8 @@
 // Integration function only. Compiling this file never initiates a transfer.
-#include "v1/reader20.hpp"
-#include "v1/service.hpp"
+#include "nex/reader20.hpp"
+#include "nex/service.hpp"
 
-using namespace nex::v1;
+using namespace nex;
 
 // Call from the worker on a dedicated silent page. The caller owns the large
 // objects and the image stream, including during a baud change.

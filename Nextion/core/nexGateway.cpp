@@ -179,7 +179,7 @@ void TranslateMessage(const RxFrame& f, Message& out)
     }
     case msg::evUserComp::Header: {
         auto& e = out.emplace<msg::evUserComp>();
-        e.route = Route{f.payload[1], f.payload[2]};
+        e.route = WireRoute{f.payload[1], f.payload[2]};
         e.length = f.payload[0] - msg::evUserComp::RouteLength;
         std::memcpy(e.data, f.payload + 1u + msg::evUserComp::RouteLength, e.length);
         return;
@@ -203,7 +203,7 @@ void TranslateMessage(const RxFrame& f, Message& out)
     }
     case msg::evTouch::Header:
         out = msg::evTouch{
-            Route{f.payload[0], f.payload[1]},
+            WireRoute{f.payload[0], f.payload[1]},
             static_cast<TouchState>(f.payload[2]),
         };
         return;
@@ -211,7 +211,7 @@ void TranslateMessage(const RxFrame& f, Message& out)
     case static_cast<uint8_t>(msg::evTouchXY::Mode::Sleep):
         out = msg::evTouchXY{
             static_cast<msg::evTouchXY::Mode>(h),
-            Point{
+            WirePoint{
                 static_cast<Coord>((uint16_t(f.payload[0]) << 8) | f.payload[1]),
                 static_cast<Coord>((uint16_t(f.payload[2]) << 8) | f.payload[3]),
             },
@@ -437,7 +437,7 @@ bool Gateway::receive(Message& out, std::uint32_t now_ms, std::uint32_t timeout_
         return false;
     }
 
-    if (_rxFramer.pending() && MsTimer{_lastRxByteAt, timeout_ms}.timedOut(now_ms)) {
+    if (_rxFramer.pending() && timing::Timeout{_lastRxByteAt, timeout_ms}.timedOut(now_ms)) {
         _rxFramer.reset();
         _status = Status::RxTimeout;
         return false;

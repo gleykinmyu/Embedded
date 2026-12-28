@@ -10,7 +10,7 @@ After defining your application target, add this repository as a subdirectory.
 
 ```cmake
 add_subdirectory(third_party/Embedded EXCLUDE_FROM_ALL)
-target_link_libraries(controller PRIVATE motion20 Nextion::Event)
+target_link_libraries(controller PRIVATE motion20 Nextion::Nextion)
 ```
 
 | Target | Use |
@@ -27,9 +27,9 @@ target_link_libraries(controller PRIVATE motion20 Nextion::Event)
 | w25q16 | [Portable W25Q16JV driver](drivers/w25q16/README.md) |
 | stm32f4_io | [Optional STM32F4 GPIO and polling SPI](platform/stm32f4/README.md), requires application-supplied Cube HAL |
 | stm32f4_sd, stm32f4_sd_dma | [SDIO polling and optional F407 DMA](platform/stm32f4/README.md), DMA requires ETL |
-| Nextion::Event, Nextion::Full, Nextion::Service | UART events, typed requests and transfer services |
+| Nextion::Nextion | UART events, typed requests and transfer services |
 
-See the [Nextion integration guide](Nextion/README.md) for dependencies, profiles and tests.
+See the [Nextion integration guide](Nextion/README.md) for dependencies, configuration and tests.
 For the HMI generator run `python3 Nextion/syncHMI/hmi2config.py --help`. Supply your own HMI file. The host tests use simulated peripherals.
 
 See the [io20 migration guide](io20/MIGRATION.md) for the new result fields, filesystem namespaces and include paths.
@@ -49,7 +49,7 @@ See the [io20 migration guide](io20/MIGRATION.md) for the new result fields, fil
 
 ## Millisecond timeouts
 
-`timing::Timeout` and its Nextion alias `nex::MsTimer` occupy four bytes.
+`timing::Timeout` occupies four bytes.
 The high bit records whether the timer is armed. Use the same monotonic
 clock for start and polling. Both the maximum duration and the maximum
 lateness of a poll are `Timeout::kMaxDuration` (0x3fffffff ms, about 12.43 days).

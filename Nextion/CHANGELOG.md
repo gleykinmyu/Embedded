@@ -1,5 +1,27 @@
 # Nextion changes
 
+## 1.0.0-rc6
+
+- Preserve signed SlidingText offsets and prevent unsigned wrap in SlidingLog.
+- Keep valid bytes received with latched UART errors during reconnect.
+- Recover a startup preamble after one unknown header in backoff. Measure
+  sync and link latency from the preamble or a standalone READY frame.
+
+- Require tagged ID enums and checked integer conversions. Use typed scroll, wave and file options.
+- Move extension helpers to nex::ext and isolate RC4 session code in tests.
+- Bound transfer buffers with spans and handle cancellation during setup.
+- Document TX sizing and time20 migration in [the migration guide](docs/API-NEXT.ru.md).
+
+## 1.0.0-rc5 · software candidate
+
+Added a SlidingText log example with bounded mem20 storage and touch-controlled scrolling.
+
+Breaking change from RC4. Include `nex.hpp` and link `Nextion::Nextion`.
+The application namespace is `nex`. Regenerate typed HMI headers.
+Use `get()` for a checked result and `serviceOnPage()` for exclusive operations.
+The binary engine owns one transaction and no secondary application.
+See [migration notes](docs/RC5.ru.md). Hardware acceptance is pending.
+
 ## 1.0.0-rc4 · prepared for acceptance
 
 Compared with Embedded 371599e:

@@ -1,7 +1,7 @@
 #include "panel.hpp"
 #include "examples/suite/suite.hpp"
 
-using namespace nex::v1;
+using namespace nex;
 static std::string output;
 static void record(const char *line) {
   REQUIRE(line[0] == '{');

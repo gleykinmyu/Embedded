@@ -149,7 +149,7 @@ def main():
     fonts = _normalize_mode(option("custom_font_gen", "off"), "custom_font_gen")
     if widgets == fonts == "off":
         return
-    profile = option("custom_hmi_profile", "legacy")
+    profile = option("custom_hmi_profile", "v1" if widgets != "off" else "legacy")
     if widgets == "off" and profile != "legacy":
         sys.stderr.write("v1 fonts require custom_hmi_gen\n")
         _env.Exit(1)

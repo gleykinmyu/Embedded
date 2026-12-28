@@ -1,4 +1,8 @@
-# Nextion with Embedded C++20
+# Nextion 1.0.0-rc6 with Embedded C++20
+
+[Changes since RC5 and RAM sizing](docs/API-NEXT.ru.md)
+
+[RC5 migration and measurements](docs/RC5.ru.md)
 
 [Руководство на русском](docs/GUIDE.ru.md) · [Компоненты](docs/COMPONENTS.ru.md) · [Примеры](examples/quickstart/) · [Аудит и память RC4](docs/RC4.ru.md) · [Changes](CHANGELOG.md)
 
@@ -18,18 +22,17 @@ your checkout.
 
 ```cmake
 add_subdirectory(Embedded embedded-build EXCLUDE_FROM_ALL)
-target_link_libraries(controller PRIVATE Nextion::Event)
+target_link_libraries(controller PRIVATE Nextion::Nextion)
 ```
 
 | Target | Use |
 | --- | --- |
-| Nextion::Event | Events and UART commands |
-| Nextion::Full | Typed requests, includes Event |
-| Nextion::Service | Exclusive transfers including TFT uploads, includes Event |
-| Nextion::Generated | Generated HMI header, includes Event |
+| Nextion::Nextion | Application, typed reads, components and optional exclusive transfers |
+| Nextion::Generated | Typed HMI header and Nextion::Nextion |
 
-Full and Service are independent. Disable either with NEXTION_BUILD_FULL=OFF
-or NEXTION_BUILD_SERVICE=OFF. Link both if the application uses both APIs.
+Include `nex.hpp`. Use `nex::Application<>` by default. Select
+`nex::Application<nex::ServiceConfig>` and allocate one `nex::Transfer` per
+concurrent caller for binary transfers. Do not link the RC4 test fixture.
 
 Embedded supplies misc20, mem20, io20, time20 and serial20 through the public
 CMake dependencies. Standalone builds use sibling include directories when
@@ -39,13 +42,13 @@ UART adapter also needs serial20/adapters and the board's CMSIS headers.
 
 Use io::Status and the status and value fields of io::Result<T> when adapting
 older code. Set TIME20_TIMESTAMP64 consistently across the application.
-It changes timing::Timestamp. The millisecond deadline nex::MsTimer remains
+It changes timing::Timestamp. The millisecond deadline remains
 a four-byte timing::Timeout in both configurations.
 
 ## Bind a display
 
-Set NEXTION_HMI_INPUT to the absolute path of your HMI and NEXTION_HMI_PROFILE
-to v1 before adding Embedded. For strict validation set NEXTION_HMI_CONTRACT
+Set NEXTION_HMI_INPUT to the absolute path of your HMI before adding Embedded.
+The default generator format is v1 (typed descriptors in namespace nex). For strict validation set NEXTION_HMI_CONTRACT
 to the matching JSON contract. Link Nextion::Generated and include
 `nexHmiConfig.hpp`. Generation requires Python 3. The legacy header format
 is an option for existing HMI projects, independent of the C++20 requirement.
@@ -58,8 +61,9 @@ cmake --build build/nextion -j 4
 ctest --test-dir build/nextion --output-on-failure
 ```
 
-Use a separate build directory with -DNEXTION_BUILD_FULL=OFF to test Event
-and Service without Full. Host tests need no physical display. The Suite43
+Host tests need no physical display. The Suite43
 HMI and QEMU firmware are external test fixtures. On the netduinoplus2 model
 use a simulation build with a 168 MHz SysTick input even if RCC reports HSI.
 Keep the hardware clock configuration separate.
+
+[Пример SlidingLog на основе SlidingText и mem20](examples/sliding_log/)

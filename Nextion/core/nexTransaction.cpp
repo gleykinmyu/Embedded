@@ -75,7 +75,7 @@ void TransactionQueue::clear() noexcept {
 
 } // namespace detail
 
-Transaction::Transaction(const Command& cmd, Route route, uint8_t tag, Kind kind,
+Transaction::Transaction(const Command& cmd, WireRoute route, uint8_t tag, Kind kind,
     msg::Status::Mask awaiting_status) noexcept
     : kind(kind)
     , route(route)
@@ -86,7 +86,7 @@ Transaction::Transaction(const Command& cmd, Route route, uint8_t tag, Kind kind
 
 Transaction::Transaction(const Command& cmd, uint8_t page, uint8_t comp, uint8_t tag, Kind kind,
     msg::Status::Mask awaiting_status) noexcept
-    : Transaction(cmd, Route{page, comp}, tag, kind, awaiting_status)
+    : Transaction(cmd, WireRoute{page, comp}, tag, kind, awaiting_status)
 {}
 
 bool Transaction::isEmpty() const noexcept {

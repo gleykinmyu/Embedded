@@ -1,7 +1,7 @@
 // Host regressions for scheduling, API boundaries and protocol recovery.
 #include "panel.hpp"
-#include "v1/components.hpp"
-using namespace nex::v1;
+#include "nex/components.hpp"
+using namespace nex;
 
 struct Fast : Config {
   static constexpr unsigned burst = 1, heartbeatMs = 0, timeoutMs = 1500;
@@ -144,7 +144,7 @@ static void delayed(bool lost, bool leave = false) {
   Descriptor<int32_t> raw{{"sys0"}};
   REQUIRE(a.start());
   until([&] { return a.pagePrepared(4); });
-  wave.add(0, 1);
+  wave.add(WaveChannel::Ch0, 1);
   Result<int32_t> r;
   std::thread reader([&] { r = a.get(raw); });
   until([&] { return p.split.load(); });

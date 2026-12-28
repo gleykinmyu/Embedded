@@ -167,25 +167,25 @@ bool Command::printAttrLexeme(TxFrame& tx, const AttrRef& t) const noexcept {
     return printCompLexeme(tx, t.comp) && printDot(tx) && printLiteral(tx, t.attr);
 }
 
-bool Command::printColorConst(TxFrame& tx, Color::std c) const noexcept {
+bool Command::printColorConst(TxFrame& tx, WireColor::std c) const noexcept {
     const char* lex = nullptr;
     switch (c) {
-    case Color::std::Black: lex = "BLACK"; break;
-    case Color::std::White: lex = "WHITE"; break;
-    case Color::std::Red: lex = "RED"; break;
-    case Color::std::Green: lex = "GREEN"; break;
-    case Color::std::Blue: lex = "BLUE"; break;
-    case Color::std::Yellow: lex = "YELLOW"; break;
-    case Color::std::Gray: lex = "GRAY"; break;
-    case Color::std::Cyan: lex = "CYAN"; break;
-    case Color::std::Magenta: lex = "MAGENTA"; break;
-    case Color::std::Orange: lex = "ORANGE"; break;
-    case Color::std::Purple: lex = "PURPLE"; break;
-    case Color::std::Navy: lex = "NAVY"; break;
-    case Color::std::Maroon: lex = "MAROON"; break;
-    case Color::std::Silver: lex = "SILVER"; break;
-    case Color::std::Olive: lex = "OLIVE"; break;
-    case Color::std::Teal: lex = "TEAL"; break;
+    case WireColor::std::Black: lex = "BLACK"; break;
+    case WireColor::std::White: lex = "WHITE"; break;
+    case WireColor::std::Red: lex = "RED"; break;
+    case WireColor::std::Green: lex = "GREEN"; break;
+    case WireColor::std::Blue: lex = "BLUE"; break;
+    case WireColor::std::Yellow: lex = "YELLOW"; break;
+    case WireColor::std::Gray: lex = "GRAY"; break;
+    case WireColor::std::Cyan: lex = "CYAN"; break;
+    case WireColor::std::Magenta: lex = "MAGENTA"; break;
+    case WireColor::std::Orange: lex = "ORANGE"; break;
+    case WireColor::std::Purple: lex = "PURPLE"; break;
+    case WireColor::std::Navy: lex = "NAVY"; break;
+    case WireColor::std::Maroon: lex = "MAROON"; break;
+    case WireColor::std::Silver: lex = "SILVER"; break;
+    case WireColor::std::Olive: lex = "OLIVE"; break;
+    case WireColor::std::Teal: lex = "TEAL"; break;
     default:
         return fail(Status::InvalidColor);
     }
@@ -720,7 +720,7 @@ bool Rect::serialize(TxFrame& tx) const noexcept {
     const int32_t w = static_cast<int32_t>(_region.size.w);
     const int32_t h = static_cast<int32_t>(_region.size.h);
 
-    const Point lr = _region.lowerRight();
+    const WirePoint lr = _region.lowerRight();
     if (_mode == Mode::Fill) {
         if (!printLiteral(tx, nis::verb::fill) || !printSpace(tx))
             return false;

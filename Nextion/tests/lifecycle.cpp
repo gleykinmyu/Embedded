@@ -1,6 +1,6 @@
 #include "panel.hpp"
-#include "v1/components.hpp"
-using namespace nex::v1;
+#include "nex/components.hpp"
+using namespace nex;
 struct Small : Config {
   static constexpr unsigned fifo = 1, events = 1, heartbeatMs = 0,
                             timeoutMs = 2000;
@@ -130,7 +130,7 @@ template <class Profile> void producers() {
   until([&] { return a.pagePrepared(4); });
   auto pages = [&](int base) {
     for (int i = 0; i < 16; i++)
-      REQUIRE(a.navigate(base + i) == Error::Ok);
+      REQUIRE(a.navigate(uint8_t(base + i)) == Error::Ok);
   };
   std::thread left(pages, 10), right(pages, 40);
   for (int i = 0; i < 16; i++)

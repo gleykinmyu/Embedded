@@ -1,8 +1,7 @@
-#include "comp/nexComponents.hpp"
 #include "examples/suite/status.hpp"
 #include "panel.hpp"
-#include "v1/components.hpp"
-using namespace nex::v1;
+#include "nex/components.hpp"
+using namespace nex;
 using App = Application<>;
 struct Screen : Ui {
   std::atomic<int> touched{0}, replaced{0}, closed{0}, lost{0};
@@ -57,8 +56,7 @@ int main() {
   constexpr uint8_t negative[] = {0xff, 0xff, 0xde, 0xff};
   static_assert(Point::fromDrag(negative).x == -1 &&
                 Point::fromDrag(negative).y == -34);
-  sizes<nex::comp::Button<>, nex::comp::Slider<>, nex::comp::Text<>,
-        nex::comp::ListSelect<>>();
+
   sizes<Button<16>, Slider<>, Text<16>, ListSelect<>>();
   // A waveform write may include two complete instructions in one buffer.
   struct Stream : Panel {
@@ -101,16 +99,22 @@ int main() {
   Numeric<> digits(app, "n", 4);
   Audio<> audio(app, "a", 4);
   TextData<0> direct(app, {"tmp", "txt", 4});
-  Wire w;
-  REQUIRE(w.add(std::string(160, 'a')).valid);
+  constexpr unsigned limit = TxFrame::MAX_PAYLOAD;
+  ext::Wire w;
+  REQUIRE(w.add(std::string(limit, 'a')).valid);
   REQUIRE(!w.add("b").valid);
-  REQUIRE(!Wire{}.add(std::string(161, 'b')).valid);
-  Wire exact, overflow;
-  exact.add(std::string(151, 'x')).separator().add("get dp");
-  REQUIRE(exact.valid && exact.used == 160);
-  REQUIRE(exact.view().substr(151) == "\xff\xff\xffget dp");
-  overflow.add(std::string(152, 'x')).separator().add("get dp");
+  REQUIRE(!ext::Wire{}.add(std::string(limit+1, 'b')).valid);
+  ext::Wire exact, overflow;
+  exact.add(std::string(limit-9, 'x')).separator().add("get dp");
+  REQUIRE(exact.valid && exact.used == limit);
+  REQUIRE(exact.view().substr(limit-9) == "\xff\xff\xffget dp");
+  overflow.add(std::string(limit-8, 'x')).separator().add("get dp");
   REQUIRE(!overflow.valid);
+  REQUIRE(ext::Wire{}.quoted("\xd0\x90").view() == "\"\xd0\x90\"");
+  REQUIRE(ext::Wire{}.quoted("\xc0").view() == "\"\xc0\"");
+  REQUIRE(!ext::Wire{}.quoted(View("a\0b",3)).valid);
+  REQUIRE(!ext::Wire{}.quoted("\xff").valid);
+  REQUIRE(!ext::Wire{}.quoted(std::string(limit/2, '"')).valid);
   String<4> str;
   REQUIRE(str.assign("abc"_st) && !str.assign("abcd"));
   app.start();
@@ -136,9 +140,9 @@ int main() {
           p.count("b2.picc=9"));
   REQUIRE(p.count("xstr 0,440,800,40,0,65535,0,1,1,1,\"wide\""));
   REQUIRE(p.count("xstr 0,176,480,40,0,65535,0,1,1,1,\"small\""));
-  REQUIRE(waveform.add(3, 255) == Error::Ok);
-  REQUIRE(waveform.add(4, 0) == Error::Invalid);
-  REQUIRE(waveform.add(0, 256) == Error::Invalid);
+  REQUIRE(waveform.add(WaveChannel::Ch3, 255) == Error::Ok);
+  REQUIRE(waveform.add(WaveChannel(4), 0) == Error::Invalid);
+  REQUIRE(waveform.add(WaveChannel::Ch0, 256) == Error::Invalid);
   REQUIRE(waveform.clear() == Error::Ok);
   REQUIRE(app.readPageId().value == 4);
   REQUIRE(p.count("get dp") == before + 4);

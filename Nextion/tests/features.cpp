@@ -1,8 +1,8 @@
 #include "panel.hpp"
-#include "v1/components.hpp"
-#include "v1/discovery.hpp"
-#include "v1/files.hpp"
-using namespace nex::v1;
+#include "nex/components.hpp"
+#include "nex/discovery.hpp"
+#include "nex/files.hpp"
+using namespace nex;
 struct Device : Panel {
   uint32_t baud = 0;
   bool rollover = true;
