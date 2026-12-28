@@ -21,7 +21,7 @@ public:
 
     void reset() noexcept;
     [[nodiscard]] bool pending() const noexcept { return _state != State::WaitHeader; }
-    bool appendByte(uint8_t byte) noexcept;
+    bool appendByte(uint8_t byte, bool extendedTouch = false) noexcept;
     Error takeError() noexcept;
 
 private:
@@ -31,7 +31,7 @@ private:
     };
 
     void beginFrame(uint8_t header) noexcept;
-    bool complete() noexcept;
+    bool complete(bool extendedTouch) noexcept;
 
     State _state = State::WaitHeader;
     uint16_t _remaining = 0;

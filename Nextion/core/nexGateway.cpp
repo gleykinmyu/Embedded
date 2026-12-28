@@ -42,11 +42,11 @@ void RxFramer::beginFrame(uint8_t header) noexcept {
     }
 }
 
-bool RxFramer::complete() noexcept {
+bool RxFramer::complete(bool extendedTouch) noexcept {
     _state = State::WaitHeader;
     _terms = 0;
     const bool invalidTouch =
-        (frame.header == msg::evTouch::Header && frame.payload[2] > 1u)
+        (frame.header == msg::evTouch::Header && frame.payload[2] > (extendedTouch ? 2u : 1u))
         || ((frame.header == static_cast<uint8_t>(msg::evTouchXY::Mode::Awake)
              || frame.header == static_cast<uint8_t>(msg::evTouchXY::Mode::Sleep))
             && frame.payload[4] > 1u);
@@ -58,7 +58,7 @@ bool RxFramer::complete() noexcept {
     return true;
 }
 
-bool RxFramer::appendByte(uint8_t byte) noexcept {
+bool RxFramer::appendByte(uint8_t byte, bool extendedTouch) noexcept {
     const bool terminator = byte == Physical::TERM_BYTE;
     switch (_state) {
     case State::WaitHeader:
@@ -113,12 +113,12 @@ bool RxFramer::appendByte(uint8_t byte) noexcept {
 
     case State::WaitTerminator:
         if (terminator)
-            return ++_terms == Physical::TERM_COUNT && complete();
+            return ++_terms == Physical::TERM_COUNT && complete(extendedTouch);
         break;
 
     case State::CollectTerminated:
         if (terminator)
-            return ++_terms == Physical::TERM_COUNT && complete();
+            return ++_terms == Physical::TERM_COUNT && complete(extendedTouch);
         if (msg::payloadSize(frame.length) + _terms >= RxFrame::MAX_PAYLOAD) {
             _error = Error::Overflow;
             _state = State::Resync;

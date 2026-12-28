@@ -34,6 +34,9 @@ struct Component {
   bool pressed(const Event &e) const {
     return matches(e) && e.isTouch(TouchState::Press);
   }
+  bool longPressed(const Event &e) const {
+    return matches(e) && e.isLongPress();
+  }
   bool released(const Event &e) const {
     return matches(e) && e.isTouch(TouchState::Release);
   }

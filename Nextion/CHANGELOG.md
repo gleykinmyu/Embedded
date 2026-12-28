@@ -1,5 +1,15 @@
 # Nextion changes
 
+## 1.0.0-rc7
+
+- Opt into HMI-generated LongPress with Config::extendedTouch. Strict framing
+  remains the default. Only component frames (0x65) may carry state 2.
+- Add TouchState::LongPress, Event::isLongPress() and component.longPressed(e).
+  Review exhaustive switches and replace !isPress() with isRelease() where needed.
+- Reject non-binary click arguments. Coordinate events still require 0 or 1.
+- Suite43 page 05 demonstrates a single long action at 800 ms. Timing and
+  suppression of the subsequent Release belong to the HMI.
+
 ## 1.0.0-rc6
 
 - Preserve signed SlidingText offsets and prevent unsigned wrap in SlidingLog.

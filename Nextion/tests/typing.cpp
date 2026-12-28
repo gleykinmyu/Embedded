@@ -52,6 +52,27 @@ int main() {
   e.bytes[0] = 1;
   REQUIRE(reset.pressed(e) && !reset.released(e));
   e.bytes[0] = 2;
+  REQUIRE(e.touchState() == TouchState::LongPress && reset.longPressed(e));
+  REQUIRE(!reset.released(e) && !reset.pressed(e));
+  TxFrame tx{};
+  REQUIRE(!cmd::Component::click(CompRef{"b0"}, TouchState::LongPress).serialize(tx));
+  for (unsigned state = 0; state < 256; ++state) {
+    for (bool extended : {false, true}) {
+      for (unsigned header : {0x65u, 0x67u, 0x68u}) {
+        RxFramer parser;
+        parser.appendByte(header, extended);
+        for (unsigned i = 0; i < (header == 0x65 ? 2u : 4u); ++i)
+          parser.appendByte(1, extended);
+        parser.appendByte(state, extended);
+        parser.appendByte(255, extended);
+        parser.appendByte(255, extended);
+        const bool valid = state <= (extended && header == 0x65 ? 2u : 1u);
+        REQUIRE(parser.appendByte(255, extended) == valid);
+        REQUIRE(parser.takeError() == (valid ? RxFramer::Error::None : RxFramer::Error::Malformed));
+      }
+    }
+  }
+  e.bytes[0] = 3;
   REQUIRE(!e.touchState() && !reset.pressed(e));
   e.bytes[0] = 0;
   e.length = 0;
