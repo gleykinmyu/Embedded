@@ -225,3 +225,35 @@ for a second frame. Valid traffic addressed to other stations is counted by
 `foreignFrames()` separately from the requests delivered to the slave.
 Keep transceiver control, physical startup synchronization, and device
 write policy in the application.
+
+## Optional RTU and Fast Modbus master
+
+Set `-DMODBUS20_MASTER=ON` when configuring CMake. This builds both sides
+of nanoMODBUS consistently for the whole target. The default remains
+slave-only. Include `<modbus/master/master.hpp>` for the transaction engine,
+`embedded_link.hpp` from the same directory for an RtuTransport adapter,
+`controller.hpp` for scheduling and discovery inventory, or `remote_bank.hpp`
+for typed access. All master APIs live in `modbus::master`.
+
+One task owns a link and runs one transaction at a time. Call submit with
+a wrapping microsecond clock, then poll until terminal. The link supplies
+complete ADUs without arbitration symbols. Its transmit, release and receive
+operations must be nonblocking. Each poll performs at most one link operation.
+The client encodes an ADU through nanoMODBUS callbacks and decodes the reply
+by replaying the same request in memory. Replay never transmits a second copy.
+Read results are valid until the next accepted request.
+
+Supported operations include FC01–06, FC15/16, discovery, serial-number
+reads, subscriptions and event polling for coils, discrete inputs and
+input registers. Controller uses slots of up to 16 items. Split 24 coils
+into two ranges. The controller invalidates snapshots on events and refreshes
+them by reading. Inventory detects address and serial conflicts. Inbox
+commits an ACK only after synchronous acceptance, and suppresses immediate
+repeats of its last accepted packet. This does not guarantee exactly-once
+delivery across resets or different senders.
+
+After a fault, release TX, restore RX and drain stale responses before
+rearm. Check uncertainWrite() before deciding how to recover. There are no
+automatic retries of explicit writes. A broadcast only reports SentUnconfirmed.
+The generic master does not grant permission to operate actuators or implement
+a PUMS session. See tests/master.cpp and tests/fleet.cpp for complete examples.
