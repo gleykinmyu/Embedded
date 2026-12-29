@@ -46,6 +46,8 @@ struct Direction : serial::IDirectionControl {
     }
 };
 struct Receiver : IFrameReceiver {
+    unsigned losses = 0;
+    void eventLost(misc::Micros) noexcept override { ++losses; }
     Bytes data;
     io::Result<FrameInfo> receive(io::Bytes dst) noexcept override {
         if (data.empty())
@@ -131,6 +133,7 @@ int main() {
     line.lose = true;
     assert(transfer(poll).empty());
     line.lose = false;
+    assert(rx.losses == 1);
     auto event = transfer(poll);
     assert(event.at(10) == 5);
     b.set<Count>(0, 6);

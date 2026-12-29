@@ -209,3 +209,19 @@ changes, typed fields, locking, atomic registration and writes, address
 limits, partial TX and deferred RX switching, alternating standard and Fast traffic,
 malformed frames, ACK and virtual arbitration among 64 devices. Virtual timing does
 not validate electrical behavior or worst-case interrupt latency.
+
+## Shared-line slave reception
+
+Include `<modbus/transport/shared_rtu.hpp>` for the optional byte-at-a-time
+`modbus::SharedRtuReceiver`. Configure it with baud (1200–115200), symbol
+width (10–12 bits) and the hardware RX-complete lead in microseconds.
+Pass a stable RX workspace and local address to `push` on each byte and
+`idle` between bytes. Use the same wrapping microsecond clock as the slave.
+Forward UART errors to `push` and `IFrameReceiver::eventLost` to
+`SharedRtuReceiver::eventLost`. The slave sends this notification on event
+arbitration loss even when statistics are disabled. Discovery is independent.
+Call `reset` when flushing the port. The receiver owns no UART or storage
+for a second frame. Valid traffic addressed to other stations is counted by
+`foreignFrames()` separately from the requests delivered to the slave.
+Keep transceiver control, physical startup synchronization, and device
+write policy in the application.
