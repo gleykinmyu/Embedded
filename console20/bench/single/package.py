@@ -7,6 +7,7 @@ import struct
 parser = argparse.ArgumentParser()
 parser.add_argument('directory', type=Path)
 parser.add_argument('--serial')
+parser.add_argument('--legacy',action='store_true')
 args = parser.parse_args()
 root = args.directory
 package = root / 'update.bin'
@@ -32,7 +33,11 @@ else:
     data = package.read_bytes()
     port, = [p.device for p in list_ports.comports() if p.serial_number == args.serial
              and (p.vid,p.pid)==(0x0483,0x5740)]
-    with serial.Serial(port,115200,timeout=35,write_timeout=120) as usb:
+    with serial.Serial(port,115200,timeout=35 if args.legacy else 4,write_timeout=120) as usb:
+        if not args.legacy:
+            from compact import update
+            update(usb,data)
+            raise SystemExit(0)
         for request, expected in [(b'U',b'HEADER\n'),(data[:116],b'DATA\n'),(data[116:],b'OK\n')]:
             usb.write(request)
             result = usb.readline()

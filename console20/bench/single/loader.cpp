@@ -1,7 +1,8 @@
 #include "bench.h"
 #include "stm32f4xx_hal.h"
 #include <stm32f4/usb_cdc.hpp>
-#include <boot/loader.hpp>
+#include <boot/compact.hpp>
+#include <boot/single_slot.hpp>
 #include <mbedtls/sha256.h>
 #include <uECC.h>
 #include "key.h"
@@ -89,61 +90,38 @@ extern "C" void run() {
     Flash flash;
     Auth auth;
     boot::SingleSlot slot(flash, auth);
-    boot::Loader loader(slot);
+    boot::UpdateManager<> manager(slot);
+    boot::Compact<> link(manager, 1);
     stm32f4::CdcStream usb;
-    uint32_t last = HAL_GetTick();
-    bool autoBoot = loader.bootable(), receiving = false;
-    const char* reply = nullptr;
+    const auto start = HAL_GetTick();
+    auto last = start;
+    bool autoBoot = slot.bootable();
     for (;;) {
-        if (autoBoot && HAL_GetTick() - last >= 5000)
-            launch();
         if (stm32f4_cdc_service()) {
             bench_wait();
             continue;
         }
-        if (usb.updateSession()) {
-            loader.reset();
-            receiving = false;
-            reply = nullptr;
+        if (manager.owns(1))
+            autoBoot = false;
+        if (usb.updateSession())
+            link.reset();
+        auto now = HAL_GetTick();
+        if (autoBoot && now - start >= 5000 && !link.partial() && !link.pending()) {
+            autoBoot = false;
+            if (slot.bootable())
+                launch();
         }
-        if (receiving && HAL_GetTick() - last >= 15000) {
-            loader.reset();
-            receiving = false;
-            reply = "TIMEOUT\n";
-        }
-        if (reply) {
-            auto n = strlen(reply);
-            if (usb.write({reinterpret_cast<const uint8_t*>(reply), n}).value == n)
-                reply = nullptr;
-        } else if (usb.readiness().readable) {
-            if (!receiving) {
-                uint8_t cmd;
-                if (usb.read({&cmd, 1}).value) {
-                    if (cmd == 'U') {
-                        autoBoot = false;
-                        loader.reset();
-                        receiving = true;
-                        last = HAL_GetTick();
-                        reply = "HEADER\n";
-                    }
-                    if (cmd == 'G' && loader.bootable())
-                        launch();
-                }
-            } else {
-                auto before = loader.phase();
-                auto status = loader.poll(usb);
-                if (status == io::Status::Ok)
-                    last = HAL_GetTick();
-                if (loader.phase() == boot::Phase::Failed) {
-                    reply = "ERROR\n";
-                    receiving = false;
-                } else if (loader.phase() == boot::Phase::Complete) {
-                    reply = "OK\n";
-                    receiving = false;
-                } else if (before != loader.phase())
-                    reply = "DATA\n";
+        if ((manager.owns(1) || link.partial() || link.pending()) && now - last >= 15000)
+            link.reset();
+        if (manager.progress().state == boot::State::Activated && !link.pending() &&
+            usb.sync() == io::Status::Ok)
+            launch();
+        auto ready = usb.readiness();
+        if (link.pending() ? ready.writable : ready.readable) {
+            if (link.poll(usb) == io::Status::Ok) {
+                last = HAL_GetTick();
+                continue;
             }
-            continue;
         }
         bench_wait();
     }

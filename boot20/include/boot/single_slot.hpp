@@ -1,4 +1,5 @@
 #pragma once
+#include "update.hpp"
 #include <io/bytes.hpp>
 #include <io/status.hpp>
 #include <algorithm>
@@ -17,7 +18,7 @@ constexpr std::uint32_t word(io::ConstBytes bytes, std::size_t offset) noexcept 
 // Flash exposes only the metadata and application partitions. Its writes
 // are synchronous. Auth verifies both the signed description and stored bytes.
 template<class Flash, class Auth>
-class SingleSlot {
+class SingleSlot final : public IFirmwareUpdate {
     using Status = io::Status;
     Flash& flash_;
     Auth& auth_;
@@ -46,7 +47,23 @@ public:
         Manifest stored{};
         return !active_ && flash_.metadata(stored) && accepts(stored) && valid(stored);
     }
-    void abort() noexcept { active_ = false; }
+    Capabilities capabilities() const noexcept override { return {Flash::capacity, Flash::board}; }
+    Status begin(ImageInfo info) noexcept override {
+        Manifest m{};
+        if (info.metadata.size() != m.size())
+            return Status::InvalidArgument;
+        std::copy(info.metadata.begin(), info.metadata.end(), m.begin());
+        if (info.size != word(m, 12))
+            return Status::InvalidArgument;
+        return begin(m);
+    }
+    Status write(uint32_t offset, io::ConstBytes data) noexcept override {
+        if (offset != written_)
+            return Status::OutOfRange;
+        return append(data);
+    }
+    Status activate() noexcept override { return bootable() ? Status::Ok : Status::DataError; }
+    void abort() noexcept override { active_ = false; }
     [[nodiscard]] Status begin(const Manifest& m) noexcept {
         if (active_)
             return Status::NotReady;
@@ -82,7 +99,7 @@ public:
         written_ += data.size();
         return Status::Ok;
     }
-    [[nodiscard]] Status finish() noexcept {
+    [[nodiscard]] Status finish() noexcept override {
         if (!active_ || remaining())
             return Status::NotReady;
         abort();

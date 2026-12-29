@@ -1,15 +1,58 @@
 # boot20
 
-Link boot20 and include <boot/loader.hpp>. Select the policy at compile time.
+Link the boot20 interface target. The application owns storage, verifier,
+stream and timeout clock. Use one manager per backend and serialize calls.
 
 ```cpp
-boot::SingleSlot policy(flash, auth);
-boot::Loader loader(policy);
+#include <boot/compact.hpp>
+#include <boot/single_slot.hpp>
+
+boot::SingleSlot slot(flash, auth);
+boot::UpdateManager<> manager(slot);
+boot::Compact<> usb(manager, 1);
+boot::Compact<> uart(manager, 2);
 ```
 
-Only SingleSlot is implemented. Other policies must implement Strategy.
-Call poll with an io::IByteReader and reset on timeout or session change.
-One call consumes up to 64 bytes. Erase and verification can block.
+[IFirmwareUpdate](include/boot/update.hpp) separates platform operations from
+framing. Begin takes a 32-bit size and backend-specific metadata. The caller
+supplies unique nonzero session IDs. Only one adapter may update at once.
+Call poll(stream) for each active adapter and reset it on session loss and
+inactivity timeout. A single call reads or writes a bounded prefix. Flash
+operations in SingleSlot are synchronous and can block. State advances only
+on success. WouldBlock means retry. A failed write or finish releases the
+session. Confirm is a local application operation, unsupported on SingleSlot.
+Loader<Strategy> in loader.hpp remains available for the old stream reader.
+Never use both consumers on the same backend at once.
+
+## Compact v1
+
+Stop and wait. All integers are little-endian. Frame fields are A5, command
+byte, 32-bit argument, byte count, payload, CRC16-CCITT (1021 hex, initial
+FFFF, no reflection or final XOR). CRC covers everything before it. Responses
+set command bit 7 and report the next expected offset in the argument.
+The payload starts with status and state. Info adds protocol version, maximum
+block size, board ID (u32), capacity (u32) and flags (confirmation, rollback).
+States 0–3 mean idle, receiving, verified and activated. Status 0–8 means OK,
+retry, not ready, invalid argument, range, denied, data error, unsupported
+and other failure respectively.
+
+|Command|Argument|Payload|
+|---|---|---|
+|1 Info|0|empty|
+|2 Begin|image size|backend metadata, 116 bytes for SingleSlot|
+|3 Write|byte offset|1–128 bytes by default|
+|4 Progress|0|empty|
+|5 Finish|0|empty|
+|6 Activate|0|empty|
+|7 Abort|0|empty|
+
+An exact repeat of the last accepted write is acknowledged without programming.
+Conflicting or out-of-order writes return the expected offset. Do not retry
+Begin blindly. Reconnect after framing loss. Activate prepares handoff only
+after Finish. Drain and sync the reply before resetting or jumping. On
+SingleSlot, Finish already publishes the image for the next reset. Abort
+cannot restore an erased app or unpublish committed metadata. CRC protects
+the frame against transmission errors, not unauthorized access.
 
 The 116-byte manifest contains five LE32 fields (magic 0x31544f42, board,
 base, length, nonzero version), SHA-256 of the application and a 64-byte
@@ -43,10 +86,8 @@ The first installation replaces the existing application at 0x08000000.
 With a valid application the loader waits five seconds before launch.
 Otherwise it waits indefinitely. During this window use
 python single/package.py $dir --serial $UsbSerial to install the package.
-U requests HEADER. After signature verification and erase, DATA requests
-the payload. OK indicates verified installation. G starts the validated app.
-Timeout after 15 seconds of inactivity or session change requires a new U.
-
-Host test boot_single_slot models 503 byte-operation boundaries including both
-endpoints with a test verifier. Real USB timing during erase, power interruption
-and handoff still require bench verification.
+Compact v1 is the default. Use --legacy only with the previous U/G loader.
+Timeout after 15 seconds of inactivity or session change requires a new transfer.
+The previous hardware results in results-f407.md cover U/G only.
+Run CTest with EMBEDDED_HOST_TESTS=ON and -R boot_ for the 503 interruption
+boundaries, Compact and Python/C++ interoperability (Python 3 required).
