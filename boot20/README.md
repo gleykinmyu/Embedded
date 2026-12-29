@@ -1,5 +1,61 @@
 # boot20
 
+## Reusing Compact v1 over different links
+
+Share one UpdateManager across channels for a given IFirmwareUpdate backend.
+Assign each channel a distinct nonzero owner and serialize all operations.
+SingleSlot handles firmware policy. Panel20 supplies a separate ProjectAB
+backend for display data. Keep flash layout and image verification in the backend.
+
+For USB CDC, UART or TCP, wrap the byte stream in io::IByteStream and run
+CompactChannel. Reset it on disconnect. For Modbus, include
+`<boot/modbus.hpp>` and provide modbus20 RegisterAccess with two free areas.
+
+```cpp
+boot::UpdateManager<192> manager(backend);
+boot::ModbusAdapter<192> bus(manager, 1);
+// In initialization, check bus.bind(regs, 8200, 8330).
+// After each ADU and on idle ticks, outside the register lock:
+if (bus.poll(clock_ms, txOk)) handoff();
+```
+
+Use a monotonic millisecond clock. Report whether the response actually
+drained. Activate handoff waits for the reply read and drain or the channel
+timeout. Reserve one master for updates. All clients on this adapter share
+one owner. Ownership does not authenticate a remote client.
+
+Write a single complete Compact frame with FC16 at the request base. Pack
+the first byte in the high octet, pad an odd final byte with zero. The maximum
+block is 237 bytes (123 registers including framing). Read the cached reply
+with FC04 at the response base before issuing the next command. Info takes
+11 registers, other replies take 6 with a trailing pad byte. Check Compact
+status even if FC16 succeeded.
+
+Add `boot20/tools` to PYTHONPATH. With a bus implementing
+`write(address, words)` and `read(address, count) -> bytes` in wire order,
+a signed SingleSlot package can use the same client on each link.
+
+```python
+from boot20.client import update_single_slot
+from boot20.modbus import ModbusPort
+from boot20.serial_port import SerialPort
+from boot20.socket_port import SocketPort
+
+# Choose one link per update.
+update_single_slot(ModbusPort(bus, 8200, 8330), package)
+# with SerialPort(port_name) as port:
+#     update_single_slot(port, package)
+# update_single_slot(SocketPort(connected_socket), package)
+```
+
+The caller owns network setup, authentication, timeouts and socket cleanup.
+Use a trusted isolated bus or an authenticated secured connection. SocketPort
+accepts a connected TCP or TLS socket. Reconnect after a stream error and
+check device state before starting another update. The host tests exercise
+loopback TCP, Modbus and direct Compact with the C++ SingleSlot fixture.
+
+## Core
+
 Link the boot20 interface target. The application owns storage, verifier,
 stream and timeout clock. Use one manager per backend and serialize calls.
 
