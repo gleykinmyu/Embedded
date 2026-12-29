@@ -57,7 +57,7 @@ class Client:
         offset, state, _ = self.exchange(4)
         return offset, state
 
-    def upload(self, payload, *, board, metadata=b'', activate=True):
+    def upload(self, payload, *, board, metadata=b'', activate=True, progress=None):
         info = self.info()
         if (info.version != 1 or info.board != board or not info.block or
                 not 0 < len(payload) <= info.capacity or len(metadata) > max(116, info.block)):
@@ -66,6 +66,8 @@ class Client:
         for pos in range(0, len(payload), info.block):
             chunk = payload[pos:pos + info.block]
             self.exchange(3, pos + len(chunk), pos, chunk)
+            if progress:
+                progress(pos + len(chunk), len(payload))
         self.exchange(5, len(payload))
         self.exchange(6 if activate else 8, len(payload) if activate else 0)
 

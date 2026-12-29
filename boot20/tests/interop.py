@@ -26,6 +26,7 @@ class Port:
 
 class Bus:
     lost = False
+    lost_write = False
 
     def write(self, addr, words):
         data = struct.pack(">" + str(len(words)) + "H", *words)
@@ -33,6 +34,9 @@ class Bus:
         print("W", addr, data.hex(), file=p.stdin, flush=True)
         if p.stdout.readline().strip() != "OK":
             raise IOError("FC16 failed")
+        if self.cmd == 3 and not self.lost_write:
+            self.lost_write = True
+            raise TimeoutError("lost FC16 acknowledgement")
 
     def read(self, addr, n):
         print("R", addr, n, file=p.stdin, flush=True)

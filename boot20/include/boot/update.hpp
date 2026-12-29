@@ -3,6 +3,7 @@
 #include <io/bytes.hpp>
 #include <algorithm>
 #include <array>
+#include <atomic>
 
 namespace boot {
 using io::Status;
@@ -45,7 +46,7 @@ template<std::size_t Block = 128>
 class UpdateManager {
     static_assert(Block > 0 && Block <= 65535);
     IFirmwareUpdate& backend_;
-    uint32_t owner_{};
+    std::atomic<uint32_t> owner_{0};
     Progress progress_{};
     std::array<uint8_t, Block> last_{};
     std::size_t length_{};
@@ -62,7 +63,10 @@ public:
     UpdateManager& operator=(const UpdateManager&) = delete;
     Capabilities capabilities() const noexcept { return backend_.capabilities(); }
     Progress progress() const noexcept { return progress_; }
-    bool owns(uint32_t id) const noexcept { return id && id == owner_; }
+    // Only these advisory reads are concurrent. Serialize protocol calls as before.
+    uint32_t activeOwner() const noexcept { return owner_.load(std::memory_order_acquire); }
+    bool busy() const noexcept { return activeOwner() != 0; }
+    bool owns(uint32_t id) const noexcept { return id && id == activeOwner(); }
     // Activation is terminal until handoff. Losing the transport cannot
     // revoke the selection or allow a second erase while draining the ACK.
     void disconnect(uint32_t id) noexcept {
@@ -70,9 +74,9 @@ public:
             return;
         if (progress_.state == State::Receiving)
             backend_.abort();
-        owner_ = 0;
         progress_ = {};
         length_ = 0;
+        owner_ = 0;
     }
     Status cancel(uint32_t id) noexcept {
         if (!owns(id))
@@ -95,11 +99,12 @@ public:
             return Status::AccessDenied;
         if (!image.size || image.size > capabilities().capacity)
             return Status::OutOfRange;
+        owner_ = id; // Quiesce other tasks before the first flash operation.
         auto s = backend_.begin(image);
-        if (s == Status::Ok) {
-            owner_ = id;
+        if (s == Status::Ok)
             progress_ = {State::Receiving, 0, image.size};
-        }
+        else
+            owner_ = 0;
         return s;
     }
     Status write(uint32_t id, uint32_t offset, io::ConstBytes data) noexcept {

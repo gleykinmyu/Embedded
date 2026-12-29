@@ -10,7 +10,7 @@ class CompactChannel {
     uint32_t id_;
     Compact<Block> link_;
     io::IByteStream& port_;
-    uint32_t last_{};
+    uint32_t last_{}, advanced_{};
     bool lost_{};
 
 public:
@@ -38,12 +38,18 @@ public:
                 return false;
         } else {
             auto age = uint32_t(clock() - last_);
-            if (age >= sessionMs && (manager_.owns(id_) || busy()))
+            // Polling and noise must not keep an abandoned transfer alive.
+            if ((manager_.owns(id_) && uint32_t(clock() - advanced_) >= sessionMs) ||
+                (age >= sessionMs && busy()))
                 reset();
             else if (age >= frameMs && link_.partial())
                 link_.discardPartial();
         }
+        auto before = manager_.progress();
         auto status = link_.poll(port_);
+        auto after = manager_.progress();
+        if (manager_.owns(id_) && (before.state != after.state || before.offset != after.offset))
+            advanced_ = clock();
         if (status == Status::Ok)
             last_ = clock();
         else if (status != Status::WouldBlock && activating())

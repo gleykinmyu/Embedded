@@ -54,6 +54,51 @@ accepts a connected TCP or TLS socket. Reconnect after a stream error and
 check device state before starting another update. The host tests exercise
 loopback TCP, Modbus and direct Compact with the C++ SingleSlot fixture.
 
+## Coordinating background work
+
+`manager.busy()` and `manager.activeOwner()` are atomic advisory reads. Values
+are zero when idle and otherwise the caller-assigned transport ID. For example,
+pause camera polling and reject new control requests from HTTP handlers while
+busy. Keep transport pumping, watchdogs, safety interlocks and release events
+alive. A browser or external bus master must also stop its own traffic. The
+device cannot reclaim bandwidth already consumed on the wire.
+
+Only these owner reads and `owns(id)` are safe across tasks. Serialize all
+commands and progress queries. A snapshot cannot cancel in-flight work. For
+strict exclusion, drain queued operations under application control before
+erasing. The flag is raised before backend Begin, so even a rejected request
+can set it briefly. Failure of Begin, abort, disconnect and Close release it.
+A verified session remains busy until Close, activation or expiry. Activate
+keeps ownership until reset. A Compact channel expires after 15 seconds
+without a state or offset change, including while Info and Progress are polled.
+Direct users of UpdateManager must implement their own disconnect timeout.
+
+`Slave::submit(frame, true)` validates RTU address and CRC, replies with
+exception 06 for a direct request and silently skips broadcasts. Apply the
+gate selectively, excluding the update registers and necessary telemetry.
+
+## ESP-IDF EspOtaAB
+
+Include `<boot/esp_ota_ab.hpp>` only in ESP-IDF applications with app_update,
+mbedtls, otadata, two OTA partitions and a bootloader built with
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE. Supply a persistent 65-byte uncompressed
+P-256 public point, family ID, profile ID and maximum image size. A standalone
+backend advertises its family as board ID. A router can multiplex project and
+firmware by metadata prefix while sharing one UpdateManager.
+
+The host helper `boot20.esp_ota.metadata` signs the 104-byte Begin format.
+Signatures bind family, profile, whole-file SHA-256 and image length. The
+device verifies authorization before erase, writes sequentially to the next
+OTA partition, runs esp_ota_end, and compares SHA-256 from mapped flash.
+Only Activate calls esp_ota_set_boot_partition. An unconfirmed app must reset
+on failure. Arm a trial watchdog at startup and call confirm only after the
+application passes its checks. Old authorized releases are still replayable.
+This application-level verifier does not enable Secure Boot or burn eFuses.
+
+`<boot/socket_stream.hpp>` wraps a borrowed connected nonblocking BSD socket
+on ESP-IDF or POSIX. The host half-closes after reading the activation ACK.
+The application provides network access control, timeouts and cleanup.
+
 ## Core
 
 Link the boot20 interface target. The application owns storage, verifier,

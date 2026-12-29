@@ -109,6 +109,7 @@ int main(int argc, char** argv) {
            compact::get(pipe.output.data() + 11) == 407);
     assert(pipe.request(a, Begin, data.size(), m, true) == 6 && flash.budget == 10000);
     assert(pipe.request(a, Begin, data.size() - 1, m) == 3 && flash.budget == 10000);
+    assert(!manager.busy());
     assert(pipe.request(a, Begin, data.size(), m) == 0);
     auto budget = flash.budget;
     assert(pipe.request(b, Begin, data.size(), m) == 5 && pipe.request(b, Abort) == 5);
@@ -124,6 +125,7 @@ int main(int argc, char** argv) {
     assert(pipe.request(a, Finish) == 2 && pipe.request(a, Activate) == 2);
     assert(pipe.request(a, Write, 128, ConstBytes(data).last(7)) == 0);
     assert(pipe.request(a, Finish) == 0 && pipe.request(a, Finish) == 0);
+    assert(manager.busy() && manager.activeOwner() == 1);
     assert(pipe.request(a, Abort) == 2 && manager.owns(1) && slot.bootable());
     assert(pipe.request(b, Close) == 5);
     assert(pipe.request(a, Close) == 0 && !manager.owns(1) && slot.bootable());
@@ -154,6 +156,7 @@ int main(int argc, char** argv) {
     assert(manager.cancel(1) == Status::NotReady && manager.close(1) == Status::NotReady);
     a.reset();
     assert(manager.progress().state == State::Activated && slot.bootable());
+    assert(manager.busy() && manager.activeOwner() == 1);
     channel.reset();
     assert(!channel.handoffReady());
     assert(!channel.handoffExpired(now + 14999));
