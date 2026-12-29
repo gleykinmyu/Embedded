@@ -32,7 +32,7 @@ FFFF, no reflection or final XOR). CRC covers everything before it. Responses
 set command bit 7 and report the next expected offset in the argument.
 The payload starts with status and state. Info adds protocol version, maximum
 block size, board ID (u32), capacity (u32) and flags (bit 0 confirmation, bit 1 rollback, bit 2 commit on Finish).
-States 0–3 mean idle, receiving, verified and activated. Status 0–8 means OK,
+States 0-3 mean idle, receiving, verified and activated. Status 0-8 means OK,
 retry, not ready, invalid argument, range, denied, data error, unsupported
 and other failure respectively.
 
@@ -40,7 +40,7 @@ and other failure respectively.
 |---|---|---|
 |1 Info|0|empty|
 |2 Begin|image size|backend metadata, 116 bytes for SingleSlot|
-|3 Write|byte offset|1–128 bytes by default|
+|3 Write|byte offset|1-128 bytes by default|
 |4 Progress|0|empty|
 |5 Finish|0|empty|
 |6 Activate|0|empty|
