@@ -1,5 +1,19 @@
 # Nextion changes
 
+## 1.0.0 (2026-12-29)
+
+- First stable C++20 release. Nextion runtime and public API are unchanged
+  from RC7. Pin the whole Embedded tag `nextion-v1.0.0` for compatible
+  mem20, io20, time20, serial20 and misc20 versions.
+- For ordinary Nextion panels keep extendedTouch disabled. The optional
+  HMI LongPress protocol is documented in the [guide](README.md#длительное-нажатие).
+- Page-scoped commands can return PageChanged after navigation. The cancelled
+  counter records this separately from timeouts and communication errors.
+- Release accepted with an explicit exception. RC7 ran for 22 h 27 min 46 s
+  before one cancellation stopped the strict 24 h test (FAIL). QEMU reproduced
+  the signature by navigating home during stress. The physical trigger
+  remains unconfirmed. See the [lab record](https://github.com/gleykinmyu/Embedded-Archive/tree/main/labs/Nextion/results/1.0.0).
+
 ## 1.0.0-rc7
 
 - Opt into HMI-generated LongPress with Config::extendedTouch. Strict framing

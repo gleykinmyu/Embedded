@@ -1,6 +1,9 @@
-# Nextion 1.0.0-rc7 with Embedded C++20
+# Nextion 1.0.0 with Embedded C++20
 
-[LongPress in RC7](#длительное-нажатие) · [RC6 migration and RAM sizing](docs/API-NEXT.ru.md)
+Use tag `nextion-v1.0.0` for the library and its C++20 dependencies.
+[Release notes](CHANGELOG.md) · [Suite43 acceptance record](https://github.com/gleykinmyu/Embedded-Archive/tree/main/labs/Nextion/results/1.0.0)
+
+[LongPress](#длительное-нажатие) · [RC6 migration and RAM sizing](docs/API-NEXT.ru.md)
 
 [RC5 migration and measurements](docs/RC5.ru.md)
 
