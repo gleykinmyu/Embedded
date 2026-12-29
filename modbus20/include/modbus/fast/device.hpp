@@ -29,13 +29,32 @@ struct Arbitration {
     bool dominant(uint8_t slot) const {
         return slot < bits && !(key & (uint32_t(1) << (bits - 1 - slot)));
     }
-    uint32_t deadline(uint32_t baud, uint8_t slot, uint8_t symbol = 11) const {
+    // WB-MR6C 1.28.1, measured from the last stop bit at 8N2. Other
+    // rates retain the protocol minimum. Legacy FC60 is independent.
+    struct Timing {
+        uint32_t firstUs, slotBits;
+    };
+    static Timing timing(uint32_t baud, uint8_t symbol, uint8_t stops = 0) {
+        if (!stops)
+            stops = symbol == 10 ? 1 : 2; // 11 defaults to 8N2, pass 1 for 8E1/8O1
+        const uint32_t extra = stops == 1 ? (1000000UL + baud / 2) / baud : 0;
+        switch (baud) {
+        case 9600: return {3670u + extra, 13};
+        case 19200: return {1840u + extra, 16};
+        case 38400: return {1339u + extra, 16};
+        case 57600: return {1172u + extra, 16};
+        case 115200: return {1005u + extra, 20};
+        default:
+            const uint32_t start = (3500000UL * symbol + baud - 1) / baud;
+            const uint32_t floor = 800 + (12000000UL + baud - 1) / baud;
+            return {start > floor ? start : floor, uint32_t(12 + (baud + 19999UL) / 20000UL)};
+        }
+    }
+    uint32_t deadline(uint32_t baud, uint8_t slot, uint8_t symbol = 11, uint8_t stops = 0) const {
         if (legacy)
             return ((44UL + 20UL * slot) * 1000000UL + baud - 1) / baud;
-        uint32_t start = (3500000UL * symbol + baud - 1) / baud;
-        uint32_t floor = 800 + (12000000UL + baud - 1) / baud;
-        uint32_t window = 12 + (baud + 19999UL) / 20000UL;
-        return (start > floor ? start : floor) + (slot * window * 1000000UL + baud - 1) / baud;
+        const auto t = timing(baud, symbol, stops);
+        return t.firstUs + (slot * t.slotBits * 1000000UL + baud - 1) / baud;
     }
 };
 struct Reply {
@@ -145,7 +164,7 @@ class Device {
             flag ^= 1;
         if (id < q[3])
             return {};
-        uint16_t marker = priority == 2 ? 0 : priority == 1 ? 1 : 15;
+        uint16_t marker = priority == 2 ? 8 : priority == 1 ? 9 : 15;
         Arbitration a = {uint32_t((marker << 8) | id), 12, false};
         if (!total) {
             out[2] = 0x12;

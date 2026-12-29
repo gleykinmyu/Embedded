@@ -12,6 +12,7 @@ struct Config {
     uint32_t serialNumber = 0;
     uint32_t turnaroundUs = 0;
     uint32_t txTimeoutUs = 100000;
+    bool wbDiscovery = false; // FC46 marker 6, low 28 bits must be unique
 };
 struct Statistics {
     uint32_t requests{}, responses{}, crcErrors{}, frameErrors{}, exceptions{}, ioErrors{};
@@ -30,16 +31,18 @@ class FastModbus {
     bool valid;
 
 public:
-    FastModbus(Port& port, uint32_t baud, uint8_t symbolBits, uint16_t toleranceUs)
+    FastModbus(Port& port, uint32_t baud, uint8_t symbolBits, uint16_t toleranceUs,
+               uint8_t stops = 0)
         : engine(port, modern), discovery(port, legacy), tolerance(toleranceUs),
-          valid(modern.configure(baud, symbolBits, false, toleranceUs) &&
+          valid(modern.configure(baud, symbolBits, false, toleranceUs, stops) &&
                 legacy.configure(baud, symbolBits, true, toleranceUs)) {}
     bool ok() const { return valid; }
     io::Status reconfigure(serial::IPort& uart, const serial::Config& cfg, uint8_t bits) {
         if (engine.active() || discovery.active() || !uart.txIdle())
             return io::Status::WouldBlock;
         fast::Schedule a, b;
-        if (!a.configure(cfg.baud, bits, false, tolerance) ||
+        if (!a.configure(cfg.baud, bits, false, tolerance,
+                         cfg.stopBits == serial::StopBits::Two ? 2 : 1) ||
             !b.configure(cfg.baud, bits, true, tolerance))
             return io::Status::Unsupported;
         auto status = uart.configure(cfg);
@@ -127,7 +130,7 @@ public:
         // Scanned nodes use the 0xf....... key range. On a shared line
         // the remaining 28 bits must also be unique among participants.
         if constexpr (enabled)
-            if (config.serialNumber >= 0xf0000000UL)
+            if (config.serialNumber >= (config.wbDiscovery ? 0x10000000UL : 0xf0000000UL))
                 return false;
         if (backend || !link.valid() || !config.address || config.address > 247 ||
             !config.txTimeoutUs || config.txTimeoutUs > timing::TimeoutUs::kMaxDuration ||
@@ -203,6 +206,8 @@ public:
         length = r.length;
         if constexpr (enabled) {
             if (r.arb.bits) {
+                if (cfg.wbDiscovery && r.arb.bits == 32 && !r.arb.legacy && workspace.tx[2] == 3)
+                    r.arb.key |= 0x60000000UL;
                 if (!ext->start(r.arb, frame.end))
                     return fail(Status::IoError);
                 phase = Phase::Arbitrating;
@@ -265,7 +270,10 @@ public:
                 if constexpr (counters)
                     ++stats.arbitrationWon;
                 budget.start(now, cfg.txTimeoutUs);
-                phase = Phase::Writing;
+                deadline = target;
+                if constexpr (requires { a.responseGuard(); })
+                    deadline += a.responseGuard();
+                phase = Phase::Waiting;
             }
         }
         if (budget.timedOut(now))

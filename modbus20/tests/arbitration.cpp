@@ -109,7 +109,7 @@ void edges() {
     bus.add(2, 123);
     assert(bus.broadcast(frame({253, 0x46, 1})).empty() && bus.collisions == 1 && bus.winners == 2);
     Schedule s;
-    assert(!s.configure(0, 11, false, 12) && !s.configure(115200, 11, false, 61));
+    assert(!s.configure(0, 11, false, 12) && !s.configure(115200, 11, false, 77));
     assert(s.configure(115200, 11, false, 12));
     ArbitrationEngine<> dyn(n.line, s);
     assert(!dyn.start({0, 33, false}, 0));
@@ -166,7 +166,37 @@ void stress() {
     assert(!bus.collisions && !bus.failures && !bus.late);
     printf("stress: %u rounds, %u slaves, jitter 0..12 us, 0 collisions\n", rounds, count);
 }
+void wbTiming() {
+    struct Rate { uint32_t baud, first, width; };
+    for (auto r : {Rate{9600,3670,13}, Rate{19200,1840,16}, Rate{38400,1339,16},
+                   Rate{57600,1172,16}, Rate{115200,1005,20}}) {
+        for (unsigned stops : {1u, 2u}) {
+            Schedule schedule;
+            assert(schedule.configure(r.baud, 11, false, 44, stops));
+            auto phase = schedule.initialPhase();
+            auto t = schedule.first();
+            for (unsigned i = 0; i <= 32; ++i) {
+                auto start = r.first + (2-stops)*((1000000+r.baud/2)/r.baud);
+                assert(t == start + (i*r.width*1000000+r.baud-1)/r.baud);
+                t += schedule.advance(phase);
+            }
+        }
+    }
+    VirtualBus bus;
+    auto& node = bus.add(108, 0x78292);
+    node.request(poll());
+    assert(node.reply.arb.key == 0x96c);
+    auto boot = node.send();
+    node.request(poll(108, boot[3]));
+    assert(node.reply.arb.key == 0xf6c);
+    node.request(frame({108, 70, 24, 5, 4, 0, 100, 1, 2}));
+    node.send();
+    assert(node.device.changeAt(0, 1));
+    node.request(poll());
+    assert(node.reply.arb.key == 0x86c);
+}
 int main() {
+    wbTiming();
     events();
     discovery();
     edges();
