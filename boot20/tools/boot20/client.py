@@ -17,6 +17,43 @@ class Info(NamedTuple):
     flags: int
 
 
+def select_compression(info, payload, metadata, mode):
+    """Choose the smallest supported payload including the codec prefix."""
+    if mode not in ('auto', 'none', 'zlib', 'heatshrink'):
+        raise ValueError('Unknown compression mode')
+    best = ('none', payload, metadata)
+    room = max(116, info.block) - len(metadata)
+    profile = (info.flags >> 4) & 3
+    for codec in ('zlib', 'heatshrink'):
+        if mode not in ('auto', codec):
+            continue
+        supported = (info.flags & 8 and room >= 8) if codec == 'zlib' else (profile and room >= 10)
+        if not supported:
+            if mode == 'auto':
+                continue
+            raise ValueError(f'Unsupported {codec} or insufficient Compact metadata space')
+        if codec == 'zlib':
+            import zlib
+            packed = zlib.compress(payload, 9)
+            prefix = struct.pack('<4sI', b'ZL01', len(payload))
+        else:
+            try:
+                import heatshrink2
+            except ImportError as exc:
+                if mode == 'auto':
+                    continue
+                raise RuntimeError('Install heatshrink2 for Heatshrink OTA') from exc
+            w = profile + 7
+            lookahead = 4 if w == 10 else 3
+            packed = heatshrink2.compress(payload, window_sz2=w, lookahead_sz2=lookahead)
+            prefix = struct.pack('<4sIBB', b'HS01', len(payload), w, lookahead)
+        if mode != 'auto' and len(packed) >= len(payload):
+            raise ValueError('Compression would not reduce transfer size')
+        if mode != 'auto' or len(packed) + len(prefix) + len(metadata) < len(best[1]) + len(best[2]):
+            best = (codec, packed, prefix + metadata)
+    return best
+
+
 class Client:
     def __init__(self, port):
         self.port = port
@@ -57,37 +94,20 @@ class Client:
         offset, state, _ = self.exchange(4)
         return offset, state
 
-    def upload(self, payload, *, board, metadata=b'', activate=True, progress=None, compress=False, heatshrink=False):
+    def upload(self, payload, *, board, metadata=b'', activate=True, progress=None,
+               compress=False, heatshrink=False, compression=None, on_selected=None):
         info = self.info()
         if (info.version != 1 or info.board != board or not info.block or
                 not 0 < len(payload) <= info.capacity or len(metadata) > max(116, info.block)):
             raise ValueError('device or image mismatch')
-        if heatshrink:
-            profile = (info.flags >> 4) & 3
-            if compress or not profile or len(metadata) + 10 > max(116, info.block):
-                raise ValueError("Invalid or unsupported Heatshrink OTA request")
-            try:
-                import heatshrink2
-            except ImportError as exc:
-                raise RuntimeError("Install heatshrink2 for Heatshrink OTA") from exc
-            w = profile + 7
-            lookahead = 4 if w == 10 else 3
-            packed = heatshrink2.compress(payload, window_sz2=w, lookahead_sz2=lookahead)
-            if len(packed) >= len(payload):
-                raise ValueError("Compression would not reduce transfer size")
-            metadata = struct.pack("<4sIBB", b"HS01", len(payload), w, lookahead) + metadata
-            payload = packed
-        elif compress:
-            if not info.flags & 8:
-                raise ValueError("Target does not advertise zlib OTA, send without compression first")
-            if len(metadata) + 8 > max(116, info.block):
-                raise ValueError("Compressed metadata exceeds the Compact frame")
-            import zlib
-            packed = zlib.compress(payload, 9)
-            if len(packed) >= len(payload):
-                raise ValueError("Compression would not reduce transfer size")
-            metadata = struct.pack("<4sI", b"ZL01", len(payload)) + metadata
-            payload = packed
+        if sum((bool(compress), bool(heatshrink), compression is not None)) > 1:
+            raise ValueError('Choose one compression option')
+        if compression is None:
+            compression = 'zlib' if compress else 'heatshrink' if heatshrink else 'none'
+        original = len(payload)
+        codec, payload, metadata = select_compression(info, payload, metadata, compression)
+        if on_selected:
+            on_selected(codec, original, len(payload))
         self.exchange(2, 0, len(payload), metadata)
         # Only a register mailbox can replace an unread ACK. Every FC16 is
         # checked. The cumulative offset must match before the next window.
@@ -107,8 +127,9 @@ class Client:
         self.exchange(6 if activate else 8, len(payload) if activate else 0)
 
 
-def update_single_slot(port, package):
+def update_single_slot(port, package, *, compression='auto'):
     header, payload = package[:116], package[116:]
     if len(header) != 116 or not payload or struct.unpack_from('<I', header, 12)[0] != len(payload):
         raise ValueError('inconsistent package length')
-    Client(port).upload(payload, board=struct.unpack_from('<I', header, 4)[0], metadata=header)
+    Client(port).upload(payload, board=struct.unpack_from('<I', header, 4)[0], metadata=header,
+                        compression=compression)

@@ -108,7 +108,17 @@ reply only if its exact bytes and position match the last accepted block.
 ## Optional streaming compression
 
 `Client.upload(..., compress=True)` requires bit 3 of Compact Info flags.
-The default sends the original bytes, even to a capable device. The sender
+The generic Client.upload defaults to raw for compatibility with project data.
+Firmware loaders (update_single_slot and Panel20 OTA) default to compression='auto'.
+Use compression='none', 'zlib' or 'heatshrink' to override. The legacy boolean
+options are still accepted by Client.upload when compression is omitted.
+
+Auto compares raw with the supported streams that fit the metadata limit,
+including the 8 or 10 byte codec prefix in the cost. It prefers raw on a
+tie, then zlib. It skips Heatshrink if heatshrink2 is unavailable. Pass
+on_selected(codec, original_bytes, payload_bytes) to Client.upload for a
+notification before Begin. No mode retries another codec after Begin.
+For explicitly requested compression the sender
 rejects an unsupported target, oversized metadata or non-shrinking data before
 Begin. Use this option only for the image family supported by the target.
 
@@ -321,7 +331,7 @@ channel. It does not exercise ESP-IDF OTA or claim AVR compatibility.
 ## Optional Heatshrink OTA
 
 Install `heatshrink2==0.15.0` on the sender for `Client.upload(..., heatshrink=True)`.
-The default remains raw. Select at most one codec per transfer. Compact Info
+Select at most one codec per transfer. Compact Info
 flags bits 4–5 select a fixed (window bits, lookahead bits) pair for the target.
 Zero disables Heatshrink. Values 1, 2 and 3 mean (8,3), (9,3) and (10,4).
 Begin carries the compressed size. Prefix the backend metadata with ASCII
