@@ -1,14 +1,12 @@
 #pragma once
-#include <io/status.hpp>
+#include <io/status_code.hpp>
 #include <io/bytes.hpp>
-#include <algorithm>
-#include <array>
-#include <atomic>
+#include "owner.hpp"
+#include <stddef.h>
+#include <string.h>
 
 namespace boot {
 using io::Status;
-using std::uint32_t;
-using std::uint8_t;
 
 struct Capabilities {
     uint32_t capacity;
@@ -42,17 +40,17 @@ struct IFirmwareUpdate {
 };
 
 // A nonzero owner identifies an adapter/session, never an ID from the wire.
-template<std::size_t Block = 128>
+template<size_t Block = 128>
 class UpdateManager {
-    static_assert(Block > 0 && Block <= 65535);
+    static_assert(Block > 0 && Block <= 65535, "Invalid update block size");
     IFirmwareUpdate& backend_;
-    std::atomic<uint32_t> owner_{0};
+    UpdateOwner owner_;
     Progress progress_{};
-    std::array<uint8_t, Block> last_{};
-    std::size_t length_{};
+    uint8_t last_[Block]; // Only length_ initialized bytes are compared.
+    size_t length_{};
     Status failure(Status s) noexcept {
         if (s != Status::WouldBlock)
-            disconnect(owner_);
+            disconnect(activeOwner());
         return s;
     }
 
@@ -64,7 +62,7 @@ public:
     Capabilities capabilities() const noexcept { return backend_.capabilities(); }
     Progress progress() const noexcept { return progress_; }
     // Only these advisory reads are concurrent. Serialize protocol calls as before.
-    uint32_t activeOwner() const noexcept { return owner_.load(std::memory_order_acquire); }
+    uint32_t activeOwner() const noexcept { return owner_.load(); }
     bool busy() const noexcept { return activeOwner() != 0; }
     bool owns(uint32_t id) const noexcept { return id && id == activeOwner(); }
     // Activation is terminal until handoff. Losing the transport cannot
@@ -76,7 +74,7 @@ public:
             backend_.abort();
         progress_ = {};
         length_ = 0;
-        owner_ = 0;
+        owner_.store(0);
     }
     Status cancel(uint32_t id) noexcept {
         if (!owns(id))
@@ -95,16 +93,16 @@ public:
         return Status::Ok;
     }
     Status begin(uint32_t id, ImageInfo image) noexcept {
-        if (!id || owner_)
+        if (!id || busy())
             return Status::AccessDenied;
         if (!image.size || image.size > capabilities().capacity)
             return Status::OutOfRange;
-        owner_ = id; // Quiesce other tasks before the first flash operation.
+        owner_.store(id); // Quiesce other tasks before the first flash operation.
         auto s = backend_.begin(image);
         if (s == Status::Ok)
             progress_ = {State::Receiving, 0, image.size};
         else
-            owner_ = 0;
+            owner_.store(0);
         return s;
     }
     Status write(uint32_t id, uint32_t offset, io::ConstBytes data) noexcept {
@@ -116,7 +114,7 @@ public:
             return Status::InvalidArgument;
         if (offset != progress_.offset) {
             if (data.size() == length_ && offset == progress_.offset - length_ &&
-                std::equal(data.begin(), data.end(), last_.begin()))
+                memcmp(data.data(), last_, length_) == 0)
                 return Status::Ok;
             return Status::OutOfRange;
         }
@@ -125,7 +123,7 @@ public:
         auto s = backend_.write(offset, data);
         if (s != Status::Ok)
             return failure(s);
-        std::copy(data.begin(), data.end(), last_.begin());
+        memcpy(last_, data.data(), data.size());
         length_ = data.size();
         progress_.offset += length_;
         return Status::Ok;
@@ -155,6 +153,6 @@ public:
             progress_.state = State::Activated;
         return s;
     }
-    Status confirm() noexcept { return owner_ ? Status::NotReady : backend_.confirm(); }
+    Status confirm() noexcept { return busy() ? Status::NotReady : backend_.confirm(); }
 };
 }

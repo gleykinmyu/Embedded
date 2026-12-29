@@ -3,7 +3,10 @@ import struct
 
 
 class ModbusPort:
-    def __init__(self, bus, request, response):
+    def __init__(self, bus, request, response, *, write_window=1):
+        if not isinstance(write_window, int) or not 1 <= write_window <= 16:
+            raise ValueError('write_window must be 1..16')
+        self.write_window = write_window
         self.bus = bus
         self.request = request
         self.response = response

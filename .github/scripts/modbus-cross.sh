@@ -16,6 +16,7 @@ stm32)
     cpu=(-mcpu=cortex-m4 -mthumb -mfloat-abi=soft)
     flags+=("${cpu[@]}" -DSTM32F407xx -DNDEBUG -isystem "$core" -isystem "$device/Include")
     cxx+=(-std=c++20 -Iserial20/include -Iio20/include -Imisc20/include -Imem20/include)
+    arm-none-eabi-g++ "${flags[@]}" "${cxx[@]}" -Iboot20/include -c boot20/tests/cross_manager.cpp -o "$out/boot-manager.o"
     arm-none-eabi-gcc "${cpu[@]}" -c "$device/Source/Templates/gcc/startup_stm32f407xx.s" -o "$out/startup.o"
     arm-none-eabi-gcc "${flags[@]}" -std=c11 -c "$device/Source/Templates/system_stm32f4xx.c" -o "$out/system.o"
     arm-none-eabi-gcc "${flags[@]}" -std=c99 -c "$nano/nanomodbus.c" -o "$out/nano.o"
@@ -38,6 +39,7 @@ avr)
               READ_WRITE_REGISTERS READ_FILE_RECORD WRITE_FILE_RECORD READ_DEVICE_IDENTIFICATION; do
         flags+=("-DNMBS_SERVER_${fc}_DISABLED")
     done
+    avr-g++ "${flags[@]}" "${cxx[@]}" -std=c++14 -Iboot20/include -Iio20/include -c boot20/tests/cross_manager.cpp -o "$out/boot-manager.o"
     avr-gcc "${flags[@]}" -std=c99 -c "$nano/nanomodbus.c" -o "$out/nano.o"
     avr-g++ "${flags[@]}" "${cxx[@]}" -std=c++14 -fno-threadsafe-statics -c "$example/main.cpp" -o "$out/main.o"
     avr-g++ -mmcu=atmega328p -Wl,--gc-sections "$out/main.o" "$out/nano.o" -o "$out/slave.elf"

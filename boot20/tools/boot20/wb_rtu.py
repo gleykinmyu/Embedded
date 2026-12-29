@@ -13,7 +13,8 @@ def crc(data):
     return value.to_bytes(2,"little")
 
 class Wire:
-    def __init__(self,host,bind="",port="/dev/ttyRS485-2",address=17):
+    def __init__(self,host,bind="",port="/dev/ttyRS485-2",address=17,*,frame_timeout=20):
+        self.frame_timeout=frame_timeout
         import paho.mqtt.client as mqtt
         self.address=address
         self.path=port
@@ -32,7 +33,7 @@ class Wire:
         data=bytes([self.address])+pdu
         self.id+=1
         params=dict(path=self.path,baud_rate=115200,parity="N",data_bits=8,stop_bits=2,
-                    response_timeout=750,frame_timeout=20,total_timeout=2500,
+                    response_timeout=750,frame_timeout=self.frame_timeout,total_timeout=2500,
                     msg=(data+crc(data)).hex(),format="HEX",response_size=size)
         self.client.publish(self.topic,json.dumps(dict(id=self.id,params=params)))
         while True:

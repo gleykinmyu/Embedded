@@ -68,7 +68,11 @@ if(EMBEDDED_HOST_TESTS)
             "${CMAKE_CURRENT_SOURCE_DIR}/boot20/tests/interop.py" $<TARGET_FILE:boot_modbus> --modbus)
         add_test(NAME boot_tcp_interop COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/boot20/tests/interop.py" $<TARGET_FILE:boot_compact> --tcp)
-        set_tests_properties(boot_interop boot_modbus_interop boot_tcp_interop PROPERTIES TIMEOUT 15)
+        add_test(NAME boot_window_interop COMMAND "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/boot20/tests/interop.py" $<TARGET_FILE:boot_modbus> --modbus --window)
+        add_test(NAME boot_window_gap COMMAND "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/boot20/tests/interop.py" $<TARGET_FILE:boot_modbus> --modbus --window --gap)
+        set_tests_properties(boot_interop boot_modbus_interop boot_window_interop boot_window_gap boot_tcp_interop PROPERTIES TIMEOUT 15)
     endif()
     embedded_test(stm32_usb_cdc platform/stm32f4/tests/usb_cdc.cpp io20)
     target_compile_features(stm32_usb_cdc PRIVATE c_std_11)

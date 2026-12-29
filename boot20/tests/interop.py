@@ -27,10 +27,15 @@ class Port:
 class Bus:
     lost = False
     lost_write = False
+    broken = False
 
     def write(self, addr, words):
         data = struct.pack(">" + str(len(words)) + "H", *words)
         self.cmd = data[1]
+        if '--gap' in sys.argv and self.cmd == 3 and not self.broken:
+            self.broken = True
+            data = data[:7] + bytes([data[7] ^ 1]) + data[8:]
+            self.lost_write = self.lost = True
         print("W", addr, data.hex(), file=p.stdin, flush=True)
         if p.stdout.readline().strip() != "OK":
             raise IOError("FC16 failed")
@@ -81,9 +86,24 @@ if "--tcp" in sys.argv:
                 if thread.is_alive():
                     raise TimeoutError("TCP test stalled")
 else:
-    port = ModbusPort(Bus(), 8200, 8330) if "--modbus" in sys.argv else Port()
-    update(port, package)
+    window = 16 if '--window' in sys.argv else 1
+    port = ModbusPort(Bus(), 8200, 8330, write_window=window) if "--modbus" in sys.argv else Port()
+    if '--gap' in sys.argv:
+        from boot20 import Client
+        try:
+            update(port, package)
+        except OSError as exc:
+            assert exc.args[0] == ('device status', 3, 4), exc
+            client = Client(port)
+            assert client.progress() == (0, 1)
+            client.exchange(7, 0)
+            assert client.progress() == (0, 0)
+        else:
+            raise AssertionError("accepted a missing block")
+    else:
+        update(port, package)
 p.stdin.close()
-if p.wait() != 0:
+# The fixture returns 1 if there was no bootable activation.
+if p.wait() != int('--gap' in sys.argv):
     raise RuntimeError("image rejected")
 print("PASS Python to Compact C++ to SingleSlot",sys.argv[2:])

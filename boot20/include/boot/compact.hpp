@@ -1,6 +1,8 @@
 #pragma once
 #include "update.hpp"
 #include <io/stream.hpp>
+#include <array>
+#include <algorithm>
 
 namespace boot {
 enum class Command : uint8_t { Info = 1, Begin, Write, Progress, Finish, Activate, Abort, Close };

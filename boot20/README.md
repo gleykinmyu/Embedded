@@ -54,6 +54,22 @@ accepts a connected TCP or TLS socket. Reconnect after a stream error and
 check device state before starting another update. The host tests exercise
 loopback TCP, Modbus and direct Compact with the C++ SingleSlot fixture.
 
+## Cumulative Modbus acknowledgements
+
+The default ModbusPort reads every Compact acknowledgement. For an exclusive
+master using this register adapter, `ModbusPort(bus, 8200, 8330, write_window=16)`
+checks each FC16 echo and reads the Compact reply after every 16 writes and
+the last partial group. The slave processes each request before another ADU.
+It enforces contiguous offsets, validates every frame and caches the last
+reply. The host compares the cumulative offset before continuing. An error
+may surface up to 15 writes later. Restart from zero after expiry or abort.
+All other commands use individual acknowledgements. Do not enable this for
+streams or devices requiring a read to consume each response.
+
+The client uses the block size advertised by Info. Select a frame timeout
+suited to the actual serial link. WB Wire defaults to 20 ms, the Panel20 OTA
+tool uses 3 ms on its 115200 8N2 link. Keep the response timeout separate.
+
 ## Coordinating background work
 
 `manager.busy()` and `manager.activeOwner()` are atomic advisory reads. Values
@@ -76,6 +92,18 @@ Direct users of UpdateManager must implement their own disconnect timeout.
 `Slave::submit(frame, true)` validates RTU address and CRC, replies with
 exception 06 for a direct request and silently skips broadcasts. Apply the
 gate selectively, excluding the update registers and necessary telemetry.
+
+## Small targets
+
+The AVR profile builds UpdateManager alone with avr-libc and C++14.
+A borrowed byte view replaces std::span on AVR. Owner reads and writes use
+ATOMIC_RESTORESTATE so an ISR can read a 32-bit ID without tearing. The
+critical section excludes all Flash operations. On ATmega328P the manager
+with a 64-byte retry buffer takes 81 bytes of SRAM. Storage, transport and
+stack are extra. Compact and the generic Modbus adapter still require C++20.
+The cross build compiles these on Cortex-M4. See tests/cross_manager.cpp.
+The single cached block lets a duplicate write be acknowledged after a lost
+reply only if its exact bytes and position match the last accepted block.
 
 ## ESP-IDF EspOtaAB
 

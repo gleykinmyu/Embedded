@@ -63,11 +63,20 @@ class Client:
                 not 0 < len(payload) <= info.capacity or len(metadata) > max(116, info.block)):
             raise ValueError('device or image mismatch')
         self.exchange(2, 0, len(payload), metadata)
-        for pos in range(0, len(payload), info.block):
+        # Only a register mailbox can replace an unread ACK. Every FC16 is
+        # checked. The cumulative offset must match before the next window.
+        window = getattr(self.port, 'write_window', 1)
+        for i, pos in enumerate(range(0, len(payload), info.block), 1):
             chunk = payload[pos:pos + info.block]
-            self.exchange(3, pos + len(chunk), pos, chunk)
+            end = pos + len(chunk)
+            if i % window and end < len(payload):
+                request = frame(3, pos, chunk)
+                if self.port.write(request) != len(request):
+                    raise IOError('short block write')
+                continue
+            self.exchange(3, end, pos, chunk)
             if progress:
-                progress(pos + len(chunk), len(payload))
+                progress(end, len(payload))
         self.exchange(5, len(payload))
         self.exchange(6 if activate else 8, len(payload) if activate else 0)
 
