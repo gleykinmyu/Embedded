@@ -7,8 +7,11 @@ import struct
 parser = argparse.ArgumentParser()
 parser.add_argument('directory', type=Path)
 parser.add_argument('--serial')
+parser.add_argument('--uart',action='store_true',help='select ST-Link VCP by probe serial, 115200 8N1')
 parser.add_argument('--legacy',action='store_true')
 args = parser.parse_args()
+if args.uart and (not args.serial or args.legacy):
+    parser.error('--uart requires --serial and Compact')
 root = args.directory
 package = root / 'update.bin'
 if not args.serial:
@@ -32,15 +35,15 @@ else:
     from serial.tools import list_ports
     data = package.read_bytes()
     port, = [p.device for p in list_ports.comports() if p.serial_number == args.serial
-             and (p.vid,p.pid)==(0x0483,0x5740)]
-    with serial.Serial(port,115200,timeout=35 if args.legacy else 4,write_timeout=120) as usb:
+             and (p.vid,p.pid)==(0x0483,0x3752 if args.uart else 0x5740)]
+    with serial.Serial(port,115200,timeout=35 if args.legacy else 4,write_timeout=120) as stream:
         if not args.legacy:
             from compact import update
-            update(usb,data)
+            update(stream,data)
             raise SystemExit(0)
         for request, expected in [(b'U',b'HEADER\n'),(data[:116],b'DATA\n'),(data[116:],b'OK\n')]:
-            usb.write(request)
-            result = usb.readline()
+            stream.write(request)
+            result = stream.readline()
             if result != expected:
                 raise RuntimeError(result)
-        usb.write(b'G')
+        stream.write(b'G')

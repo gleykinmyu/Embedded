@@ -54,3 +54,12 @@ void fake_set_ms(uint32_t);
     } while (0)
 #define NVIC_GetPriority(n) (usb_priority >> 4)
 #define SysTick_Config(n) 0u
+typedef struct {
+    volatile uint32_t SR, DR, BRR, CR1, CR2, CR3;
+} USART_TypeDef;
+enum {
+    USART_SR_PE = 1, USART_SR_FE = 2, USART_SR_NE = 4, USART_SR_ORE = 8,
+    USART_SR_RXNE = 32, USART_SR_TC = 64, USART_SR_TXE = 128,
+    USART_CR1_RE = 4, USART_CR1_TE = 8, USART_CR1_RXNEIE = 32,
+    USART_CR1_TXEIE = 128, USART_CR1_UE = 8192
+};

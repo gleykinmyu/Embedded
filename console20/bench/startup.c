@@ -4,6 +4,9 @@ extern uint32_t stack_top;
 extern void boot(void);
 extern void SysTick_Handler(void);
 extern void OTG_FS_IRQHandler(void);
+#ifdef SINGLE_LOADER
+extern void USART1_IRQHandler(void);
+#endif
 extern const uintptr_t vectors[];
 
 static void trap(void) {
@@ -29,6 +32,12 @@ const uintptr_t vectors[LastVector + 1] = {(uintptr_t)&stack_top,
                                            (uintptr_t)reset_handler,
                                            [2 ... 14] = (uintptr_t)trap,
                                            [15] = (uintptr_t)SysTick_Handler,
+#ifdef SINGLE_LOADER
+                                           [16 ... 15 + USART1_IRQn] = (uintptr_t)trap,
+                                           [16 + USART1_IRQn] = (uintptr_t)USART1_IRQHandler,
+                                           [17 + USART1_IRQn ... UsbVector - 1] = (uintptr_t)trap,
+#else
                                            [16 ... UsbVector - 1] = (uintptr_t)trap,
+#endif
                                            [UsbVector] = (uintptr_t)OTG_FS_IRQHandler,
                                            [UsbVector + 1 ... LastVector] = (uintptr_t)trap};

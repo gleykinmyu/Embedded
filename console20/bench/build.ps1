@@ -91,19 +91,21 @@ try {
     # Verify the final linked addresses, including the Thumb bit, with and without LTO.
     $symbols = @{}
     & "$Bin/arm-none-eabi-nm" -n "$out/bench.elf" | ForEach-Object {
-        if ($_ -match '^([0-9a-fA-F]+) \w (vectors|reset_handler|SysTick_Handler|OTG_FS_IRQHandler|bench_metrics)$') {
+        if ($_ -match '^([0-9a-fA-F]+) \w (vectors|reset_handler|SysTick_Handler|OTG_FS_IRQHandler|USART1_IRQHandler|bench_metrics)$') {
             $symbols[$Matches[2]] = [Convert]::ToUInt32($Matches[1], 16)
         }
     }
     $image = [IO.File]::ReadAllBytes((Resolve-Path "$out/bench.bin").Path)
     $base = if ($Single -eq "App") { 0x08020000 } elseif ($Flash) { 0x08000000 } elseif ($RamTrial) { 0x20010000 } else { 0x20000000 }
     $offset = $symbols.vectors - $base
-    if ($symbols.Count -ne 5 -or $offset -lt 0 -or ($offset % 512) -or
+    $withUart = $Single -eq "Loader"
+    if ($symbols.Count -ne (5 + [int]$withUart) -or $offset -lt 0 -or ($offset % 512) -or
         ($Flash -and ($offset -ne 0 -or $image.Length -gt 16384 -and !$Single)) -or
         [BitConverter]::ToUInt32($image, $offset) -ne 0x20020000) {
         throw 'Invalid image layout or incomplete symbol table'
     }
     $indices = @{ reset_handler=1; SysTick_Handler=15; OTG_FS_IRQHandler=83 }
+    if ($withUart) { $indices.USART1_IRQHandler = 53 }
     foreach ($name in $indices.Keys) {
         $entry = [BitConverter]::ToUInt32($image, $offset + 4 * $indices[$name])
         if ($entry -ne ($symbols[$name] -bor 1)) { throw "Wrong vector for $name" }

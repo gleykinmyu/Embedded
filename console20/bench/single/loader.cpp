@@ -1,4 +1,5 @@
 #include "bench.h"
+#include <stm32f4/usart.hpp>
 #include "stm32f4xx_hal.h"
 #include <stm32f4/usb_cdc.hpp>
 #include <boot/compact.hpp>
@@ -70,7 +71,29 @@ public:
         return boot::word(b, 0) == 0x20020000 && (pc & 1) && pc >= base + 8 && pc - base < b.size();
     }
 };
+stm32f4::UsartStream<>* uart;
+void startUart(stm32f4::UsartStream<>& port) {
+    __HAL_RCC_USART1_CLK_ENABLE();
+    __HAL_RCC_USART1_FORCE_RESET();
+    __HAL_RCC_USART1_RELEASE_RESET();
+    // PA9 TX, PA10 RX, AF7. Leave USB FS on PA11/12.
+    GPIOA->AFR[1] = (GPIOA->AFR[1] & ~0xff0u) | 0x770u;
+    GPIOA->PUPDR = (GPIOA->PUPDR & ~(3u << 20)) | (1u << 20);
+    GPIOA->MODER = (GPIOA->MODER & ~(15u << 18)) | (10u << 18);
+    uart = &port;
+    if (port.start(48000000, 115200) != io::Status::Ok)
+        __builtin_trap();
+    NVIC_SetPriority(USART1_IRQn, 4);
+    NVIC_ClearPendingIRQ(USART1_IRQn);
+    NVIC_EnableIRQ(USART1_IRQn);
+}
 [[noreturn]] void launch() {
+    NVIC_DisableIRQ(USART1_IRQn);
+    uart->stop();
+    NVIC_ClearPendingIRQ(USART1_IRQn);
+    GPIOA->MODER = GPIOA->MODER & ~(15u << 18);
+    GPIOA->PUPDR = GPIOA->PUPDR & ~(3u << 20);
+    __HAL_RCC_USART1_CLK_DISABLE();
     NVIC_DisableIRQ(OTG_FS_IRQn);
     reinterpret_cast<USB_OTG_DeviceTypeDef*>(USB_OTG_FS_PERIPH_BASE + USB_OTG_DEVICE_BASE)->DCTL |=
         USB_OTG_DCTL_SDIS;
@@ -86,45 +109,61 @@ public:
     __builtin_unreachable();
 }
 }
+extern "C" volatile bool uart_wake;
+extern "C" void USART1_IRQHandler() {
+    uart->irq();
+    uart_wake = true;
+}
+namespace {
+struct Channel {
+    boot::Compact<> link;
+    io::IByteStream& port;
+    uint32_t last;
+    bool busy() const { return link.partial() || link.pending(); }
+    bool step(bool owner) {
+        if ((owner || busy()) && HAL_GetTick() - last >= 15000)
+            link.reset();
+        if (link.poll(port) != io::Status::Ok)
+            return false;
+        last = HAL_GetTick();
+        return true;
+    }
+    bool flushed() { return !link.pending() && port.sync() == io::Status::Ok; }
+};
+}
 extern "C" void run() {
     Flash flash;
     Auth auth;
     boot::SingleSlot slot(flash, auth);
     boot::UpdateManager<> manager(slot);
-    boot::Compact<> link(manager, 1);
     stm32f4::CdcStream usb;
+    stm32f4::UsartStream<> serial(*USART1);
+    startUart(serial);
     const auto start = HAL_GetTick();
-    auto last = start;
+    Channel cdc{{manager, 1}, usb, start};
+    Channel vcp{{manager, 2}, serial, start};
     bool autoBoot = slot.bootable();
     for (;;) {
-        // Consume the wakeup before checking readiness. A later IRQ still prevents WFI.
+        uart_wake = false;
         (void)stm32f4_cdc_take_notification();
-        if (stm32f4_cdc_service()) {
-            bench_wait();
-            continue;
-        }
-        if (manager.owns(1))
-            autoBoot = false;
+        bool recovering = stm32f4_cdc_service();
         if (usb.updateSession())
-            link.reset();
-        auto now = HAL_GetTick();
-        if (autoBoot && now - start >= 5000 && !link.partial() && !link.pending()) {
+            cdc.link.reset();
+        if (autoBoot && HAL_GetTick() - start >= 5000 && !cdc.busy() && !vcp.busy()) {
             autoBoot = false;
             if (slot.bootable())
                 launch();
         }
-        if ((manager.owns(1) || link.partial() || link.pending()) && now - last >= 15000)
-            link.reset();
-        if (manager.progress().state == boot::State::Activated && !link.pending() &&
-            usb.sync() == io::Status::Ok)
+        bool work = false;
+        if (!recovering)
+            work = cdc.step(manager.owns(1));
+        work |= vcp.step(manager.owns(2));
+        if (manager.owns(1) || manager.owns(2))
+            autoBoot = false;
+        if (manager.progress().state == boot::State::Activated &&
+            (manager.owns(1) ? cdc.flushed() : vcp.flushed()))
             launch();
-        auto ready = usb.readiness();
-        if (link.pending() ? ready.writable : ready.readable) {
-            if (link.poll(usb) == io::Status::Ok) {
-                last = HAL_GetTick();
-                continue;
-            }
-        }
-        bench_wait();
+        if (!work)
+            bench_wait();
     }
 }

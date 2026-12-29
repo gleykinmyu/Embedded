@@ -91,3 +91,42 @@ Timeout after 15 seconds of inactivity or session change requires a new transfer
 The previous hardware results in results-f407.md cover U/G only.
 Run CTest with EMBEDDED_HOST_TESTS=ON and -R boot_ for the 503 interruption
 boundaries, Compact and Python/C++ interoperability (Python 3 required).
+
+## F407 dual transport bench
+
+The SingleSlot loader listens on USB FS CDC and USART1 (PA9 TX, PA10 RX,
+115200 8N1, PCLK2 48 MHz). See [USART driver](../platform/stm32f4/USART.md).
+The application still provides its console over USB only. Start the client
+within five seconds of reset when a valid application is present.
+
+From console20/bench use one of these commands with the matching signed package.
+The serial number identifies either the board USB device or the ST-Link VCP.
+The UART selector currently matches ST-Link VID 0483 PID 3752.
+
+    python single/package.py DIR --serial USB_SERIAL
+    python single/package.py DIR --uart --serial STLINK_SERIAL
+
+Both channels share one manager and one Flash backend. Each has a separate
+Compact parser, owner ID and 15 s inactivity timer. The first accepted Begin
+owns the session. Progress is public. The peer cannot write, finish, activate
+or abort. Closing the USB session resets only that channel. A UART cable
+disconnect is detected by inactivity. After interruption restart from zero.
+Use stop-and-wait. Flash operations can stall IRQ handling on F407. An
+unsolicited frame during erase may be lost. Query status before restarting.
+
+### Destructive dual-port bench test
+
+Use only on the development board with a backup and matching signed image.
+This test erases the application several times, then installs it via UART.
+A failed test may leave the board waiting in the loader.
+
+    python single/dual_test.py DIR/update.bin --usb USB_SERIAL --probe STLINK_SERIAL
+
+F407 measurement with 14,076-byte v3.2 application, including Info through
+Activate ACK, excluding USB re-enumeration: USB 1.5 s, UART 3.0 s.
+Idle non-WFI fraction was about 1.2% over 1.43 s with USB open. Loader image
+21,912 bytes, .data + .bss 3,084 bytes. Local stream queues and protocol
+buffers use additional stack. Seven concurrent Begin trials (including
+three with staged final bytes) each produced one Ok and one AccessDenied.
+Both ownership directions, UART timeout under peer Progress traffic, SWD
+readback and automatic launch after reset passed.
