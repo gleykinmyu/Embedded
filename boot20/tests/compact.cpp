@@ -1,7 +1,7 @@
 #include <iostream>
 #include <string>
 #include "fixture.hpp"
-#include <boot/compact.hpp>
+#include <boot/channel.hpp>
 #include <vector>
 using namespace boot;
 using Buffer = std::vector<uint8_t>;
@@ -77,8 +77,33 @@ int main(int argc, char** argv) {
     Compact<> a(manager, 1), b(manager, 2);
     Pipe pipe;
     using enum Command;
+    // Recover at every possible header alignment without reconnecting.
+    Buffer info{165, 1, 0, 0, 0, 0, 0};
+    auto crc = compact::crc(info);
+    info.push_back(uint8_t(crc));
+    info.push_back(uint8_t(crc >> 8));
+    for (unsigned n = 1; n <= 6; ++n) {
+        Buffer noise(n, 0);
+        noise.insert(noise.end(), info.begin(), info.end());
+        noise.insert(noise.end(), info.begin(), info.end());
+        pipe.pump(a, noise);
+        assert(pipe.output.size() == 44 && !a.partial());
+    }
+    Buffer invalid{165, 3, 0, 0, 0, 1, 255};
+    invalid.insert(invalid.end(), info.begin(), info.end());
+    // Invalid length followed by a marker in the next request.
+    pipe.pump(a, invalid);
+    assert(pipe.output.size() == 22);
+    CompactChannel<> channel(manager, 1, pipe);
+    uint32_t now = UINT32_MAX - 50;
+    auto clock = [&] { return now; };
+    pipe.input = ConstBytes(info).first(3);
+    assert(channel.step(clock) && channel.busy());
+    now += 250;
+    assert(!channel.step(clock) && !channel.busy());
     auto data = flash.app;
     data[0] = 42;
+    std::copy(info.begin(), info.end(), data.begin() + 10); // Embedded marker is payload.
     auto m = make(data);
     assert(pipe.request(a, Info) == 0 && pipe.output[10] == 128 &&
            compact::get(pipe.output.data() + 11) == 407);
@@ -99,7 +124,9 @@ int main(int argc, char** argv) {
     assert(pipe.request(a, Finish) == 2 && pipe.request(a, Activate) == 2);
     assert(pipe.request(a, Write, 128, ConstBytes(data).last(7)) == 0);
     assert(pipe.request(a, Finish) == 0 && pipe.request(a, Finish) == 0);
-    assert(pipe.request(a, Activate) == 0 && flash.app == data);
+    assert(pipe.request(a, Abort) == 2 && manager.owns(1) && slot.bootable());
+    assert(pipe.request(b, Close) == 5);
+    assert(pipe.request(a, Close) == 0 && !manager.owns(1) && slot.bootable());
     a.reset();
     assert(manager.confirm() == Status::Unsupported);
     assert(pipe.request(b, Begin, data.size(), m) == 0);
@@ -109,4 +136,27 @@ int main(int argc, char** argv) {
     pipe.status = Status::NotOpen;
     assert(a.poll(pipe) == Status::NotOpen && !manager.owns(1));
     assert(!slot.bootable());
+    pipe.status = Status::WouldBlock;
+    assert(pipe.request(a, Begin, data.size(), m) == 0);
+    assert(pipe.request(a, Close) == 2);
+    assert(pipe.request(a, Write, 0, first) == 0);
+    assert(pipe.request(a, Write, 128, ConstBytes(data).last(7)) == 0);
+    assert(pipe.request(a, Finish) == 0);
+    Buffer activate{165, 6, 0, 0, 0, 0, 0};
+    auto check = compact::crc(activate);
+    activate.push_back(uint8_t(check));
+    activate.push_back(uint8_t(check >> 8));
+    pipe.input = activate;
+    now = 301;
+    while (!pipe.input.empty())
+        assert(channel.step(clock));
+    assert(channel.activating() && channel.busy() && !channel.handoffReady());
+    assert(manager.cancel(1) == Status::NotReady && manager.close(1) == Status::NotReady);
+    a.reset();
+    assert(manager.progress().state == State::Activated && slot.bootable());
+    channel.reset();
+    assert(!channel.handoffReady());
+    assert(!channel.handoffExpired(now + 14999));
+    assert(channel.handoffExpired(now + 15000));
+    assert(pipe.request(b, Begin, data.size(), m) == 5);
 }

@@ -3,7 +3,7 @@
 #include <io/stream.hpp>
 
 namespace boot {
-enum class Command : uint8_t { Info = 1, Begin, Write, Progress, Finish, Activate, Abort };
+enum class Command : uint8_t { Info = 1, Begin, Write, Progress, Finish, Activate, Abort, Close };
 namespace compact {
 constexpr std::uint16_t crc(io::ConstBytes bytes) noexcept {
     std::uint16_t c = 0xffff;
@@ -73,17 +73,15 @@ class Compact {
         case Command::Activate:
             return manager_.activate(id_);
         case Command::Abort:
-            if (!manager_.owns(id_))
-                return Status::AccessDenied;
-            manager_.disconnect(id_);
-            return Status::Ok;
+            return manager_.cancel(id_);
+        case Command::Close:
+            return manager_.close(id_);
         default:
             return Status::Unsupported;
         }
     }
     void respond(Status s) noexcept {
         auto p = manager_.progress();
-        auto a = manager_.capabilities();
         reply_[0] = 0xa5;
         reply_[1] = frame_[1] | 0x80;
         compact::put(reply_.data() + 2, p.offset);
@@ -91,12 +89,13 @@ class Compact {
         reply_[7] = compact::code(s);
         reply_[8] = uint8_t(p.state);
         if (frame_[1] == uint8_t(Command::Info)) {
+            auto a = manager_.capabilities();
             reply_[6] = 13;
             reply_[9] = 1;
             reply_[10] = Block;
             compact::put(reply_.data() + 11, a.board);
             compact::put(reply_.data() + 15, a.capacity);
-            reply_[19] = a.confirmation | (a.rollback << 1);
+            reply_[19] = a.confirmation | (a.rollback << 1) | (a.commitsOnFinish << 2);
         }
         size_ = 9 + reply_[6];
         sent_ = used_ = 0;
@@ -114,6 +113,7 @@ public:
         used_ = sent_ = size_ = 0;
     }
     bool pending() const noexcept { return sent_ < size_; }
+    void discardPartial() noexcept { used_ = 0; }
     bool partial() const noexcept { return used_ != 0; }
     Status poll(io::IByteStream& port) noexcept {
         const bool tx = pending();
@@ -131,12 +131,17 @@ public:
             return Status::Ok;
         }
         used_ += r.value;
+        // Only search within an incomplete or invalid header. The payload
+        // can contain arbitrary bytes, including valid nested frames.
+        if (used_ <= 7 && (frame_[0] != 0xa5 ||
+                           (used_ == 7 && frame_[6] > frame_.size() - 9))) {
+            auto end = frame_.begin() + used_;
+            auto next = std::find(frame_.begin() + 1, end, 0xa5);
+            used_ = std::size_t(end - next);
+            std::move(next, end, frame_.begin());
+        }
         if (used_ < 7)
             return Status::Ok;
-        if (frame_[0] != 0xa5 || frame_[6] > frame_.size() - 9) {
-            used_ = 0;
-            return Status::DataError;
-        }
         if (used_ == 9u + frame_[6]) {
             auto c = compact::crc(io::ConstBytes(frame_).first(used_ - 2));
             if (frame_[used_ - 2] != uint8_t(c) || frame_[used_ - 1] != uint8_t(c >> 8))

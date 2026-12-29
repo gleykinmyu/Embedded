@@ -47,7 +47,9 @@ public:
         Manifest stored{};
         return !active_ && flash_.metadata(stored) && accepts(stored) && valid(stored);
     }
-    Capabilities capabilities() const noexcept override { return {Flash::capacity, Flash::board}; }
+    Capabilities capabilities() const noexcept override {
+        return {Flash::capacity, Flash::board, false, false, true};
+    }
     Status begin(ImageInfo info) noexcept override {
         Manifest m{};
         if (info.metadata.size() != m.size())

@@ -2,7 +2,7 @@
 #include <stm32f4.hpp>
 #include "stm32f4xx_hal.h"
 #include <stm32f4/usb_cdc.hpp>
-#include <boot/compact.hpp>
+#include <boot/channel.hpp>
 #include <boot/single_slot.hpp>
 #include <mbedtls/sha256.h>
 #include <uECC.h>
@@ -45,11 +45,22 @@ class Flash {
         if (offset > limit || data.size() > limit - offset || HAL_FLASH_Unlock() != HAL_OK)
             return false;
         bool ok = true;
-        for (auto byte : data)
-            if (HAL_FLASH_Program(FLASH_TYPEPROGRAM_BYTE, start + offset++, byte) != HAL_OK) {
+        // Same 2.7–3.6 V supply requirement as sector erase. Compact
+        // accepts arbitrary offsets and the source need not be aligned.
+        while (!data.empty()) {
+            const auto address = start + offset;
+            const bool word = !(address & 3u) && data.size() >= 4;
+            const auto width = word ? 4u : 1u;
+            uint32_t value = 0;
+            memcpy(&value, data.data(), width);
+            const auto type = word ? FLASH_TYPEPROGRAM_WORD : FLASH_TYPEPROGRAM_BYTE;
+            if (HAL_FLASH_Program(type, address, value) != HAL_OK) {
                 ok = false;
                 break;
             }
+            data = data.subspan(width);
+            offset += width;
+        }
         return HAL_FLASH_Lock() == HAL_OK && ok;
     }
 
@@ -119,23 +130,6 @@ extern "C" void USART1_IRQHandler() {
     uart->irq();
     uart_wake = true;
 }
-namespace {
-struct Channel {
-    boot::Compact<> link;
-    io::IByteStream& port;
-    uint32_t last;
-    bool busy() const { return link.partial() || link.pending(); }
-    bool step(bool owner) {
-        if ((owner || busy()) && HAL_GetTick() - last >= 15000)
-            link.reset();
-        if (link.poll(port) != io::Status::Ok)
-            return false;
-        last = HAL_GetTick();
-        return true;
-    }
-    bool flushed() { return !link.pending() && port.sync() == io::Status::Ok; }
-};
-}
 extern "C" void run() {
     Flash flash;
     Auth auth;
@@ -146,15 +140,15 @@ extern "C" void run() {
     Uart port(hardware);
     startUart(port);
     const auto start = HAL_GetTick();
-    Channel cdc{{manager, 1}, usb, start};
-    Channel vcp{{manager, 2}, port, start};
-    bool autoBoot = slot.bootable();
+    boot::CompactChannel<> cdc(manager, 1, usb);
+    boot::CompactChannel<> vcp(manager, 2, port);
+    bool autoBoot = true; // Verify once at the deadline, immediately before handoff.
     for (;;) {
         uart_wake = false;
         (void)stm32f4_cdc_take_notification();
         bool recovering = stm32f4_cdc_service();
         if (usb.updateSession())
-            cdc.link.reset();
+            cdc.reset();
         if (autoBoot && HAL_GetTick() - start >= 5000 && !cdc.busy() && !vcp.busy()) {
             autoBoot = false;
             if (slot.bootable())
@@ -162,19 +156,22 @@ extern "C" void run() {
         }
         bool work = false;
         if (!recovering)
-            work = cdc.step(manager.owns(1));
+            work = cdc.step(HAL_GetTick);
         // serial20 latches faults until acknowledged. Drop the damaged frame
         // and only the UART session, even when USB owns the update.
         if (port.takeErrors().result() != io::Status::Ok) {
             (void)port.discardRx();
-            vcp.link.reset();
+            vcp.reset();
         }
-        work |= vcp.step(manager.owns(2));
+        work |= vcp.step(HAL_GetTick);
         if (manager.owns(1) || manager.owns(2))
             autoBoot = false;
-        if (manager.progress().state == boot::State::Activated &&
-            (manager.owns(1) ? cdc.flushed() : vcp.flushed()))
+        if (cdc.handoffReady() || vcp.handoffReady())
             launch();
+        // A disconnected owner cannot drain its ACK. Re-enter verified boot
+        // after a bounded wait instead of accepting a second installation.
+        if (cdc.handoffExpired(HAL_GetTick()) || vcp.handoffExpired(HAL_GetTick()))
+            NVIC_SystemReset();
         if (!work)
             bench_wait();
     }

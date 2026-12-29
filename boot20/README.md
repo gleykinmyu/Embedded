@@ -31,7 +31,7 @@ byte, 32-bit argument, byte count, payload, CRC16-CCITT (1021 hex, initial
 FFFF, no reflection or final XOR). CRC covers everything before it. Responses
 set command bit 7 and report the next expected offset in the argument.
 The payload starts with status and state. Info adds protocol version, maximum
-block size, board ID (u32), capacity (u32) and flags (confirmation, rollback).
+block size, board ID (u32), capacity (u32) and flags (bit 0 confirmation, bit 1 rollback, bit 2 commit on Finish).
 States 0–3 mean idle, receiving, verified and activated. Status 0–8 means OK,
 retry, not ready, invalid argument, range, denied, data error, unsupported
 and other failure respectively.
@@ -44,14 +44,24 @@ and other failure respectively.
 |4 Progress|0|empty|
 |5 Finish|0|empty|
 |6 Activate|0|empty|
-|7 Abort|0|empty|
+|7 Abort|0|empty, receiving owner only|
+|8 Close|0|empty, verified owner only|
 
 An exact repeat of the last accepted write is acknowledged without programming.
 Conflicting or out-of-order writes return the expected offset. Do not retry
-Begin blindly. Reconnect after framing loss. Activate prepares handoff only
+Begin blindly. Compact searches for A5 in invalid headers. A valid header
+reserves its entire payload, even when it contains A5. CompactChannel
+discards a partial frame after a 250 ms gap and keeps the session until
+15 seconds of inactivity. The caller supplies a millisecond clock and
+serializes step() calls. Activate prepares handoff only
 after Finish. Drain and sync the reply before resetting or jumping. On
 SingleSlot, Finish already publishes the image for the next reset. Abort
-cannot restore an erased app or unpublish committed metadata. CRC protects
+cannot restore an erased app. After Finish it returns NotReady.
+Close releases a verified session without launching or undoing the commit.
+Idle describes transport ownership only. Reset boots the committed image.
+Activated is terminal. No second erase is allowed during ACK drain.
+The F407 waits for sync(), or resets into verified boot after 15 seconds
+if the ACK cannot drain. A lost Activate response does not imply cancellation. CRC protects
 the frame against transmission errors, not unauthorized access.
 
 The 116-byte manifest contains five LE32 fields (magic 0x31544f42, board,
@@ -132,3 +142,20 @@ A framing error must leave a USB owner at the same offset, release a UART
 owner and allow fresh requests on both channels.
 
 See [the serial20 migration measurements](results-serial20-f407.md).
+
+### F407 after channel and Flash changes
+
+Five installs per link of the same 14,076-byte payload with both ports open.
+Median Begin through Finish was 994 ms over USB and 2,412 ms over UART.
+Write throughput was 55.56 and 8.32 KiB/s. Aggregate non-WFI time was
+92.92% and 60.46%, including Flash stalls. Idle was 1.7%. The loader
+image used 24,564 bytes, static RAM 3,084 bytes and observed stack 2,536
+bytes (not a worst-case bound). The board uses aligned word programming
+under the same supply assumptions as its sector erase, and individual bytes
+for unaligned prefixes and tails. Verified mixed block sizes, a partial
+frame timeout, noise, Close and reset on both ports. USB close immediately
+after sending Activate without reading its ACK returned to v3.2.
+
+CI builds a disposable F407 application and loader pair in a separate
+directory. The ESP32 job compiles only the common interface and Compact
+channel. It does not exercise ESP-IDF OTA or claim AVR compatibility.

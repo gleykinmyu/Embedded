@@ -53,6 +53,11 @@ def test(usb, uart, package, line_fault=False):
         raise ValueError('invalid bench package')
     for port in (usb, uart):
         check(exchange(port, 1), (0, 0, 0))
+        port.write(b'\x00' + frame(1) * 3)
+        for _ in range(3):
+            reply = port.read(22)
+            check(reply, frame(129, 0, reply[7:-2]))
+            check(reply[19] & 4, 4)
     gate = Barrier(2)
     with ThreadPoolExecutor(2) as pool:
         futures = [pool.submit(exchange, port, 2, len(image), header, gate) for port in (usb, uart)]
@@ -64,6 +69,9 @@ def test(usb, uart, package, line_fault=False):
     for owner, peer in ((usb, uart), (uart, usb)):
         check(exchange(owner, 2, len(image), header), (0, 0, 1))
         check(exchange(owner, 3, 0, image[:128]), (0, 128, 1))
+        owner.write(frame(3, 128, image[128:256])[:13])
+        sleep(.4)
+        check(exchange(owner, 4), (0, 128, 1))
         try:
             update(peer, package)
         except BlockingIOError:
@@ -71,7 +79,7 @@ def test(usb, uart, package, line_fault=False):
         else:
             raise RuntimeError('busy device accepted second updater')
         for cmd, offset, body in [(2, len(image), header), (3, 128, image[128:256]),
-                                  (5, 0, b''), (6, 0, b''), (7, 0, b'')]:
+                                  (5, 0, b''), (6, 0, b''), (7, 0, b''), (8, 0, b'')]:
             check(exchange(peer, cmd, offset, body), (5, 128, 1))
         check(exchange(owner, 4), (0, 128, 1))
         if line_fault:

@@ -1,0 +1,24 @@
+#requires -Version 7.4
+param(
+    [Parameter(Mandatory)] [string]$Bin,
+    [Parameter(Mandatory)] [string]$Ecc,
+    [Parameter(Mandatory)] [string]$Out,
+    $Cube = "$HOME/.platformio/packages/framework-stm32cubef4",
+    $Esp = "$HOME/.platformio/packages/toolchain-xtensa-esp-elf/bin/xtensa-esp32-elf-g++"
+)
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$root = (Resolve-Path "$PSScriptRoot/../..").Path
+$bench = "$root/console20/bench"
+$pair = "$Out/lto/flash/single"
+if (Test-Path "$pair/key.h") { throw 'Use a fresh output directory for the disposable key' }
+& "$bench/build.ps1" -Flash -Single App -Bin $Bin -Cube $Cube -OutputDir $Out
+& python "$bench/single/package.py" $pair
+& "$bench/build.ps1" -Flash -Single Loader -Bin $Bin -Cube $Cube -OutputDir $Out -Ecc $Ecc
+if ((Get-Item "$pair/bench.bin").Length -gt 65536) { throw 'Loader exceeds 64 KiB' }
+if ((Get-Item "$pair/update.bin").Length -ne (116 + (Get-Item "$pair/app/bench.bin").Length)) {
+    throw 'Invalid package size'
+}
+& $Esp -std=c++20 -Os -fno-exceptions -fno-rtti -Wall -Wextra -Werror `
+    "-I$root/boot20/include" "-I$root/io20/include" "-I$root/misc20/include" `
+    -c "$root/boot20/tests/portable.cpp" -o "$Out/esp-contract.o"

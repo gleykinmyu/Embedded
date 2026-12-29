@@ -14,6 +14,7 @@ struct Capabilities {
     uint32_t board;
     bool confirmation{};
     bool rollback{};
+    bool commitsOnFinish{};
 };
 struct ImageInfo {
     uint32_t size;
@@ -62,14 +63,32 @@ public:
     Capabilities capabilities() const noexcept { return backend_.capabilities(); }
     Progress progress() const noexcept { return progress_; }
     bool owns(uint32_t id) const noexcept { return id && id == owner_; }
+    // Activation is terminal until handoff. Losing the transport cannot
+    // revoke the selection or allow a second erase while draining the ACK.
     void disconnect(uint32_t id) noexcept {
-        if (!owns(id))
+        if (!owns(id) || progress_.state == State::Activated)
             return;
         if (progress_.state == State::Receiving)
             backend_.abort();
         owner_ = 0;
         progress_ = {};
         length_ = 0;
+    }
+    Status cancel(uint32_t id) noexcept {
+        if (!owns(id))
+            return Status::AccessDenied;
+        if (progress_.state != State::Receiving)
+            return Status::NotReady;
+        disconnect(id);
+        return Status::Ok;
+    }
+    Status close(uint32_t id) noexcept {
+        if (!owns(id))
+            return Status::AccessDenied;
+        if (progress_.state != State::Verified)
+            return Status::NotReady;
+        disconnect(id);
+        return Status::Ok;
     }
     Status begin(uint32_t id, ImageInfo image) noexcept {
         if (!id || owner_)
