@@ -15,6 +15,7 @@ struct Addresses {
 };
 
 enum class AreaType : uint8_t { Holding, Input, Discrete, Coils };
+enum class RegisterLayout : uint8_t { Separate, Unified };
 enum class Access : uint8_t { Read, Write };
 enum class Result : uint8_t { Ok, IllegalAddress, IllegalValue, DeviceFailure };
 
@@ -28,6 +29,8 @@ struct AreaSpec {
     void* ctx = nullptr;
     // Optional owner for transactional holding registers. Runs under the map lock.
     Result (*writeWords)(void*, uint16_t, uint16_t, const uint16_t*) = nullptr;
+    // Read-only input provider. The offset is relative to this area.
+    Result (*readWords)(void*, uint16_t, uint16_t, uint16_t*) = nullptr;
 };
 
 inline constexpr size_t bit_storage_bytes(size_t bits) noexcept {
@@ -83,8 +86,9 @@ class RegisterAccess {
 public:
     using WriteHook = void (*)(void* ctx);
 
-    RegisterAccess(AreaSpec* storage, size_t capacity, LockRef lock = {})
-        : areas_(storage), capacity_(capacity), lock_(lock) {}
+    RegisterAccess(AreaSpec* storage, size_t capacity, LockRef lock = {},
+                   RegisterLayout layout = RegisterLayout::Separate)
+        : areas_(storage), capacity_(capacity), lock_(lock), layout_(layout) {}
     RegisterAccess(const RegisterAccess&) = delete;
     RegisterAccess& operator=(const RegisterAccess&) = delete;
 
@@ -99,13 +103,14 @@ public:
     }
 
     // Validation is all-or-nothing. Keep a gap between separate areas of
-    // the same type to prevent clients from coalescing across their boundary.
+    // the same address space to prevent clients from coalescing across their boundary.
     bool add_areas(const AreaSpec* specs, size_t n) {
         if (!areas_ || !specs || !lock_.valid() || frozen_ || !n || n > capacity_ - size_)
             return false;
         for (size_t i = 0; i < n; ++i) {
             const auto& s = specs[i];
-            if (s.type > AreaType::Coils || !s.count || !s.mem ||
+            if (s.type > AreaType::Coils || !s.count || (!s.mem && !s.readWords) ||
+                (s.readWords && (s.type != AreaType::Input || s.mem || s.sink)) ||
                 (s.writeWords && s.type != AreaType::Holding) ||
                 uint32_t(s.start) + s.count > Addresses::none)
                 return false;
@@ -150,14 +155,19 @@ public:
     }
 
 private:
-    static bool conflict(const AreaSpec& a, const AreaSpec& b) noexcept {
-        return a.type == b.type && uint32_t(a.start) + a.count >= b.start &&
+    bool sameSpace(AreaType a, AreaType b) const noexcept {
+        return a == b ||
+               (layout_ == RegisterLayout::Unified && a <= AreaType::Input && b <= AreaType::Input);
+    }
+    bool conflict(const AreaSpec& a, const AreaSpec& b) const noexcept {
+        return sameSpace(a.type, b.type) && uint32_t(a.start) + a.count >= b.start &&
                uint32_t(b.start) + b.count >= a.start;
     }
-    const AreaSpec* find(AreaType type, uint16_t a, uint16_t n) const {
+    const AreaSpec* find(AreaType type, uint16_t a, uint16_t n, bool reading = false) const {
         for (size_t i = 0; i < size_; ++i) {
             const auto& s = areas_[i];
-            if (s.type == type && a >= s.start && uint32_t(a) + n <= uint32_t(s.start) + s.count)
+            if ((reading ? sameSpace(s.type, type) : s.type == type) && a >= s.start &&
+                uint32_t(a) + n <= uint32_t(s.start) + s.count)
                 return &s;
         }
         return nullptr;
@@ -169,7 +179,7 @@ private:
             return Result::IllegalAddress;
         if (!dst)
             return Result::DeviceFailure;
-        const auto* s = find(type, a, n);
+        const auto* s = find(type, a, n, true);
         if (!s)
             return Result::IllegalAddress;
         const auto off = size_t(a - s->start);
@@ -180,6 +190,8 @@ private:
             for (size_t i = 0; i < n; ++i)
                 set_bit(dst, i, get_bit(mem, off + i));
         } else {
+            if (s->readWords)
+                return s->readWords(s->ctx, uint16_t(off), n, dst);
             std::memmove(dst, mem + off, sizeof(T) * n);
         }
         return Result::Ok;
@@ -221,6 +233,7 @@ private:
     size_t capacity_;
     size_t size_ = 0;
     LockRef lock_;
+    const RegisterLayout layout_;
     WriteHook hook_ = nullptr;
     void* hookCtx_ = nullptr;
     bool frozen_ = false;

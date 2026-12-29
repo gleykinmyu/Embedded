@@ -1,6 +1,6 @@
-# modbus20 v0.2.0 Hardware Preview
+# modbus20 v0.3.0 Hardware Preview
 
-Pin Embedded at `modbus20-v0.2.0` to reproduce this preview. The version applies
+Pin Embedded at `modbus20-v0.3.0` to reproduce this preview. The version applies
 to the Modbus module. Its API may change as more hardware is tested.
 See the [release notes and hardware checklist](RELEASE.md) for measured results
 and limits of each target.
@@ -11,8 +11,10 @@ headers. The protocol and arbitration subset also builds with AVR-GCC in C++14.
 
 The optional [WirenBoardBank](examples/wb/README.md) adds a device identity,
 uptime and staged serial settings. It requires a completion step on the bus
-owner after each request that stages a change. Existing slave applications
-can keep their maps unchanged if they omit the service bank.
+owner after each request that stages a change. When upgrading from v0.2.0,
+review the [WB migration notes](RELEASE.md#migration-from-v020) before
+installing firmware or templates. Service text now uses WB `string`.
+Application labels still use `string8`.
 
 ## UTF-8 fields
 
@@ -117,10 +119,30 @@ polls, retries, ACK, discovery (0x46 and legacy 0x60) and requests by serial num
 [Complete host example](examples/buttons.cpp) · [STM32F407VG](examples/stm32/README.md)
 · [ATmega328P](examples/avr/README.md)
 
+## Register layouts
+
+`StaticMap<Buttons>` and `RegisterMap` default to separate Holding and Input
+spaces. To let WB read either area with FC03 or FC04, replace the map in the
+example with `UnifiedMap<Buttons> map;`. The example already leaves a gap
+between its Holding and Input areas. For explicit storage limits use
+`UnifiedRegisterMap<Areas<8>, Events<16>, 2>`. At the lower level, pass
+`RegisterLayout::Unified` as the fourth argument to `RegisterAccess`.
+
+Only Holding accepts FC06 and FC16. Coils and Discrete Inputs stay independent.
+The layout does not change Fast Modbus event types or source addresses.
+
+An Input area can compute words on demand through `AreaSpec::readWords`.
+Leave `mem` and `sink` null. The callback receives `ctx`, the offset relative
+to the area, a word count and the destination. Fill the requested words and
+return `Result::Ok` on success. The callback runs under the map lock. Avoid
+blocking work and recursive access to the map. See the
+[service bank](include/modbus/wirenboard.hpp) for a Flash-backed provider.
+
 ## Model contracts
 
 * Bank groups each field across all N items. Addresses are zero-based. Distinct
-  areas of one type require a gap of at least one address. A request may only
+  areas in one space require a gap of at least one address. In a unified map
+  this also applies between Holding and Input areas. A request may only
   access one area. 65535 is valid, omitted areas use Addresses::none.
 * U16, I16, U32<>, I32<>, F32<>, Registers<N>, BlockField<N> and Bit store native
   words or packed bits. Specify WordOrder::LowFirst for low-word-first pairs.
@@ -181,7 +203,8 @@ After begin succeeds, protocol() exposes the backend counters.
 
 ## Verification
 
-The host suite checks UTF-8 validation and replacement, staged UART and address
+The host suite checks separate and unified reads, read-only identity words,
+UTF-8 validation and replacement, staged UART and address
 changes, typed fields, locking, atomic registration and writes, address
 limits, partial TX and deferred RX switching, alternating standard and Fast traffic,
 malformed frames, ACK and virtual arbitration among 64 devices. Virtual timing does

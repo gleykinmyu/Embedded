@@ -26,7 +26,7 @@ target_link_libraries(controller PRIVATE motion20 Nextion::Nextion)
 | boot20 | [Single-slot boot policy and stream loader](boot20/README.md) |
 | console20 | [Bounded service console](console20/README.md) over io::IByteStream |
 | serial20 | Serial ports, buffers and simulator |
-| modbus20 | [RTU slave, typed banks, UTF-8 and optional WB Fast Modbus](modbus20/README.md) · [v0.2.0 Hardware Preview](modbus20/RELEASE.md) |
+| modbus20 | [RTU slave, typed banks, UTF-8 and optional WB Fast Modbus](modbus20/README.md) · [v0.3.0 Hardware Preview](modbus20/RELEASE.md) |
 | w25q16 | [Portable W25Q16JV driver](drivers/w25q16/README.md) |
 | stm32f4_io | [Optional STM32F4 GPIO and polling SPI](platform/stm32f4/README.md), requires application-supplied Cube HAL |
 | stm32f4_usb_cdc | [USB FS CDC ACM byte stream](platform/stm32f4/USB_CDC.md), requires C, C++ and Cube USB Device |

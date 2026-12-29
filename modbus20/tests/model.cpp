@@ -150,6 +150,45 @@ void events() {
     assert(!bank.get<Button>(1) && !bank.dirty().any());
 }
 
+void unifiedAccess() {
+    Lock mutex;
+    AreaSpec table[4]{};
+    RegisterAccess regs(table, 4, LockRef::from(mutex), RegisterLayout::Unified);
+    regs.set_write_hook(&Lock::written, &mutex);
+    auto provider = [](void* ctx, uint16_t off, uint16_t n, uint16_t* dst) {
+        assert(static_cast<Lock*>(ctx)->depth == 1 && n == 1);
+        if (!off)
+            return Result::DeviceFailure;
+        *dst = off;
+        return Result::Ok;
+    };
+    AreaSpec computed{AreaType::Input, 65534, 2, nullptr, nullptr, &mutex, nullptr, provider};
+    uint16_t word = 42;
+    auto invalid = computed;
+    invalid.mem = &word;
+    assert(!regs.add_areas(&invalid, 1));
+    invalid = computed;
+    invalid.type = AreaType::Holding;
+    assert(!regs.add_areas(&invalid, 1));
+    assert(regs.add_areas(&computed, 1));
+    AreaSpec adjacent{AreaType::Holding, 65533, 1, &word};
+    assert(!regs.add_areas(&adjacent, 1) && regs.size() == 1);
+    uint8_t coil = 0, discrete = 1, bit = 0;
+    const AreaSpec extra[] = {{AreaType::Holding, 65532, 1, &word},
+                              {AreaType::Coils, 65535, 1, &coil},
+                              {AreaType::Discrete, 65535, 1, &discrete}};
+    assert(regs.add_areas(extra, 3) && regs.freeze());
+    uint16_t out[2]{};
+    assert(regs.input(65532, 1, out) == Result::Ok && out[0] == 42);
+    assert(regs.holding(65534, 1, out) == Result::DeviceFailure && !mutex.depth);
+    assert(regs.holding(65535, 1, out) == Result::Ok && out[0] == 1 && !mutex.depth);
+    assert(regs.input(65535, 2, out) == Result::IllegalAddress);
+    assert(regs.writeHolding(65535, 1, out) == Result::IllegalAddress && !mutex.hooks);
+    assert(regs.coils(65535, 1, &bit) == Result::Ok && !bit);
+    assert(regs.discrete(65535, 1, &bit) == Result::Ok && bit == 1);
+    assert(regs.writeHolding(65532, 1, out) == Result::Ok && word == 1 && mutex.hooks == 1);
+}
+
 void bounds() {
     Bank<1, Holding<Speed>> single;
     AreaSpec data[3]{};
@@ -183,6 +222,7 @@ void bounds() {
 
 int main() {
     access();
+    unifiedAccess();
     events();
     bounds();
 }
