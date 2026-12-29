@@ -265,6 +265,30 @@ commits an ACK only after synchronous acceptance, and suppresses immediate
 repeats of its last accepted packet. This does not guarantee exactly-once
 delivery across resets or different senders.
 
+Before the first transaction, configureLine(baud, bits, marginUs) on Master or
+Controller enables a timing floor. Include start, parity and stop bits in bits.
+The floor accounts for transmission, the largest possible reply, arbitration
+and frame detection. The default processing margin is 10 ms. Explicit timeouts
+and gaps are lower bounds when this option is enabled. Without configuration
+the existing defaults remain 100 ms and 1750 us. Link framing and recovery
+delays are still the port owner's responsibility.
+
+A read timeout invalidates all ranges of that address and postpones them
+for one retry interval. A protocol exception affects only its range. Range
+lastRead, lastProbe, readFailures and probeFailures describe actual operations
+on that range. Check fresh() before use. A rejected event batch invalidates
+the old snapshot but does not advance the ACK.
+
+The optional fifth Controller template argument enables a fixed FIFO of
+single FC05/06 writes. Zero disables it. Call enqueue({id, fc, reg, value})
+from the polling owner. A write can precede the next scheduled transaction
+without interrupting an in-flight frame. With work due, a scheduled transaction
+separates consecutive writes. A result blocks further writes until takeWrite(out)
+collects it. Use takeWrite(out, true) to discard queued commands as well.
+An uncertain result requires checking the device before another command.
+Pending entries have no expiry. Session limits, interlocks and command
+authorization belong to the application.
+
 After a fault, release TX, restore RX and drain stale responses before
 rearm. Check uncertainWrite() before deciding how to recover. There are no
 automatic retries of explicit writes. A broadcast only reports SentUnconfirmed.

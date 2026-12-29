@@ -66,7 +66,7 @@ static void longRun() {
         return false;
     };
     uint32_t now = 0;
-    for (unsigned i = 0; i < 1000000; ++i)
+    for (unsigned i = 0; i < 2880000; ++i)
         assert(c.tick(now += 10000, recovery, accept) != Step::Error);
     assert(c.stats.reads > 60000 && !c.stats.probes && !c.stats.failures);
     bus.offline = true;
@@ -77,10 +77,98 @@ static void longRun() {
     for (unsigned i = 0; i < 100; i++)
         assert(c.tick(now += 10000, recovery, accept) == Step::Error);
     assert(recovery.calls == 100 && bus.reads[2] == reads);
-    printf("PASS 10000 simulated seconds, reads=%u, blocked recovery calls=%u\n",
+    printf("PASS 28800 simulated seconds, reads=%u, blocked recovery calls=%u\n",
            unsigned(c.stats.reads), recovery.calls);
 }
+static void priorityWrites() {
+    struct Link : Bus {
+        unsigned attempts = 0;
+        Step transmit(const uint8_t* p, uint16_t n) {
+            if (p[1] != 5 && p[1] != 6)
+                return Bus::transmit(p, n);
+            assert(n == 8 && !fast::crc(p, n));
+            if (++attempts < 3)
+                reply.assign(p, p+n);
+            return Step::Ready;
+        }
+    } link;
+    Controller<Link, 1, 1, 16, 2> c(link, {0});
+    assert(c.add(2, 4, 100, 1, Mode::Ordinary));
+    assert(!c.enqueue({0,5,0,1}) && !c.enqueue({2,5,0,2}));
+    assert(c.enqueue({2,5,0,1}) && c.enqueue({2,6,12,99}) && !c.enqueue({2,5,0,0}));
+    uint32_t now = 0;
+    auto run = [&](unsigned n) {
+        while (n--)
+            assert(c.tick(now += 1000, [](uint32_t){ return Step::Ready; },
+                          [](uint8_t,const uint8_t*,uint8_t){ return false; }) != Step::Error);
+    };
+    WriteCompletion out;
+    run(6);
+    assert(link.attempts == 1 && !c.stats.reads);
+    assert(c.takeWrite(out) && out.result == Result::Ok && out.command.fc == 5);
+    run(12);
+    assert(c.stats.reads && link.attempts == 2 && !c.snapshot(0)->valid);
+    run(30);
+    assert(c.snapshot(0)->valid && c.takeWrite(out) && out.command.value == 99);
+    assert(c.enqueue({2,5,0,0}) && c.enqueue({2,6,12,42}));
+    run(200);
+    assert(c.takeWrite(out, true) && out.uncertain && out.result == Result::NoResponse);
+    run(200);
+    assert(link.attempts == 3 && !c.takeWrite(out) && c.stats.recoveries == 1);
+    puts("PASS priority FIFO, fairness, timeout without replay and pending cancellation");
+}
+
+static void stationLoss() {
+    Bus bus;
+    Controller<Bus, 3> c(bus, {20000, 1000000, 20000, 10000000, 500000});
+    assert(c.configureLine(115200, 11));
+    assert(c.add(2, 4, 100, 1, Mode::Ordinary));
+    assert(c.add(2, 4, 101, 1, Mode::Ordinary));
+    assert(c.add(3, 4, 100, 1, Mode::Ordinary));
+    auto accept = [](uint8_t, const uint8_t*, uint8_t) { return false; };
+    uint32_t now = UINT32_MAX - 100000;
+    auto run = [&](unsigned n) {
+        while (n--)
+            assert(c.tick(now += 1000, [](uint32_t) { return Step::Ready; }, accept) != Step::Error);
+    };
+    run(50);
+    assert(!c.configureLine(9600, 11));
+    assert(c.snapshot(0)->valid && c.snapshot(1)->valid && c.snapshot(2)->valid);
+    bus.offline = true;
+    const auto n = bus.reads[2], good = bus.reads[3];
+    run(400);
+    assert(!c.snapshot(0)->valid && !c.snapshot(1)->valid && c.snapshot(2)->fresh(now,50000));
+    assert(bus.reads[2] == n + 1 && bus.reads[3] > good + 5);
+    assert(c.stats.timeouts == 1 && c.stats.recoveries == 1);
+    assert(c.snapshot(0)->readFailures + c.snapshot(1)->readFailures == 1);
+    bus.offline = false;
+    run(400);
+    assert(c.snapshot(0)->fresh(now,50000) && c.snapshot(1)->fresh(now,50000));
+    printf("PASS shared station timeout, healthy station kept polling, both ranges restored\n");
+}
+
+static void slowLine() {
+    Bus bus;
+    Master<Bus,125> m(bus);
+    assert(!m.configureLine(0,11) && !m.configureLine(9600,9));
+    assert(m.configureLine(1200,11));
+    assert(m.submit(0, 1, 4, 0, 125));
+    assert(!m.configureLine(115200,11));
+    m.poll(31000);
+    assert(!bus.reads[1]);
+    m.poll(33000);
+    m.poll(34000);
+    m.poll(35000);
+    assert(m.poll(2400000) == Result::Ok && m.values()[124] == 380);
+    assert(m.pollEvents(2500000));
+    assert(m.poll(2533000)==Result::Pending);
+    assert(m.cancel()==Result::Cancelled);
+    printf("PASS 1200 baud, full 255-byte ADU and turn-around gap\n");
+}
 int main() {
+    priorityWrites();
+    stationLoss();
+    slowLine();
     longRun();
     Bus bus;
     for (unsigned id = 1; id <= 64; ++id)

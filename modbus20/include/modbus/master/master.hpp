@@ -41,7 +41,18 @@ class Master {
     Result outcome = Result::Idle;
     nmbs_error detail = NMBS_ERROR_NONE;
     timing::TimeoutUs deadline, quiet;
-    uint32_t responseUs = 0;
+    uint32_t responseUs = 0, baud = 0, gapFloor = 0, margin = 0;
+    uint8_t symbolBits = 11;
+    uint32_t wireTime(uint16_t bytes) const {
+        return (uint32_t(bytes) * symbolBits * 1000000UL + baud - 1) / baud;
+    }
+    void extendBudget(uint16_t reply, uint32_t arbitration = 0) {
+        const auto receive = wireTime(reply) + arbitration + gapFloor;
+        const auto send = wireTime(txSize);
+        const uint32_t floor = (receive > send ? receive : send) + margin;
+        if (responseUs < floor)
+            responseUs = floor;
+    }
 
     static int32_t write(const uint8_t* src, uint16_t n, int32_t, void* arg) {
         auto& m = *static_cast<Master*>(arg);
@@ -99,7 +110,22 @@ class Master {
         rxSize = 0;
         detail = NMBS_ERROR_NONE;
         responseUs = timeoutUs;
-        quiet.start(now, gapUs);
+        if (baud) {
+            if (function == 0x46 || function == 0x60) {
+                if (tx[2] == 0x18)
+                    extendBudget(6 + (tx[7] + 7u) / 8);
+                else {
+                    const bool events = tx[2] == 0x10;
+                    const modbus::fast::Arbitration plan{0, uint8_t(events ? 12 : 32), function == 0x60};
+                    extendBudget(events ? sizeof(rx) : 10,
+                                 plan.deadline(baud, plan.bits, symbolBits, 1) + wireTime(2));
+                }
+            } else if (function <= 4)
+                extendBudget(5 + (function <= 2 ? (count + 7u) / 8 : 2u * count));
+            else
+                extendBudget(8);
+        }
+        quiet.start(now, gapUs < gapFloor ? gapFloor : gapUs);
         phase = Phase::Quiet;
         outcome = Result::Pending;
         return true;
@@ -125,6 +151,20 @@ public:
         cfg.write = write;
         cfg.flush = [](nmbs_t*, void*) {}; // never discard a buffered reply
         initialized = nmbs_client_create(&nano, &cfg) == NMBS_ERROR_NONE;
+    }
+    // Opt-in timing floor for complete-frame links. Explicit timeouts
+    // remain minimums. Include the link's end-of-frame detection delay.
+    bool configureLine(uint32_t rate, uint8_t bits, uint32_t marginUs = 10000) {
+        if (phase != Phase::Idle || rate < 1200 || rate > 1000000 ||
+            bits < 10 || bits > 12 || marginUs > 10000000UL)
+            return false;
+        baud = rate;
+        symbolBits = bits;
+        margin = marginUs;
+        gapFloor = (3500000UL * bits + rate - 1) / rate;
+        if (rate > 19200 && gapFloor < 1750)
+            gapFloor = 1750;
+        return true;
     }
     Master(const Master&) = delete;
     Master& operator=(const Master&) = delete;
@@ -187,6 +227,8 @@ public:
             tx[3 + i] = uint8_t(serial >> (24 - 8 * i));
         txSize = fast::seal(tx, txSize + 4);
         wrapped = true;
+        if (baud)
+            extendBudget(13 + 2u * n);
         return true;
     }
     bool subscribe(uint32_t now, uint8_t id, uint8_t type, uint16_t reg, uint8_t n,
