@@ -190,7 +190,9 @@ public:
         // the request intact and observe all slots without counting a loss.
         if (frame.value.size == 9 && b[0] == 253 && b[1] == 0x46 && b[2] == 0x10 && b[3] > local &&
             b[3] <= 247 && !fast::crc(b.data(), 9)) {
-            prefix.window = windows[0];
+            // Passive timestamps are taken after UART reception. Allow one
+            // symbol for RX completion and one for peer and polling jitter.
+            prefix.window = windows[0] + 2 * symbol;
             prefix.start(frame.value.end);
             prefix.remaining = 12;
         }
