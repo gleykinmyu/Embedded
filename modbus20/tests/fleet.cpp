@@ -165,7 +165,49 @@ static void slowLine() {
     assert(m.cancel()==Result::Cancelled);
     printf("PASS 1200 baud, full 255-byte ADU and turn-around gap\n");
 }
+// Accelerated endurance run with two Fast stations and an ordinary RTU
+// reader. Inject one loss of a unicast read per minute across clock wraps.
+static void endurance() {
+    Bus bus;
+    bus.wire.add(1, 0x78292);
+    bus.wire.add(2, 0xd000018);
+    Controller<Bus,3> c(bus);
+    assert(c.add(1,4,100,1) && c.add(2,4,100,1) && c.add(65,4,100,1,Mode::Ordinary));
+    uint32_t now = UINT32_MAX-100000;
+    unsigned events = 0, boots = 0;
+    bool reject = true;
+    auto consume = [&](uint8_t id,const uint8_t* data,uint8_t size) {
+        assert(id==1 || id==2);
+        if (reject) {
+            reject=false;
+            assert(!c.snapshot(id-1)->valid);
+            return false;
+        }
+        forEachEvent(data,size,[&](Event e) {
+            if (e.type==15) ++boots;
+            else ++events;
+        });
+        return true;
+    };
+    for(unsigned i=0;i<28800000;++i) {
+        if (i%60000==10000) bus.offline=true;
+        if (i%60000==30000) {
+            for (auto& node:bus.wire.nodes)
+                assert(node.device.changeAt(0,uint16_t(i/60000 + 1)));
+        }
+        auto recover=[&](uint32_t){bus.offline=false;return Step::Ready;};
+        assert(c.tick(now+=1000,recover,consume)!=Step::Error);
+    }
+    assert(boots==2 && events==960 && c.stats.rejected==1);
+    assert(c.stats.timeouts==480 && c.stats.failures==480 && c.stats.recoveries==480);
+    assert(c.snapshot(0)->covered() && c.snapshot(1)->covered() && bus.reads[65]>200000);
+    assert(!bus.wire.collisions && !bus.wire.failures && !bus.wire.late);
+    printf("PASS 8h simulated mixed bus: reads=%u probes=%u polls=%u events=%u recoveries=%u\n",
+           unsigned(c.stats.reads),unsigned(c.stats.probes),unsigned(c.stats.polls),events,
+           unsigned(c.stats.recoveries));
+}
 int main() {
+    endurance();
     priorityWrites();
     stationLoss();
     slowLine();
