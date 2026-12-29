@@ -97,6 +97,8 @@ extern "C" void run() {
     auto last = start;
     bool autoBoot = slot.bootable();
     for (;;) {
+        // Consume the wakeup before checking readiness. A later IRQ still prevents WFI.
+        (void)stm32f4_cdc_take_notification();
         if (stm32f4_cdc_service()) {
             bench_wait();
             continue;
