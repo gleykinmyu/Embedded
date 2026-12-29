@@ -93,7 +93,25 @@ struct Line {
     void end() {}
 };
 enum Fault { None, Drop, BadCrc, Truncate, Extra, WrongId, WrongCount, WrongSerial, WrongRecord };
+static void prefixes() {
+    uint8_t poll[] = {253,70,16,1,247,0,0};
+    uint8_t frame[] = {0xef,0xff,0xfb,253,70,18,0x52,0x5d};
+    uint16_t n = sizeof frame;
+    assert(!fast::stripArbitration(poll, frame, n, 10));
+    frame[0] = 0x3f;
+    assert(!fast::stripArbitration(poll, frame, n));
+    frame[0] = 0xfe;
+    frame[7] ^= 1;
+    assert(!fast::stripArbitration(poll, frame, n));
+    frame[7] ^= 1;
+    assert(fast::stripArbitration(poll, frame, n, 9) && n == 5 && frame[0] == 253);
+    uint8_t scan[] = {253,70,1};
+    uint8_t reply[] = {0xfd,0xff,253,70,3,0,7,130,146,108,0x65,0x30};
+    n = sizeof reply;
+    assert(fast::stripArbitration(scan, reply, n) && n == 10 && reply[7] == 108);
+}
 int main() {
+    prefixes();
     Bank b;
     Panel panel;
     Bits bits;

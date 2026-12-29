@@ -55,6 +55,31 @@ inline bool valid(const uint8_t* tx, const uint8_t* p, uint16_t n) {
     }
     return records <= p[4];
 }
+
+// Optional link framing for a complete capture including arbitration.
+// Accept FF or a single low data bit per slot only. Keep valid() strict
+// for applications that already supply bare ADUs.
+inline bool stripArbitration(const uint8_t* tx, uint8_t* frame, uint16_t& size,
+                             unsigned consumed = 0) {
+    if (tx[0] != 253 || (tx[1] != 0x46 && tx[1] != 0x60))
+        return false;
+    const unsigned limit = tx[2] == 1 || tx[2] == 2 ? 32 :
+                           tx[1] == 0x46 && tx[2] == 0x10 ? 12 : 0;
+    if (!limit || consumed > limit)
+        return false;
+    for (unsigned i = 0; i <= limit - consumed && i + 5 <= size; ++i) {
+        if (valid(tx, frame + i, uint16_t(size - i))) {
+            size -= i;
+            if (i)
+                memmove(frame, frame + i, size);
+            return true;
+        }
+        const uint8_t low = uint8_t(~frame[i]);
+        if (low & (low - 1))
+            break;
+    }
+    return false;
+}
 } // namespace fast
 
 // Explicit commit: save ACK only after the application accepts the whole batch.
