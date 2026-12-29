@@ -1,6 +1,6 @@
 #pragma once
 #include "port.hpp"
-#include <atomic>
+#include <mem/ring_buffer.hpp>
 #include <concepts>
 
 namespace serial {
@@ -34,57 +34,6 @@ struct Guard {
     ~Guard() { hw.unlock(key); }
     Guard(const Guard&) = delete;
 };
-// Two laps distinguish full from empty without losing a cell.
-template<size_t N>
-class Ring {
-    static_assert(N > 0 && N <= UINT32_MAX / 2);
-    static_assert(std::atomic<uint32_t>::is_always_lock_free);
-    std::array<uint8_t, N> bytes;
-    std::atomic<uint32_t> head{}, tail{};
-    static constexpr bool power = (N & (N - 1)) == 0;
-    static uint32_t slot(uint32_t p) noexcept {
-        if constexpr (power)
-            return p & (N - 1);
-        else
-            return p < N ? p : p - N;
-    }
-    static uint32_t next(uint32_t p) noexcept {
-        if constexpr (power)
-            return p + 1;
-        else
-            return p + 1 == 2 * N ? 0 : p + 1;
-    }
-    static uint32_t distance(uint32_t h, uint32_t t) noexcept {
-        if constexpr (power)
-            return t - h;
-        else
-            return t >= h ? t - h : t + 2 * N - h;
-    }
-
-public:
-    size_t size() const noexcept {
-        return distance(head.load(std::memory_order_acquire), tail.load(std::memory_order_acquire));
-    }
-    bool push(uint8_t x) noexcept {
-        auto t = tail.load(std::memory_order_relaxed);
-        if (distance(head.load(std::memory_order_acquire), t) == N)
-            return false;
-        bytes[slot(t)] = x;
-        tail.store(next(t), std::memory_order_release);
-        return true;
-    }
-    bool pop(uint8_t& x) noexcept {
-        auto h = head.load(std::memory_order_relaxed);
-        if (h == tail.load(std::memory_order_acquire))
-            return false;
-        x = bytes[slot(h)];
-        head.store(next(h), std::memory_order_release);
-        return true;
-    }
-    void clear() noexcept {
-        head.store(tail.load(std::memory_order_relaxed), std::memory_order_relaxed);
-    }
-};
 template<class P, class D>
 struct Counters {
     static_assert(std::same_as<D, NoDiagnostics>);
@@ -110,8 +59,8 @@ class BufferedPort final : public IPort, public detail::Counters<BufferedPort<H,
     friend struct detail::Counters<BufferedPort, D>;
     static constexpr bool measured = std::same_as<D, Diagnostics>;
     H& hw;
-    detail::Ring<Rx> rx;
-    detail::Ring<Tx> tx;
+    mem::RingBuffer<uint8_t, Rx, mem::Spsc> rx;
+    mem::RingBuffer<uint8_t, Tx, mem::Spsc> tx;
     Config cfg{};
     Status faults{};
     bool opened = false;

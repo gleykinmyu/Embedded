@@ -1,3 +1,4 @@
+#include <cstring>
 #include <io/fs/browser.hpp>
 namespace io::fs {
 

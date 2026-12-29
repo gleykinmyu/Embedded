@@ -15,8 +15,10 @@ target_link_libraries(controller PRIVATE motion20 Nextion::Nextion)
 
 | Target | Use |
 | --- | --- |
+| cobs20 | [Classic COBS codec and incremental receiver](cobs20/README.md) |
+| crc20 | [CRC-32/ISO-HDLC](crc20/README.md) |
 | misc20 | Result and time callback types |
-| mem20 | Fixed-capacity containers and storage |
+| [mem20](mem20/README.md) | RingBuffer, BipBuffer, fixed-capacity containers and storage |
 | time20 | Clocks, timestamps and monotonic timers |
 | io20, io20_storage | [Synchronous device transactions](io20/TRANSFERS.md), streams, filesystem interfaces and storage implementations |
 | config20 | Configuration management |
