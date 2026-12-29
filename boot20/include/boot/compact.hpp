@@ -97,7 +97,7 @@ class Compact {
             reply_[10] = Block;
             compact::put(reply_.data() + 11, a.board);
             compact::put(reply_.data() + 15, a.capacity);
-            reply_[19] = a.confirmation | (a.rollback << 1) | (a.commitsOnFinish << 2);
+            reply_[19] = a.confirmation | (a.rollback << 1) | (a.commitsOnFinish << 2) | (a.zlib << 3);
         }
         size_ = 9 + reply_[6];
         sent_ = used_ = 0;

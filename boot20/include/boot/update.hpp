@@ -14,6 +14,7 @@ struct Capabilities {
     bool confirmation{};
     bool rollback{};
     bool commitsOnFinish{};
+    bool zlib{};
 };
 struct ImageInfo {
     uint32_t size;

@@ -105,6 +105,35 @@ The cross build compiles these on Cortex-M4. See tests/cross_manager.cpp.
 The single cached block lets a duplicate write be acknowledged after a lost
 reply only if its exact bytes and position match the last accepted block.
 
+## Optional streaming compression
+
+`Client.upload(..., compress=True)` requires bit 3 of Compact Info flags.
+The default sends the original bytes, even to a capable device. The sender
+rejects an unsupported target, oversized metadata or non-shrinking data before
+Begin. Use this option only for the image family supported by the target.
+
+Begin carries the compressed byte count. The metadata prefix is ASCII ZL01
+and a little-endian uint32 original size, followed by the original backend
+metadata. The payload is one RFC 1950 zlib stream with a 32 KiB DEFLATE
+window. Offsets, progress and duplicate checks use compressed bytes. The
+inner backend receives the original metadata, length and uncompressed bytes.
+The application signature and final digest still cover the original image.
+A reconnect requires starting from byte zero.
+
+To enable this on a miniz target, include `boot/zlib_update.hpp` explicitly.
+Route ZL01 to `ZlibUpdate<Memory>` wrapped around a sequential, synchronous
+backend and advertise `caps.zlib` in the router. Keep UpdateManager outside
+the wrapper so replayed blocks never advance the dictionary twice. Memory
+provides static reserve(size_t) and release(void*) for a suitably aligned
+workspace. A failed write aborts the session. The wrapper requires a complete
+stream, matching Adler-32 and exact input and output lengths. No workspace
+is retained after Finish or abort. Trust the backend to authorize the original
+image before flash writes and verify it before activation.
+
+Panel20 uses ESP32-S3 ROM miniz and allocates the workspace in PSRAM.
+The default AVR and STM32 profiles omit this header, allocator and codec.
+The Compact flag is optional and defaults to false.
+
 ## ESP-IDF EspOtaAB
 
 Include `<boot/esp_ota_ab.hpp>` only in ESP-IDF applications with app_update,

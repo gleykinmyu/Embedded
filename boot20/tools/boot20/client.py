@@ -57,11 +57,22 @@ class Client:
         offset, state, _ = self.exchange(4)
         return offset, state
 
-    def upload(self, payload, *, board, metadata=b'', activate=True, progress=None):
+    def upload(self, payload, *, board, metadata=b'', activate=True, progress=None, compress=False):
         info = self.info()
         if (info.version != 1 or info.board != board or not info.block or
                 not 0 < len(payload) <= info.capacity or len(metadata) > max(116, info.block)):
             raise ValueError('device or image mismatch')
+        if compress:
+            if not info.flags & 8:
+                raise ValueError("Target does not advertise zlib OTA, send without compression first")
+            if len(metadata) + 8 > max(116, info.block):
+                raise ValueError("Compressed metadata exceeds the Compact frame")
+            import zlib
+            packed = zlib.compress(payload, 9)
+            if len(packed) >= len(payload):
+                raise ValueError("Compression would not reduce transfer size")
+            metadata = struct.pack("<4sI", b"ZL01", len(payload)) + metadata
+            payload = packed
         self.exchange(2, 0, len(payload), metadata)
         # Only a register mailbox can replace an unread ACK. Every FC16 is
         # checked. The cumulative offset must match before the next window.
