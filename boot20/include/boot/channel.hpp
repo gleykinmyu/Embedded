@@ -4,18 +4,18 @@
 namespace boot {
 // Clock returns milliseconds modulo 2^32. A short gap discards framing
 // only. Session expiry releases the adapter, except after activation.
-template<std::size_t Block = 128>
+template<std::size_t Block = 128, bool Resume = false>
 class CompactChannel {
-    UpdateManager<Block>& manager_;
+    UpdateManager<Block, Resume>& manager_;
     uint32_t id_;
-    Compact<Block> link_;
+    Compact<Block, Resume> link_;
     io::IByteStream& port_;
     uint32_t last_{}, advanced_{};
     bool lost_{};
 
 public:
     static constexpr uint32_t frameMs = 250, sessionMs = 15000;
-    CompactChannel(UpdateManager<Block>& manager, uint32_t id, io::IByteStream& port)
+    CompactChannel(UpdateManager<Block, Resume>& manager, uint32_t id, io::IByteStream& port)
         : manager_(manager), id_(id), link_(manager, id), port_(port) {}
     bool busy() const noexcept { return link_.partial() || link_.pending(); }
     bool activating() const noexcept {
@@ -41,8 +41,9 @@ public:
             const auto now = clock();
             auto age = uint32_t(now - last_);
             // Polling and noise must not keep an abandoned transfer alive.
-            if ((manager_.owns(id_) && uint32_t(now - advanced_) >= sessionMs) ||
-                (age >= sessionMs && busy()))
+            const auto limit = manager_.resumable() ? 90000u : sessionMs;
+            if ((manager_.owns(id_) && uint32_t(now - advanced_) >= limit) ||
+                (age >= limit && busy()))
                 reset();
             else if (age >= frameMs && link_.partial())
                 link_.discardPartial();

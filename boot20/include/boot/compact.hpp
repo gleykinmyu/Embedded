@@ -5,7 +5,7 @@
 #include <algorithm>
 
 namespace boot {
-enum class Command : uint8_t { Info = 1, Begin, Write, Progress, Finish, Activate, Abort, Close };
+enum class Command : uint8_t { Info = 1, Begin, Write, Progress, Finish, Activate, Abort, Close, BeginTagged, Resume };
 namespace compact {
 constexpr std::uint16_t crc(io::ConstBytes bytes) noexcept {
     std::uint16_t c = 0xffff;
@@ -51,15 +51,24 @@ constexpr uint8_t code(Status s) noexcept {
 }
 
 // Stop and wait. One bounded read or write per poll, no reads while replying.
-template<std::size_t Block = 128>
+template<std::size_t Block = 128, bool Resume = false>
 class Compact {
     static_assert(Block <= 255);
-    UpdateManager<Block>& manager_;
+    UpdateManager<Block, Resume>& manager_;
     uint32_t id_;
     std::array<uint8_t, 9 + std::max<std::size_t>(116, Block)> frame_{};
     std::array<uint8_t, 22> reply_{};
     std::size_t used_{}, sent_{}, size_{};
     Status dispatch(Command cmd, uint32_t off, io::ConstBytes body) noexcept {
+        if constexpr (Resume) {
+            if (cmd == Command::BeginTagged) {
+                if (body.size() < 12)
+                    return Status::InvalidArgument;
+                return manager_.begin(id_, {off, body.subspan(12)}, body.first(12));
+            }
+            if (cmd == Command::Resume)
+                return manager_.resume(id_, off, body);
+        }
         if (cmd == Command::Begin)
             return manager_.begin(id_, {off, body});
         if (cmd == Command::Write)
@@ -98,7 +107,7 @@ class Compact {
             compact::put(reply_.data() + 11, a.board);
             compact::put(reply_.data() + 15, a.capacity);
             reply_[19] = a.confirmation | (a.rollback << 1) | (a.commitsOnFinish << 2) |
-                         (a.zlib << 3) | (a.heatshrink << 4);
+                         (a.zlib << 3) | (a.heatshrink << 4) | (Resume ? 64 : 0);
         }
         size_ = 9 + reply_[6];
         sent_ = used_ = 0;
@@ -108,7 +117,7 @@ class Compact {
     }
 
 public:
-    Compact(UpdateManager<Block>& m, uint32_t id) noexcept : manager_(m), id_(id) {}
+    Compact(UpdateManager<Block, Resume>& m, uint32_t id) noexcept : manager_(m), id_(id) {}
     Compact(const Compact&) = delete;
     Compact& operator=(const Compact&) = delete;
     void reset() noexcept {

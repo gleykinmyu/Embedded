@@ -41,9 +41,29 @@ struct IFirmwareUpdate {
     virtual Status confirm() noexcept { return Status::Unsupported; }
 };
 
+// No storage in the disabled profile. The tag identifies a stream, not an owner.
+template<bool Enabled> struct ResumeTag {
+    void remember(io::ConstBytes) {}
+    bool matches(io::ConstBytes) const { return false; }
+    bool retained() const { return false; }
+};
+template<> struct ResumeTag<true> {
+    uint8_t bytes[12]{};
+    bool valid{};
+    void remember(io::ConstBytes tag) {
+        valid = !tag.empty();
+        if (valid)
+            memcpy(bytes, tag.data(), sizeof bytes);
+    }
+    bool matches(io::ConstBytes tag) const {
+        return valid && tag.size() == sizeof bytes && !memcmp(bytes, tag.data(), sizeof bytes);
+    }
+    bool retained() const { return valid; }
+};
+
 // A nonzero owner identifies an adapter/session, never an ID from the wire.
-template<size_t Block = 128>
-class UpdateManager {
+template<size_t Block = 128, bool Resume = false>
+class UpdateManager : private ResumeTag<Resume> {
     static_assert(Block > 0 && Block <= 65535, "Invalid update block size");
     IFirmwareUpdate& backend_;
     UpdateOwner owner_;
@@ -94,11 +114,21 @@ public:
         disconnect(id);
         return Status::Ok;
     }
-    Status begin(uint32_t id, ImageInfo image) noexcept {
+    bool resumable() const noexcept {
+        return progress_.state == State::Receiving && this->retained();
+    }
+    Status resume(uint32_t id, uint32_t size, io::ConstBytes tag) const noexcept {
+        return owns(id) && resumable() && progress_.size == size && this->matches(tag)
+                   ? Status::Ok : Status::AccessDenied;
+    }
+    Status begin(uint32_t id, ImageInfo image, io::ConstBytes tag = {}) noexcept {
+        if (!tag.empty() && (!Resume || tag.size() != 12))
+            return Status::InvalidArgument;
         if (!id || busy())
             return Status::AccessDenied;
         if (!image.size || image.size > capabilities().capacity)
             return Status::OutOfRange;
+        this->remember(tag);
         owner_.store(id); // Quiesce other tasks before the first flash operation.
         auto s = backend_.begin(image);
         if (s == Status::Ok)

@@ -6,13 +6,13 @@ namespace boot {
 // A complete Compact v1 request per FC16, followed by FC04 of the reply.
 // Words carry the first byte in the high octet. Odd frames end in a zero pad.
 // The caller serializes register dispatch and poll() in the same task.
-template<std::size_t Block = 128>
+template<std::size_t Block = 128, bool Resume = false>
 class ModbusAdapter final : private io::IByteStream {
     static_assert(Block <= 237); // 123 registers less the 9-byte envelope
     using Word = std::uint16_t;
     using Result = modbus::Result;
     static constexpr unsigned words = (10 + std::max<std::size_t>(116, Block)) / 2;
-    CompactChannel<Block> channel_;
+    CompactChannel<Block, Resume> channel_;
     Word input_[words]{};
     uint8_t reply_[22]{};
     unsigned size_{}, pos_{}, length_{};
@@ -61,7 +61,7 @@ class ModbusAdapter final : private io::IByteStream {
     Status sync() noexcept override { return drained_ ? Status::Ok : Status::WouldBlock; }
 
 public:
-    ModbusAdapter(UpdateManager<Block>& manager, uint32_t id) : channel_(manager, id, *this) {}
+    ModbusAdapter(UpdateManager<Block, Resume>& manager, uint32_t id) : channel_(manager, id, *this) {}
     bool bind(modbus::RegisterAccess& regs, Word request, Word reply) {
         using T = modbus::AreaType;
         const modbus::AreaSpec areas[] = {

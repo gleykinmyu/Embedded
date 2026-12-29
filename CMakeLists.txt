@@ -65,6 +65,8 @@ if(EMBEDDED_HOST_TESTS)
     target_link_libraries(boot_modbus PRIVATE boot20 modbus20)
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
+        add_test(NAME boot_resume COMMAND "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/boot20/tests/resume.py")
         add_test(NAME boot_recovery COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/boot20/tests/recovery.py")
         add_test(NAME boot_compression COMMAND "${Python3_EXECUTABLE}" -B

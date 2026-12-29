@@ -20,13 +20,15 @@ struct Pipe final : io::IByteStream {
         return {Status::WouldBlock, 1};
     }
     Status sync() noexcept override { return Status::Ok; }
-    void pump(Compact<>& link, ConstBytes bytes) {
+    template<bool R>
+    void pump(Compact<128, R>& link, ConstBytes bytes) {
         input = bytes;
         output.clear();
         while (!input.empty() || link.pending())
             assert(link.poll(*this) == Status::Ok);
     }
-    uint8_t request(Compact<>& link, Command cmd, uint32_t offset = 0, ConstBytes data = {},
+    template<bool R>
+    uint8_t request(Compact<128, R>& link, Command cmd, uint32_t offset = 0, ConstBytes data = {},
                     bool bad = false) {
         Buffer b(7);
         b[0] = 165;
@@ -105,6 +107,45 @@ int main(int argc, char** argv) {
     data[0] = 42;
     std::copy(info.begin(), info.end(), data.begin() + 10); // Embedded marker is payload.
     auto m = make(data);
+    {
+        Flash target;
+        SingleSlot testSlot(target, auth);
+        UpdateManager<128, true> owner(testSlot);
+        Compact<128, true> link(owner, 1), other(owner, 2);
+        Buffer tag(12, 42), header = tag;
+        header.insert(header.end(), m.begin(), m.end());
+        assert(pipe.request(a, BeginTagged, data.size(), header) == 3);
+        assert(pipe.request(link, Info) == 0 && (pipe.output[19] & 64));
+        assert(pipe.request(link, BeginTagged, data.size(), header) == 0);
+        assert(pipe.request(link, Write, 0, ConstBytes(data).first(128)) == 0);
+        const auto left = target.budget;
+        assert(pipe.request(other, Resume, data.size(), tag) == 5);
+        assert(pipe.request(link, Resume, data.size() - 1, tag) == 5);
+        assert(pipe.request(link, Resume, data.size(), Buffer(12, 41)) == 5);
+        assert(pipe.request(link, Resume, data.size(), tag) == 0);
+        assert(compact::get(pipe.output.data() + 2) == 128 && target.budget == left);
+        assert(pipe.request(link, Write, 128, ConstBytes(data).last(7)) == 0);
+        assert(pipe.request(link, Finish) == 0 && testSlot.bootable());
+        assert(pipe.request(link, Close) == 0);
+        assert(pipe.request(link, Begin, data.size(), m) == 0);
+        assert(pipe.request(link, Resume, data.size(), tag) == 5);
+        assert(pipe.request(link, Abort) == 0);
+        CompactChannel<128, true> retained(owner, 1, pipe);
+        uint32_t t = UINT32_MAX - 123;
+        auto ticks = [&] { return t; };
+        Buffer begin{165, 9, uint8_t(data.size()), 0, 0, 0, uint8_t(header.size())};
+        begin.insert(begin.end(), header.begin(), header.end());
+        auto sum = compact::crc(begin);
+        begin.push_back(uint8_t(sum));
+        begin.push_back(uint8_t(sum >> 8));
+        pipe.input = begin;
+        while (!pipe.input.empty() || retained.busy())
+            assert(retained.step(ticks));
+        t += 89999;
+        assert(!retained.step(ticks) && owner.resumable());
+        ++t;
+        assert(!retained.step(ticks) && !owner.busy());
+    }
     assert(pipe.request(a, Info) == 0 && pipe.output[10] == 128 &&
            compact::get(pipe.output.data() + 11) == 407);
     assert(pipe.request(a, Begin, data.size(), m, true) == 6 && flash.budget == 10000);

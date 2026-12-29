@@ -17,6 +17,11 @@ stm32)
     flags+=("${cpu[@]}" -DSTM32F407xx -DNDEBUG -isystem "$core" -isystem "$device/Include")
     cxx+=(-std=c++20 -Iserial20/include -Iio20/include -Imisc20/include -Imem20/include)
     arm-none-eabi-g++ "${flags[@]}" "${cxx[@]}" -Iboot20/include -c boot20/tests/cross_manager.cpp -o "$out/boot-manager.o"
+    for enabled in 0 1; do
+        arm-none-eabi-g++ "${flags[@]}" "${cxx[@]}" -Iboot20/include \
+            -DWITH_RESUME="$enabled" -c boot20/tests/cross_resume.cpp -o "$out/resume-$enabled.o"
+        arm-none-eabi-size "$out/resume-$enabled.o"
+    done
     for bits in 8 9 10; do
         arm-none-eabi-g++ "${flags[@]}" "${cxx[@]}" -Iboot20/include \
             -DHS_BITS="$bits" -c boot20/tests/cross_heatshrink.cpp -o "$out/hs-$bits.o"
@@ -45,6 +50,11 @@ avr)
         flags+=("-DNMBS_SERVER_${fc}_DISABLED")
     done
     avr-g++ "${flags[@]}" "${cxx[@]}" -std=c++14 -Iboot20/include -Iio20/include -c boot20/tests/cross_manager.cpp -o "$out/boot-manager.o"
+    for enabled in 0 1; do
+        avr-g++ "${flags[@]}" "${cxx[@]}" -std=c++14 -Iboot20/include -Iio20/include \
+            -DWITH_RESUME="$enabled" -c boot20/tests/cross_resume.cpp -o "$out/resume-$enabled.o"
+        avr-size "$out/resume-$enabled.o"
+    done
     for bits in 8 9 10; do
         avr-g++ "${flags[@]}" "${cxx[@]}" -std=c++14 -Iboot20/include -Iio20/include \
             -DHS_BITS="$bits" -c boot20/tests/cross_heatshrink.cpp -o "$out/hs-$bits.o"

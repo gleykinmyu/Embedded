@@ -105,6 +105,38 @@ The cross build compiles these on Cortex-M4. See tests/cross_manager.cpp.
 The single cached block lets a duplicate write be acknowledged after a lost
 reply only if its exact bytes and position match the last accepted block.
 
+## Optional in-memory Resume
+
+Use `UpdateManager<Block, true>` with matching `CompactChannel<Block, true>`
+or `ModbusAdapter<Block, true>`. Default is false. The Python client opts in
+separately with `Client.upload(..., resume=True)`. Repeat the same call on a
+new connection to the same physical receiver through the same adapter.
+Use `on_resume(offset, total)` to display the accepted wire position. Keep
+the transfer options, compressor version and payload identical.
+
+Compact Info flag 0x40 indicates support. On idle, BeginTagged (9) carries
+the wire size and a 12-byte stream identifier followed by the usual metadata.
+Allow space for both the identifier and any compression prefix within
+max(116, Block). While Receiving, Resume (10) carries the same size and
+only the identifier. Success returns the current wire offset. The client
+checks that offset against Info and resumes at a block boundary or EOF.
+The identifier is the first 12 bytes of SHA-256 over LE32 board, LE32 original
+size, LE32 identity length, identity bytes, ASCII codec name and wire payload.
+Identity defaults to the original metadata. For nondeterministic signatures
+use resume_identity with the stable signed header. The identifier prevents
+accidental mismatches. It provides no authentication. The original authorized
+backend session remains responsible for image verification.
+
+Only advancing writes keep the receiving session alive after BeginTagged.
+CompactChannel aborts it after 90 seconds without progress. Untagged transfers
+and verified sessions keep the normal 15-second deadline. An owner retains
+the channel, flash handle and decoder RAM until completion, expiry, abort
+or hard reset. The adapter must keep polling even when the host goes away.
+Transport errors that reset the adapter and MCU reboots discard the session.
+If idle on the next invocation, the client starts a new upload from zero.
+No post-Finish or activation replay. A bare UpdateManager requires its own
+timeout handling. The AVR cross probe measures this manager only.
+
 ## Recovering a Compact transfer
 
 A missing Write ACK can be retried with exactly the same block. This is
