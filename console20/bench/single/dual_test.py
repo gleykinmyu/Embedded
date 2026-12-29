@@ -35,7 +35,19 @@ def check(actual, expected):
         raise RuntimeError((actual, expected))
 
 
-def test(usb, uart, package):
+def inject_framing_error(uart):
+    # A zero at half baud holds RX low through the receiver's stop bit.
+    try:
+        uart.baudrate = 57600
+        uart.write(b'\x00')
+        uart.flush()
+        sleep(.1)
+    finally:
+        uart.baudrate = 115200
+    sleep(.1)
+
+
+def test(usb, uart, package, line_fault=False):
     header, image = package[:116], package[116:]
     if len(image) < 128 or len(image) != int.from_bytes(header[12:16], 'little'):
         raise ValueError('invalid bench package')
@@ -62,7 +74,14 @@ def test(usb, uart, package):
                                   (5, 0, b''), (6, 0, b''), (7, 0, b'')]:
             check(exchange(peer, cmd, offset, body), (5, 128, 1))
         check(exchange(owner, 4), (0, 128, 1))
-        check(exchange(owner, 7), (0, 0, 0))
+        if line_fault:
+            inject_framing_error(uart)
+            expected = (0, 0, 0) if owner is uart else (0, 128, 1)
+            check(exchange(usb, 4), expected)
+            check(exchange(uart, 4), expected)
+            print('UART fault recovery OK with owner', owner.port)
+        if not line_fault or owner is usb:
+            check(exchange(owner, 7), (0, 0, 0))
         print(owner.port, 'ownership OK')
 
     start = monotonic()
@@ -75,7 +94,8 @@ if __name__ == '__main__':
     parser.add_argument('package', type=Path)
     parser.add_argument('--usb', required=True, help='USB CDC serial number')
     parser.add_argument('--probe', required=True, help='ST-Link VCP serial number')
+    parser.add_argument('--line-fault', action='store_true', help='inject a UART framing error')
     args = parser.parse_args()
     with open_port(0x5740, args.usb) as usb, open_port(0x3752, args.probe) as uart:
         sleep(.1)
-        test(usb, uart, args.package.read_bytes())
+        test(usb, uart, args.package.read_bytes(), args.line_fault)

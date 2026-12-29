@@ -1,5 +1,5 @@
 #include "bench.h"
-#include <stm32f4/usart.hpp>
+#include <stm32f4.hpp>
 #include "stm32f4xx_hal.h"
 #include <stm32f4/usb_cdc.hpp>
 #include <boot/compact.hpp>
@@ -71,8 +71,9 @@ public:
         return boot::word(b, 0) == 0x20020000 && (pc & 1) && pc >= base + 8 && pc - base < b.size();
     }
 };
-stm32f4::UsartStream<>* uart;
-void startUart(stm32f4::UsartStream<>& port) {
+using Uart = serial::BufferedPort<serial::Stm32F4, 256, 32>;
+Uart* uart;
+void startUart(Uart& port) {
     __HAL_RCC_USART1_CLK_ENABLE();
     __HAL_RCC_USART1_FORCE_RESET();
     __HAL_RCC_USART1_RELEASE_RESET();
@@ -81,7 +82,7 @@ void startUart(stm32f4::UsartStream<>& port) {
     GPIOA->PUPDR = (GPIOA->PUPDR & ~(3u << 20)) | (1u << 20);
     GPIOA->MODER = (GPIOA->MODER & ~(15u << 18)) | (10u << 18);
     uart = &port;
-    if (port.start(48000000, 115200) != io::Status::Ok)
+    if (port.open({.baud = 115200}) != io::Status::Ok)
         __builtin_trap();
     NVIC_SetPriority(USART1_IRQn, 4);
     NVIC_ClearPendingIRQ(USART1_IRQn);
@@ -89,7 +90,11 @@ void startUart(stm32f4::UsartStream<>& port) {
 }
 [[noreturn]] void launch() {
     NVIC_DisableIRQ(USART1_IRQn);
-    uart->stop();
+    if (uart->close() != io::Status::Ok) {
+        // A peer response may still be queued when the USB owner launches.
+        __HAL_RCC_USART1_FORCE_RESET();
+        __HAL_RCC_USART1_RELEASE_RESET();
+    }
     NVIC_ClearPendingIRQ(USART1_IRQn);
     GPIOA->MODER = GPIOA->MODER & ~(15u << 18);
     GPIOA->PUPDR = GPIOA->PUPDR & ~(3u << 20);
@@ -137,11 +142,12 @@ extern "C" void run() {
     boot::SingleSlot slot(flash, auth);
     boot::UpdateManager<> manager(slot);
     stm32f4::CdcStream usb;
-    stm32f4::UsartStream<> serial(*USART1);
-    startUart(serial);
+    serial::Stm32F4 hardware(*USART1, 48000000);
+    Uart port(hardware);
+    startUart(port);
     const auto start = HAL_GetTick();
     Channel cdc{{manager, 1}, usb, start};
-    Channel vcp{{manager, 2}, serial, start};
+    Channel vcp{{manager, 2}, port, start};
     bool autoBoot = slot.bootable();
     for (;;) {
         uart_wake = false;
@@ -157,6 +163,12 @@ extern "C" void run() {
         bool work = false;
         if (!recovering)
             work = cdc.step(manager.owns(1));
+        // serial20 latches faults until acknowledged. Drop the damaged frame
+        // and only the UART session, even when USB owns the update.
+        if (port.takeErrors().result() != io::Status::Ok) {
+            (void)port.discardRx();
+            vcp.link.reset();
+        }
         work |= vcp.step(manager.owns(2));
         if (manager.owns(1) || manager.owns(2))
             autoBoot = false;

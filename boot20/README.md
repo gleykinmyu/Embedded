@@ -95,7 +95,12 @@ boundaries, Compact and Python/C++ interoperability (Python 3 required).
 ## F407 dual transport bench
 
 The SingleSlot loader listens on USB FS CDC and USART1 (PA9 TX, PA10 RX,
-115200 8N1, PCLK2 48 MHz). See [USART driver](../platform/stm32f4/USART.md).
+115200 8N1, PCLK2 48 MHz). The loader uses the
+[serial20 STM32F4 adapter](../serial20/adapters/stm32f4.hpp) and
+[BufferedPort](../serial20/include/serial/buffered_port.hpp) with 256-byte
+RX and 32-byte TX rings, without diagnostics. The board owns clocks, pins,
+NVIC and wakeups. The loader acknowledges latched serial errors and discards
+the damaged UART session. USB ownership is independent.
 The application still provides its console over USB only. Start the client
 within five seconds of reset when a valid application is present.
 
@@ -122,11 +127,8 @@ A failed test may leave the board waiting in the loader.
 
     python single/dual_test.py DIR/update.bin --usb USB_SERIAL --probe STLINK_SERIAL
 
-F407 measurement with 14,076-byte v3.2 application, including Info through
-Activate ACK, excluding USB re-enumeration: USB 1.5 s, UART 3.0 s.
-Idle non-WFI fraction was about 1.2% over 1.43 s with USB open. Loader image
-21,912 bytes, .data + .bss 3,084 bytes. Local stream queues and protocol
-buffers use additional stack. Seven concurrent Begin trials (including
-three with staged final bytes) each produced one Ok and one AccessDenied.
-Both ownership directions, UART timeout under peer Progress traffic, SWD
-readback and automatic launch after reset passed.
+Use --line-fault to send a zero at half baud during each ownership test.
+A framing error must leave a USB owner at the same offset, release a UART
+owner and allow fresh requests on both channels.
+
+See [the serial20 migration measurements](results-serial20-f407.md).
