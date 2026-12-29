@@ -5,7 +5,7 @@
 #include "mbedtls/ecdsa.h"
 #include <cstring>
 
-#ifndef CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
+#if !defined(CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE) || !CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
 #error "EspOtaAB requires ESP-IDF bootloader rollback"
 #endif
 

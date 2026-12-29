@@ -1,7 +1,7 @@
 import subprocess,sys,struct
 from pathlib import Path
-sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'console20/bench/single'))
-from compact import update
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
+from boot20 import update_single_slot as update
 def checksum(b):
  n=1
  for x in b:n=(n*31+x)&0xffffffff

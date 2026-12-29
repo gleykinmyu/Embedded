@@ -42,6 +42,8 @@ class Port:
         elif cmd in (5, 6):
             pos = len(self.image)
             state = cmd - 3
+        if self.case == 'wrong_state' and cmd == 5:
+            state = 1
         self.reply = frame(cmd | 128, pos, bytes((code, state)) + extra)
         if self.case == 'bad_crc' and code:
             self.reply = self.reply[:-1] + bytes([self.reply[-1] ^ 1])
@@ -54,6 +56,18 @@ class Port:
 
 
 class Recovery(unittest.TestCase):
+    def test_stale_rpc_deadline(self):
+        from unittest.mock import Mock, patch
+        from boot20.wb_rtu import Wire
+        wire = Wire.__new__(Wire)
+        wire.address, wire.id, wire.path, wire.topic, wire.frame_timeout = 17, 0, 'test', 'test', 3
+        wire.client, wire.inbox = Mock(), Mock()
+        wire.inbox.get.return_value = b'{"id":0}'
+        with patch('boot20.wb_rtu.time.monotonic', side_effect=[0, 1, 4]):
+            with self.assertRaises(TimeoutError):
+                wire.read(8100, 1)
+        wire.inbox.get.assert_called_once_with(timeout=3)
+
     def test_serial_diagnostics(self):
         from boot20.serial_port import SerialPort
         import io
@@ -94,6 +108,12 @@ class Recovery(unittest.TestCase):
             with self.assertRaises(SessionLost):
                 Client(port).upload(self.sample, board=42, restart_on_loss=enabled)
             self.assertEqual(len(port.starts), 2 if enabled else 1)
+
+    def test_finish_state(self):
+        port = Port('wrong_state')
+        with self.assertRaisesRegex(IOError, 'unexpected state'):
+            Client(port).upload(self.sample[:16], board=42, restart_on_loss=True)
+        self.assertEqual(port.commands, [1, 2, 3, 5])
 
     def test_activation(self):
         port = Port('lost_activate')

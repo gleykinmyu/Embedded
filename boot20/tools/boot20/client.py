@@ -62,6 +62,10 @@ class SessionLost(IOError):
         super().__init__(f'Write at byte {offset}: update session lost (AccessDenied, idle, offset 0)')
 
 
+# Compact v1 state after successful state-changing requests.
+_SUCCESS_STATE = {2: 1, 3: 1, 5: 2, 6: 3, 7: 0, 8: 0, 9: 1, 10: 1}
+
+
 class Client:
     def __init__(self, port):
         self.port = port
@@ -84,12 +88,14 @@ class Client:
             actual = int.from_bytes(reply[2:6], 'little')
             if reply != frame(cmd | 128, actual, reply[7:-2]):
                 raise IOError(('invalid acknowledgement', cmd))
-            if reply[7] == 5 and cmd == 2 and reply[8]:
+            if reply[7] == 5 and cmd in (2, 9) and reply[8]:
                 raise BlockingIOError('another update session owns the device')
             if cmd == 3 and reply[7] == 5 and reply[8] == 0 and actual == 0:
                 raise SessionLost(offset)
             if reply[7]:
                 raise IOError(('device status', cmd, reply[7]))
+            if reply[8] > 3 or reply[8] != _SUCCESS_STATE.get(cmd, reply[8]):
+                raise IOError(('unexpected state', cmd, reply[8]))
             if expected is not None and actual != expected:
                 raise IOError(('unexpected offset', cmd, actual, expected))
             return actual, reply[8], reply[9:-2]

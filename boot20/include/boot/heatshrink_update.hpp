@@ -89,14 +89,18 @@ public:
                 auto rc = decode();
                 if (rc != Status::Ok)
                     return rc;
-                bits_ = 0;
-                token_ = 0;
                 if (produced_ == original_) {
+                    // Keep the token pending until padding and the final write succeed.
                     if (b || received_ != wire_)
                         return Status::DataError;
                     const uint16_t tail = produced_ & (window - 1);
-                    return tail ? flush(tail) : Status::Ok;
+                    if (tail && (rc = flush(tail)) != Status::Ok)
+                        return rc;
+                    bits_ = 0;
+                    return Status::Ok;
                 }
+                bits_ = 0;
+                token_ = 0;
             }
         }
         return received_ == wire_ ? Status::DataError : Status::Ok;

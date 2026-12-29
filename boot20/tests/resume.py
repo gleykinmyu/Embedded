@@ -42,7 +42,7 @@ class Receiver:
                 raise ConnectionError('lost before ACK')
         elif cmd not in (5, 6):
             raise AssertionError(cmd)
-        self.reply = frame(cmd | 128, len(self.data), bytes([code, int(bool(self.tag))]) + extra)
+        self.reply = frame(cmd | 128, len(self.data), bytes([code, cmd - 3 if cmd in (5, 6) else int(bool(self.tag))]) + extra)
         return len(packet)
 
     def read(self, n):

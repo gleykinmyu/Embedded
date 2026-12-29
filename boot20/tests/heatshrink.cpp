@@ -1,5 +1,4 @@
 #include <boot/heatshrink_update.hpp>
-#undef NDEBUG
 #include <cassert>
 #include <vector>
 #include <fstream>
@@ -8,12 +7,15 @@ using namespace boot;
 using Bytes = std::vector<uint8_t>;
 struct Sink : IFirmwareUpdate {
     Bytes bytes;
+    bool reject{};
     Capabilities capabilities() const noexcept override { return {2097152, 42}; }
     Status begin(ImageInfo img) noexcept override {
         bytes.clear();
         return img.metadata.size() == 1 && img.metadata[0] == 42 ? Status::Ok : Status::DataError;
     }
     Status write(uint32_t off, io::ConstBytes data) noexcept override {
+        if (reject)
+            return Status::IoError;
         assert(off == bytes.size());
         bytes.insert(bytes.end(), data.data(), data.data() + data.size());
         return Status::Ok;
@@ -47,6 +49,15 @@ void test(Bytes packed, const Bytes& raw) {
     }
     if (packed.size() > 220)
         return;
+    auto directFailure = [&](Status error) {
+        assert(hs.begin({uint32_t(packed.size()), {m, sizeof m}}) == Status::Ok);
+        assert(hs.write(0, {packed.data(), packed.size()}) == error);
+        assert(hs.finish() == Status::DataError);
+        hs.abort();
+    };
+    sink.reject = true;
+    directFailure(Status::IoError);
+    sink.reject = false;
     auto rejects = [&]() {
         assert(start() == Status::Ok);
         assert(manager.write(1, 0, {packed.data(), packed.size()}) == Status::DataError);
@@ -57,6 +68,7 @@ void test(Bytes packed, const Bytes& raw) {
     packed.pop_back();
     if (W != 8) {
         packed.back() |= 1;
+        directFailure(Status::DataError);
         rejects();
     }
     packed.pop_back();

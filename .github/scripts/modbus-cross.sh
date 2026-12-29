@@ -60,6 +60,9 @@ avr)
             -DHS_BITS="$bits" -c boot20/tests/cross_heatshrink.cpp -o "$out/hs-$bits.o"
         avr-size "$out/hs-$bits.o"
     done
+    avr-g++ "${flags[@]}" "${cxx[@]}" -std=c++14 -Iboot20/include -Iio20/include \
+        -Wl,--gc-sections boot20/tests/avr_link.cpp -o "$out/boot-link.elf"
+    avr-size "$out/boot-link.elf"
     avr-gcc "${flags[@]}" -std=c99 -c "$nano/nanomodbus.c" -o "$out/nano.o"
     avr-g++ "${flags[@]}" "${cxx[@]}" -std=c++14 -fno-threadsafe-statics -c "$example/main.cpp" -o "$out/main.o"
     avr-g++ -mmcu=atmega328p -Wl,--gc-sections "$out/main.o" "$out/nano.o" -o "$out/slave.elf"

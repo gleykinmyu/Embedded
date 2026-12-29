@@ -51,7 +51,7 @@ template<> struct ResumeTag<true> {
     uint8_t bytes[12]{};
     bool valid{};
     void remember(io::ConstBytes tag) {
-        valid = !tag.empty();
+        valid = tag.size() == sizeof bytes;
         if (valid)
             memcpy(bytes, tag.data(), sizeof bytes);
     }

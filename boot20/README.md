@@ -1,5 +1,24 @@
 # boot20
 
+Current candidate [0.1.0-rc.1](RELEASE.md). The source package includes the
+Boot20 headers, Python tools, tests and the required sibling headers. The F407
+bench links below refer to the full Embedded repository.
+
+From the extracted source root, use CMake 3.16+, a C++20 compiler and Python 3.
+Install optional heatshrink2==0.15.0 to exercise compressor interop.
+
+```sh
+cmake -S boot20 -B build -DBOOT20_TESTS=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+```
+
+For integration keep the sibling directories together. Use
+`add_subdirectory(boot20)` and link `Boot20::boot20` in a standalone project,
+or link the existing `boot20` target in Embedded. Optional host dependencies
+are pyserial for serial connections, cryptography for ESP signatures and
+paho-mqtt 2.x for WB RPC. The TCP and raw clients use the Python standard library.
+
 ## Reusing Compact v1 over different links
 
 Share one UpdateManager across channels for a given IFirmwareUpdate backend.
@@ -85,7 +104,7 @@ strict exclusion, drain queued operations under application control before
 erasing. The flag is raised before backend Begin, so even a rejected request
 can set it briefly. Failure of Begin, abort, disconnect and Close release it.
 A verified session remains busy until Close, activation or expiry. Activate
-keeps ownership until reset. A Compact channel expires after 15 seconds
+keeps ownership until reset. A normal channel expires after 15 seconds (90 while receiving a tagged stream)
 without a state or offset change, including while Info and Progress are polled.
 Direct users of UpdateManager must implement their own disconnect timeout.
 
@@ -253,7 +272,9 @@ byte, 32-bit argument, byte count, payload, CRC16-CCITT (1021 hex, initial
 FFFF, no reflection or final XOR). CRC covers everything before it. Responses
 set command bit 7 and report the next expected offset in the argument.
 The payload starts with status and state. Info adds protocol version, maximum
-block size, board ID (u32), capacity (u32) and flags (bit 0 confirmation, bit 1 rollback, bit 2 commit on Finish).
+block size, board ID (u32), capacity (u32) and flags. Bits 0, 1 and 2 indicate
+confirmation, rollback and commit on Finish. Bit 3 enables zlib, bits 4–5
+select the Heatshrink profile, and bit 6 enables Resume.
 States 0-3 mean idle, receiving, verified and activated. Status 0-8 means OK,
 retry, not ready, invalid argument, range, denied, data error, unsupported
 and other failure respectively.
@@ -268,13 +289,15 @@ and other failure respectively.
 |6 Activate|0|empty|
 |7 Abort|0|empty, receiving owner only|
 |8 Close|0|empty, verified owner only|
+|9 BeginTagged|wire size|12-byte identifier then Begin metadata|
+|10 Resume|wire size|12-byte identifier of the retained stream|
 
 An exact repeat of the last accepted write is acknowledged without programming.
 Conflicting or out-of-order writes return the expected offset. Do not retry
 Begin blindly. Compact searches for A5 in invalid headers. A valid header
 reserves its entire payload, even when it contains A5. CompactChannel
 discards a partial frame after a 250 ms gap and keeps the session until
-15 seconds of inactivity. The caller supplies a millisecond clock and
+15 seconds without progress (90 for tagged reception). The caller supplies a millisecond clock and
 serializes step() calls. Activate prepares handoff only
 after Finish. Drain and sync the reply before resetting or jumping. On
 SingleSlot, Finish already publishes the image for the next reset. Abort
