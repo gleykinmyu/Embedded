@@ -249,21 +249,21 @@ public:
                         stats.maxLatenessUs = now - target;
                 if (a.active())
                     return Status::WouldBlock;
-                if (state == fast::State::Lost) {
-                    if constexpr (counters)
-                        ++stats.arbitrationLost;
+                if (state == fast::State::Lost || state == fast::State::Late) {
+                    // In either case peers can finish the round on the same RX line.
+                    const bool late = state == fast::State::Late;
+                    if constexpr (counters) {
+                        if (late)
+                            ++stats.arbitrationLate;
+                        else
+                            ++stats.arbitrationLost;
+                    }
                     const auto kind = workspace.tx[1] == 0x60 ? ArbitrationKind::LegacyDiscovery :
                         workspace.tx[2] == 0x11 || workspace.tx[2] == 0x12 ?
                             ArbitrationKind::Events : ArbitrationKind::Discovery;
                     link.arbitrationLost(now, kind);
                     cancel();
-                    return Status::Ok;
-                }
-                if (state == fast::State::Late) {
-                    if constexpr (counters)
-                        ++stats.arbitrationLate;
-                    cancel();
-                    return Status::Timeout;
+                    return late ? Status::Timeout : Status::Ok;
                 }
                 if (state != fast::State::Won)
                     return fail(Status::IoError);

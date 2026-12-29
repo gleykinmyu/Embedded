@@ -123,6 +123,16 @@ int main() {
         return result.value.size;
     };
     auto empty = sealFrame({253, 70, 18});
+    // The withdrawing node can still receive FF FF followed by the empty ADU.
+    for (bool corrupt : {false, true}) {
+        auto reply = empty;
+        reply.back() ^= corrupt;
+        rx.arbitrationLost(5100, ArbitrationKind::Events);
+        send({255, 255}, 5300);
+        send(reply, 5600);
+        auto result = rx.idle(buf, 6000, 24);
+        assert(result && result.value.size == 5 && (fast::crc(buf, 5) != 0) == corrupt);
+    }
     assert(passive(excluded, empty) == 5 && !fast::crc(buf, 5));
     // Last boundary 1005 + ceil(240 bits) plus two 96 us characters.
     assert(passive(excluded, empty, 3281) == 5);

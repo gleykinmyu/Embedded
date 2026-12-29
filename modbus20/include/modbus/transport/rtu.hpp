@@ -17,7 +17,7 @@ struct FrameInfo {
 enum class ArbitrationKind : uint8_t { Events, Discovery, LegacyDiscovery };
 struct IFrameReceiver {
     virtual ~IFrameReceiver() = default;
-    // Optional for shared lines. Called when a different station wins.
+    // Optional for shared lines. Called on loss or withdrawal after a missed slot.
     virtual void arbitrationLost(misc::Micros, ArbitrationKind) noexcept {}
     // One complete ADU. On WouldBlock, retain any partial data until the next call.
     virtual io::Result<FrameInfo> receive(io::Bytes buffer) noexcept = 0;

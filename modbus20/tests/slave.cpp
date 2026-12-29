@@ -161,6 +161,7 @@ int main() {
     assert(slave.poll() == S::WouldBlock);
     tick += 1200;
     assert(slave.poll() == S::Timeout && slave.statistics().arbitrationLate == 1);
+    assert(rx.losses == 2 && slave.statistics().arbitrationLost == 1);
     assert(transfer(poll) == empty);
     line.firstPulse = line.secondPulse = 0;
     const auto start = tick;

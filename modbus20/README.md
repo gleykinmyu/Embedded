@@ -232,7 +232,8 @@ Pass a stable RX workspace and local address to `push` on each byte and
 `idle` between bytes. Use the same wrapping microsecond clock as the slave.
 Forward UART errors to `push` and `IFrameReceiver::arbitrationLost` to
 `SharedRtuReceiver::arbitrationLost`. The slave sends this notification on event and
-discovery arbitration loss even when statistics are disabled.
+discovery arbitration loss or late withdrawal even when statistics are disabled.
+Late withdrawal still returns Timeout and increments only arbitrationLate.
 Call `reset` when flushing the port. The receiver owns no UART or storage
 for a second frame. Valid traffic addressed to other stations is counted by
 `foreignFrames()` separately from the requests delivered to the slave.
