@@ -247,9 +247,10 @@ public:
                 if (state == fast::State::Lost) {
                     if constexpr (counters)
                         ++stats.arbitrationLost;
-                    if (workspace.tx[1] == 0x46 &&
-                        (workspace.tx[2] == 0x11 || workspace.tx[2] == 0x12))
-                        link.eventLost(now);
+                    const auto kind = workspace.tx[1] == 0x60 ? ArbitrationKind::LegacyDiscovery :
+                        workspace.tx[2] == 0x11 || workspace.tx[2] == 0x12 ?
+                            ArbitrationKind::Events : ArbitrationKind::Discovery;
+                    link.arbitrationLost(now, kind);
                     cancel();
                     return Status::Ok;
                 }

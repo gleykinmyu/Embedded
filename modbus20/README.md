@@ -217,9 +217,9 @@ Include `<modbus/transport/shared_rtu.hpp>` for the optional byte-at-a-time
 width (10–12 bits) and the hardware RX-complete lead in microseconds.
 Pass a stable RX workspace and local address to `push` on each byte and
 `idle` between bytes. Use the same wrapping microsecond clock as the slave.
-Forward UART errors to `push` and `IFrameReceiver::eventLost` to
-`SharedRtuReceiver::eventLost`. The slave sends this notification on event
-arbitration loss even when statistics are disabled. Discovery is independent.
+Forward UART errors to `push` and `IFrameReceiver::arbitrationLost` to
+`SharedRtuReceiver::arbitrationLost`. The slave sends this notification on event and
+discovery arbitration loss even when statistics are disabled.
 Call `reset` when flushing the port. The receiver owns no UART or storage
 for a second frame. Valid traffic addressed to other stations is counted by
 `foreignFrames()` separately from the requests delivered to the slave.

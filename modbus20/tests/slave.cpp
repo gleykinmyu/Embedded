@@ -47,7 +47,10 @@ struct Direction : serial::IDirectionControl {
 };
 struct Receiver : IFrameReceiver {
     unsigned losses = 0;
-    void eventLost(misc::Micros) noexcept override { ++losses; }
+    void arbitrationLost(misc::Micros, ArbitrationKind kind) noexcept override {
+        assert(kind == ArbitrationKind::Events);
+        ++losses;
+    }
     Bytes data;
     io::Result<FrameInfo> receive(io::Bytes dst) noexcept override {
         if (data.empty())

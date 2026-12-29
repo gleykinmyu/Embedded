@@ -14,10 +14,11 @@ struct FrameInfo {
     size_t size;
     misc::Micros end;
 };
+enum class ArbitrationKind : uint8_t { Events, Discovery, LegacyDiscovery };
 struct IFrameReceiver {
     virtual ~IFrameReceiver() = default;
-    // Optional for shared lines. Called only after losing an event poll.
-    virtual void eventLost(misc::Micros) noexcept {}
+    // Optional for shared lines. Called when a different station wins.
+    virtual void arbitrationLost(misc::Micros, ArbitrationKind) noexcept {}
     // One complete ADU. On WouldBlock, retain any partial data until the next call.
     virtual io::Result<FrameInfo> receive(io::Bytes buffer) noexcept = 0;
 };
@@ -74,9 +75,9 @@ public:
     RtuLink& operator=(const RtuLink&) = delete;
     misc::Micros now() const noexcept { return transport.micros(); }
     bool valid() const noexcept { return transport.micros != nullptr; }
-    void eventLost(misc::Micros when) noexcept {
+    void arbitrationLost(misc::Micros when, ArbitrationKind kind) noexcept {
         if (transport.receiver)
-            transport.receiver->eventLost(when);
+            transport.receiver->arbitrationLost(when, kind);
     }
     io::Result<FrameInfo> receive(io::Bytes data) {
         if (!transport.receiver)

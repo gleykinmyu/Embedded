@@ -42,15 +42,18 @@ struct ForeignRx {
     }
 };
 
-// After losing a 12-slot event poll, the UART may still see dominant
+// After losing an event or discovery poll, the UART may still see dominant
 // symbols before the winner's ADU. Never expose a request behind a prefix.
 struct FastRx {
     uint8_t remaining = 0;
     uint32_t since = 0;
     uint32_t window = 0;
 
-    void start(uint32_t now) {
-        remaining = 11;
+    ArbitrationKind kind = ArbitrationKind::Events;
+
+    void start(uint32_t now, ArbitrationKind mode = ArbitrationKind::Events) {
+        kind = mode;
+        remaining = mode == ArbitrationKind::Events ? 11 : 31;
         since = now;
     }
 
@@ -70,12 +73,19 @@ struct FastRx {
             remaining = limit - k;
             return 0;
         }
-        if (!k || n - k < 8)
+        if (!k || n - k < 5)
             return n;
         const auto* q = p + k;
-        if (!q[0] || q[0] > 247 || q[0] == local || q[1] != 0x46 || q[2] != 0x11 ||
-            n - k != 8u + q[5])
-            return n;
+        const auto len = n - k;
+        if (kind == ArbitrationKind::Events) {
+            if (len < 8 || !q[0] || q[0] > 247 || q[0] == local || q[1] != 0x46 || q[2] != 0x11 ||
+                len != int(8 + q[5]))
+                return n;
+        } else {
+            const uint8_t fc = kind == ArbitrationKind::LegacyDiscovery ? 0x60 : 0x46;
+            if (q[0] != 253 || q[1] != fc || !((q[2] == 3 && len == 10) || (q[2] == 4 && len == 5)))
+                return n;
+        }
         // Leave both CRC bytes intact for the normal slave CRC check.
         memmove(p, q, n - k);
         return n - k;
@@ -91,6 +101,7 @@ class SharedRtuReceiver {
     detail::FastRx prefix;
     detail::ForeignRx foreign;
     uint32_t first{}, end{}, gap{}, symbol{}, early{}, tail{};
+    uint32_t windows[3]{};
     uint16_t count{};
     bool dropping{};
     uint32_t skipped{};
@@ -104,7 +115,9 @@ public:
         symbol = (1000000UL * bits + baud - 1) / baud;
         tail = tailUs;
         const fast::Arbitration plan{0, 12, false};
-        prefix.window = plan.deadline(baud, 12, bits);
+        windows[0] = plan.deadline(baud, 12, bits);
+        windows[1] = plan.deadline(baud, 32, bits);
+        windows[2] = fast::Arbitration{0, 32, true}.deadline(baud, 32, bits);
         early = baud >= 38400 ? 300 : plan.deadline(baud, 0, bits) / 2;
         return true;
     }
@@ -117,7 +130,12 @@ public:
         count = 0;
         dropping = false;
     }
-    void eventLost(uint32_t now) { prefix.start(now); }
+    void arbitrationLost(uint32_t now, ArbitrationKind kind) {
+        prefix.window = windows[kind == ArbitrationKind::Events      ? 0
+                                : kind == ArbitrationKind::Discovery ? 1
+                                                                     : 2];
+        prefix.start(now, kind);
+    }
 
     void push(io::Bytes b, uint8_t x, uint32_t now, uint8_t local, bool error = false) {
         if (!count)

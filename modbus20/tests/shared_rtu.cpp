@@ -93,7 +93,7 @@ int main() {
     assert(r && r.value.size == 8 && r.value.end == 154);
     send(subscription, 500);
     assert(rx.idle(buf, 900, 24) && fast::crc(buf, subscription.size()) != 0);
-    rx.eventLost(1000);
+    rx.arbitrationLost(1000, ArbitrationKind::Events);
     send({255, 255}, 1200);
     assert(!rx.idle(buf, 1600, 24));
     send({255, 255}, 1700);
@@ -107,6 +107,20 @@ int main() {
     send(sealFrame({253, 70, 16, 1, 240, 0, 0}), 4500);
     assert(!rx.idle(buf, 4813, 24));
     assert(rx.idle(buf, 4814, 24).value.size == 9);
+    for (auto fc : {0x46, 0x60}) {
+        auto kind = fc == 0x46 ? ArbitrationKind::Discovery : ArbitrationKind::LegacyDiscovery;
+        for (Bytes p :
+             {Bytes{253, uint8_t(fc), 3, 0, 7, 130, 146, 108}, Bytes{253, uint8_t(fc), 4}}) {
+            rx.arbitrationLost(5100, kind);
+            send(Bytes(15, 255), 8400);
+            assert(!rx.idle(buf, 8800, 24));
+            send(Bytes(4, 255), 8900);
+            auto packet = sealFrame(p);
+            send(packet, 10200);
+            assert(rx.idle(buf, 10600, 24).value.size == packet.size() &&
+                   !fast::crc(buf, packet.size()));
+        }
+    }
     rx.push(buf, 24, 5100, 24);
     assert(rx.configure(38400, 11) && !rx.pending() && rx.gapUs() == 1003);
 }
