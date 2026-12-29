@@ -1,4 +1,5 @@
 #pragma once
+#include <cstring>
 #include "stream.hpp"
 namespace io {
 class BufferedReader : private detail::Fixed, public IByteReader {

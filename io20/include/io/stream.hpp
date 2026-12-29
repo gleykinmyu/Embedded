@@ -5,10 +5,15 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <string.h>
 #include <limits>
 #include <span>
 #include <type_traits>
+#include <string.h>
+// Retain the hosted std::mem* declarations for existing stream clients.
+// The freestanding AVR toolchain provides only the C header.
+#if __has_include(<cstring>)
+#include <cstring>
+#endif
 namespace io {
 #ifndef IO_OFFSET_BITS
 #define IO_OFFSET_BITS 32
