@@ -27,10 +27,17 @@ static uint32_t micros() noexcept {
     return tick;
 }
 struct Line {
+    uint32_t firstPulse = 0, secondPulse = 0;
     bool lose = false;
     bool begin() { return true; }
     fast::Line activity() { return lose ? fast::Line::Active : fast::Line::Quiet; }
-    bool dominant() { return true; }
+    bool dominant() {
+        if (!firstPulse)
+            firstPulse = tick;
+        else if (!secondPulse)
+            secondPulse = tick;
+        return true;
+    }
     void end() {}
 };
 struct Direction : serial::IDirectionControl {
@@ -87,7 +94,8 @@ int main() {
     Receiver rx;
     Slave slave(RtuTransport{uart, micros, &rx, &dir}, m, w, fastBus);
     assert(!slave.begin({17, 0xf0000001UL}) && !slave.begin({17, 0xf0000000UL}));
-    assert(!slave.begin({0}) && slave.begin({17, 0x0d005ca8, 10, 5000}));
+    assert(!slave.begin({17, 0x10000000, 10, 5000, true}));
+    assert(!slave.begin({0}) && slave.begin({17, 0x0d005ca8, 10, 5000, true}));
     assert(!slave.begin({17}) && !m.add(info, {.input = 200}));
     tick = UINT32_MAX - 1000;
     auto transfer = [&](Bytes q) {
@@ -154,6 +162,15 @@ int main() {
     tick += 1200;
     assert(slave.poll() == S::Timeout && slave.statistics().arbitrationLate == 1);
     assert(transfer(poll) == empty);
+    line.firstPulse = line.secondPulse = 0;
+    const auto start = tick;
+    auto scan = transfer({253, 70, 1});
+    assert(scan == Bytes({253, 70, 3, 13, 0, 92, 168, 17}));
+    assert(line.firstPulse == start + 1005 && line.secondPulse == start + 1005 + 521);
+    line.firstPulse = 0;
+    const auto next = tick;
+    assert(transfer({253, 70, 2}) == Bytes({253, 70, 4}));
+    assert(line.firstPulse == next + 1005 + 1042);
     FrameReceiver chunks;
     uint8_t small[2]{};
     assert(!chunks.append(small, small, false, 0));

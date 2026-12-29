@@ -183,6 +183,19 @@ On timeout, cancel queued driver data and recover the line before another exchan
 If RX direction cannot be restored, poll retries the transition without retransmitting.
 A permanent hardware fault requires driver intervention.
 
+FC46 uses the measured WB-MR6C 1.28.1 slot widths of 13, 16, 16, 16 and
+20 bit periods at 9600, 19200, 38400, 57600 and 115200. The corresponding
+8N2 first slots are 3670, 1840, 1339, 1172 and 1005 us after request end.
+For 8E1 and 8O1 pass 1 as the final stop count argument of FastModbus
+(11 bits otherwise defaults to 8N2). Reconfiguration uses the UART settings.
+The winner waits approximately one WB character after the last slot.
+Other rates retain the protocol minimum. FC60 retains legacy timing.
+
+Event priority markers are 8 (high), 9 (normal) and 15 (empty).
+Enable Config::wbDiscovery on a bus with unique 28-bit serial numbers to
+use marker 6 on first discovery. This leaves the reported serial unchanged.
+The default discovery mode keeps the full unscanned serial key.
+
 The arbitration adapter supplies begin, activity, dominant and end. Capture completed
 peer symbols without own echo. Control direction for each dominant 0xff and release
 the bus before the next listening slot. The ordinary direction adapter only controls

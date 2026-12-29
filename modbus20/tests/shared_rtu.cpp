@@ -124,7 +124,9 @@ int main() {
     };
     auto empty = sealFrame({253, 70, 18});
     assert(passive(excluded, empty) == 5 && !fast::crc(buf, 5));
-    assert(passive(excluded, empty, 2973) == 7);
+    // Last boundary 1005 + ceil(240 bits) plus two 96 us characters.
+    assert(passive(excluded, empty, 3281) == 5);
+    assert(passive(excluded, empty, 3282) == 7);
     assert(passive(excluded, mr) == mr.size() && !fast::crc(buf, mr.size()));
     empty.back() ^= 1;
     assert(passive(excluded, empty) == 5 && fast::crc(buf, 5));
