@@ -110,12 +110,13 @@ int main() {
     // Unit 24 is acknowledged but excluded. The remaining arbitration
     // symbols can arrive as separate fragments before the reply.
     auto excluded = sealFrame({253, 70, 16, 25, 247, 24, 1});
-    auto passive = [&](const Bytes& poll, const Bytes& reply) {
+    auto passive = [&](const Bytes& poll, const Bytes& reply, uint32_t offset = 2836) {
         send(poll, 6000);
         assert(rx.idle(buf, 6400, 24).value.size == 9 && buf[5] == 24 && buf[6] == 1);
         send({255, 255}, 7600);
         (void)rx.idle(buf, 8000, 24);
-        send({255, 255}, 8500);
+        // MR6C at 115200, relative to the corrected poll end.
+        send({255, 255}, 6014 + offset);
         send(reply, 10000);
         auto result = rx.idle(buf, 10400, 24);
         assert(result);
@@ -123,6 +124,7 @@ int main() {
     };
     auto empty = sealFrame({253, 70, 18});
     assert(passive(excluded, empty) == 5 && !fast::crc(buf, 5));
+    assert(passive(excluded, empty, 2973) == 7);
     assert(passive(excluded, mr) == mr.size() && !fast::crc(buf, mr.size()));
     empty.back() ^= 1;
     assert(passive(excluded, empty) == 5 && fast::crc(buf, 5));
