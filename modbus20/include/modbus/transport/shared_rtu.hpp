@@ -78,8 +78,10 @@ struct FastRx {
         const auto* q = p + k;
         const auto len = n - k;
         if (kind == ArbitrationKind::Events) {
-            if (len < 8 || !q[0] || q[0] > 247 || q[0] == local || q[1] != 0x46 || q[2] != 0x11 ||
-                len != int(8 + q[5]))
+            const bool empty = len == 5 && q[0] == 253 && q[2] == 0x12;
+            const bool events = len >= 8 && q[0] && q[0] <= 247 && q[0] != local && q[2] == 0x11 &&
+                                len == int(8 + q[5]);
+            if (q[1] != 0x46 || !(empty || events))
                 return n;
         } else {
             const uint8_t fc = kind == ArbitrationKind::LegacyDiscovery ? 0x60 : 0x46;
@@ -184,6 +186,14 @@ public:
         frame.value.size = prefix.finish(b.data(), frame.value.size, local, first);
         if (!frame.value.size)
             return {wait, {}};
+        // An excluded slave can still receive its ACK in this poll. Deliver
+        // the request intact and observe all slots without counting a loss.
+        if (frame.value.size == 9 && b[0] == 253 && b[1] == 0x46 && b[2] == 0x10 && b[3] > local &&
+            b[3] <= 247 && !fast::crc(b.data(), 9)) {
+            prefix.window = windows[0];
+            prefix.start(frame.value.end);
+            prefix.remaining = 12;
+        }
         return frame;
     }
 };

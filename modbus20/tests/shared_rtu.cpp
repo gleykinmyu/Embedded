@@ -107,6 +107,29 @@ int main() {
     send(sealFrame({253, 70, 16, 1, 240, 0, 0}), 4500);
     assert(!rx.idle(buf, 4813, 24));
     assert(rx.idle(buf, 4814, 24).value.size == 9);
+    // Unit 24 is acknowledged but excluded. The remaining arbitration
+    // symbols can arrive as separate fragments before the reply.
+    auto excluded = sealFrame({253, 70, 16, 25, 247, 24, 1});
+    auto passive = [&](const Bytes& poll, const Bytes& reply) {
+        send(poll, 6000);
+        assert(rx.idle(buf, 6400, 24).value.size == 9 && buf[5] == 24 && buf[6] == 1);
+        send({255, 255}, 7600);
+        (void)rx.idle(buf, 8000, 24);
+        send({255, 255}, 8500);
+        send(reply, 10000);
+        auto result = rx.idle(buf, 10400, 24);
+        assert(result);
+        return result.value.size;
+    };
+    auto empty = sealFrame({253, 70, 18});
+    assert(passive(excluded, empty) == 5 && !fast::crc(buf, 5));
+    assert(passive(excluded, mr) == mr.size() && !fast::crc(buf, mr.size()));
+    empty.back() ^= 1;
+    assert(passive(excluded, empty) == 5 && fast::crc(buf, 5));
+    assert(passive(excluded, sealFrame({24, 5, 0, 0, 255, 0})) == 10);
+    excluded.back() ^= 1;
+    assert(passive(excluded, mr) == mr.size() + 2);
+    assert(passive(sealFrame({253, 70, 16, 24, 247, 24, 1}), mr) == mr.size() + 2);
     for (auto fc : {0x46, 0x60}) {
         auto kind = fc == 0x46 ? ArbitrationKind::Discovery : ArbitrationKind::LegacyDiscovery;
         for (Bytes p :
