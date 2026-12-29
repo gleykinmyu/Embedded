@@ -317,3 +317,24 @@ after sending Activate without reading its ACK returned to v3.2.
 CI builds a disposable F407 application and loader pair in a separate
 directory. The ESP32 job compiles only the common interface and Compact
 channel. It does not exercise ESP-IDF OTA or claim AVR compatibility.
+
+## Optional Heatshrink OTA
+
+Install `heatshrink2==0.15.0` on the sender for `Client.upload(..., heatshrink=True)`.
+The default remains raw. Select at most one codec per transfer. Compact Info
+flags bits 4–5 select a fixed (window bits, lookahead bits) pair for the target.
+Zero disables Heatshrink. Values 1, 2 and 3 mean (8,3), (9,3) and (10,4).
+Begin carries the compressed size. Prefix the backend metadata with ASCII
+HS01, the original uint32 length in little endian and the two unsigned bytes
+for window bits and lookahead bits. The signed metadata must still fit after
+adding these ten bytes. Use a single MSB-first stream with zero padding.
+
+Include `boot/heatshrink_update.hpp` and route HS01 to `HeatshrinkUpdate<W>`
+with W equal to the selected window bits. Advertise W − 7 in caps.heatshrink.
+Keep UpdateManager outside the decoder for duplicate handling and abort on
+write failure. The synchronous backend must accept sequential writes of
+2^W bytes and a possible short tail. The decoder reuses its zero-initialized
+history as the output buffer and requires no allocator. There is no stream
+checksum. Always verify the original image in the backend before activation.
+The cross builds report object section sizes for each profile. The BSS probe
+is sizeof(decoder) and excludes stack, update manager and flash backend.

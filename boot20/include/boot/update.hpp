@@ -15,6 +15,7 @@ struct Capabilities {
     bool rollback{};
     bool commitsOnFinish{};
     bool zlib{};
+    uint8_t heatshrink{}; // 0 disabled, 1..3 encode window bits 8..10
 };
 struct ImageInfo {
     uint32_t size;

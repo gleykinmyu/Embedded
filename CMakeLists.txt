@@ -58,6 +58,7 @@ if(EMBEDDED_HOST_TESTS)
     endforeach()
     embedded_test(boot_single_slot boot20/tests/single_slot.cpp boot20)
     embedded_test(boot_compact boot20/tests/compact.cpp boot20)
+    embedded_test(boot_heatshrink boot20/tests/heatshrink.cpp boot20)
     embedded_test(boot_zlib boot20/tests/zlib_update.cpp boot20)
     target_include_directories(boot_zlib PRIVATE boot20/tests/mock)
     add_executable(boot_modbus boot20/tests/modbus.cpp)
@@ -65,7 +66,7 @@ if(EMBEDDED_HOST_TESTS)
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
         add_test(NAME boot_compression COMMAND "${Python3_EXECUTABLE}" -B
-            "${CMAKE_CURRENT_SOURCE_DIR}/boot20/tests/compression.py")
+            "${CMAKE_CURRENT_SOURCE_DIR}/boot20/tests/compression.py" $<TARGET_FILE:boot_heatshrink>)
         add_test(NAME boot_interop COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/boot20/tests/interop.py" $<TARGET_FILE:boot_compact>)
         add_test(NAME boot_modbus_interop COMMAND "${Python3_EXECUTABLE}" -B

@@ -57,12 +57,27 @@ class Client:
         offset, state, _ = self.exchange(4)
         return offset, state
 
-    def upload(self, payload, *, board, metadata=b'', activate=True, progress=None, compress=False):
+    def upload(self, payload, *, board, metadata=b'', activate=True, progress=None, compress=False, heatshrink=False):
         info = self.info()
         if (info.version != 1 or info.board != board or not info.block or
                 not 0 < len(payload) <= info.capacity or len(metadata) > max(116, info.block)):
             raise ValueError('device or image mismatch')
-        if compress:
+        if heatshrink:
+            profile = (info.flags >> 4) & 3
+            if compress or not profile or len(metadata) + 10 > max(116, info.block):
+                raise ValueError("Invalid or unsupported Heatshrink OTA request")
+            try:
+                import heatshrink2
+            except ImportError as exc:
+                raise RuntimeError("Install heatshrink2 for Heatshrink OTA") from exc
+            w = profile + 7
+            lookahead = 4 if w == 10 else 3
+            packed = heatshrink2.compress(payload, window_sz2=w, lookahead_sz2=lookahead)
+            if len(packed) >= len(payload):
+                raise ValueError("Compression would not reduce transfer size")
+            metadata = struct.pack("<4sIBB", b"HS01", len(payload), w, lookahead) + metadata
+            payload = packed
+        elif compress:
             if not info.flags & 8:
                 raise ValueError("Target does not advertise zlib OTA, send without compression first")
             if len(metadata) + 8 > max(116, info.block):
