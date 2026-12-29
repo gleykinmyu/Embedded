@@ -54,6 +54,14 @@ def select_compression(info, payload, metadata, mode):
     return best
 
 
+class SessionLost(IOError):
+    """A valid Write reply reported an idle manager and zero progress."""
+
+    def __init__(self, offset):
+        self.offset = offset
+        super().__init__(f'Write at byte {offset}: update session lost (AccessDenied, idle, offset 0)')
+
+
 class Client:
     def __init__(self, port):
         self.port = port
@@ -78,6 +86,8 @@ class Client:
                 raise IOError(('invalid acknowledgement', cmd))
             if reply[7] == 5 and cmd == 2 and reply[8]:
                 raise BlockingIOError('another update session owns the device')
+            if cmd == 3 and reply[7] == 5 and reply[8] == 0 and actual == 0:
+                raise SessionLost(offset)
             if reply[7]:
                 raise IOError(('device status', cmd, reply[7]))
             if expected is not None and actual != expected:
@@ -86,7 +96,7 @@ class Client:
 
     def info(self):
         offset, state, data = self.exchange(1)
-        if state:
+        if state or offset:
             raise BlockingIOError(f'update already active at offset {offset}')
         return Info(*struct.unpack('<BBIIB', data))
 
@@ -95,7 +105,8 @@ class Client:
         return offset, state
 
     def upload(self, payload, *, board, metadata=b'', activate=True, progress=None,
-               compress=False, heatshrink=False, compression=None, on_selected=None):
+               compress=False, heatshrink=False, compression=None, on_selected=None,
+               restart_on_loss=False, on_restart=None):
         info = self.info()
         if (info.version != 1 or info.board != board or not info.block or
                 not 0 < len(payload) <= info.capacity or len(metadata) > max(116, info.block)):
@@ -108,6 +119,18 @@ class Client:
         codec, payload, metadata = select_compression(info, payload, metadata, compression)
         if on_selected:
             on_selected(codec, original, len(payload))
+        try:
+            self._transfer(info, payload, metadata, activate, progress)
+        except SessionLost as lost:
+            # Only a new transaction on an idle target. Never replay an ambiguous
+            # Begin/Activate or take over a transfer that is still in progress.
+            if not restart_on_loss or self.info() != info:
+                raise
+            if on_restart:
+                on_restart(lost)
+            self._transfer(info, payload, metadata, activate, progress)
+
+    def _transfer(self, info, payload, metadata, activate, progress):
         self.exchange(2, 0, len(payload), metadata)
         # Only a register mailbox can replace an unread ACK. Every FC16 is
         # checked. The cumulative offset must match before the next window.

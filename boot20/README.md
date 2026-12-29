@@ -105,6 +105,28 @@ The cross build compiles these on Cortex-M4. See tests/cross_manager.cpp.
 The single cached block lets a duplicate write be acknowledged after a lost
 reply only if its exact bytes and position match the last accepted block.
 
+## Recovering a Compact transfer
+
+A missing Write ACK can be retried with exactly the same block. This is
+independent of session recovery. A valid Write ACK with AccessDenied, Idle
+and zero offset raises `SessionLost` with the requested wire offset. It does
+not identify the cause of the disconnect.
+
+`Client.upload(..., restart_on_loss=True, on_restart=callback)` optionally
+starts one new transaction from byte zero on that error. Info must still be
+idle at offset zero and match the initial version, block size, board, capacity
+and flags. The callback receives the exception before the new Begin.
+The original metadata and stream are reused. This requires an open transport
+and a backend that tolerates reinitialization. Leave this disabled (default)
+for single-slot targets unless erasing and rewriting is appropriate. Info
+identifies a device profile, not a unique physical unit. Never switch the
+connection during an update. No restart follows an ambiguous Begin or Activate,
+a busy receiver, a malformed ACK or a checksum failure.
+
+`SerialPort(..., on_noise=callback)` optionally passes bytes skipped before
+the Compact marker to a diagnostic consumer in fragments. Keep the callback
+nonblocking. Do not log arbitrary UART output from an untrusted device.
+
 ## Optional streaming compression
 
 `Client.upload(..., compress=True)` requires bit 3 of Compact Info flags.
