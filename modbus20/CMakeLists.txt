@@ -21,7 +21,7 @@ target_link_libraries(modbus20 INTERFACE serial20 time20 modbus20_nano)
 
 if(EMBEDDED_HOST_TESTS OR (CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR AND BUILD_TESTING))
     if(MODBUS20_MASTER)
-        set(master_tests tests/master tests/fleet)
+        set(master_tests tests/master tests/fleet tests/bit_ranges)
     endif()
     foreach(unit ${master_tests} tests/model tests/utf8 tests/protocol tests/arbitration tests/malformed tests/mixed tests/slave tests/shared_rtu tests/wirenboard examples/buttons)
         get_filename_component(name "${unit}" NAME)
