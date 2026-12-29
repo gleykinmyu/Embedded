@@ -2,6 +2,8 @@
 // and calls through both interfaces visible to the object-file symbol checker.
 #include <mem/algorithm.hpp>
 #include <mem/array.hpp>
+#include <mem/bip_buffer.hpp>
+#include <mem/ring_buffer.hpp>
 #include <mem/id_registry.hpp>
 #include <mem/intrusive_list.hpp>
 #include <mem/poly_span.hpp>
@@ -37,3 +39,6 @@ extern "C" int mem20_probe(Item& item, std::size_t i) {
     mem::PolySpan<mem::ListNode> nodes{items};
     return result + int(mem::tryAt(nodes, i) != nullptr);
 }
+
+template class mem::detail::Buffer<std::uint8_t, 32, mem::Spsc, false>;
+template class mem::detail::Buffer<std::uint8_t, 64, mem::Spsc, true>;

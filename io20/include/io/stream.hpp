@@ -5,7 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
+#include <string.h>
 #include <limits>
 #include <span>
 #include <type_traits>
@@ -66,7 +66,7 @@ public:
             return {status(), 0};
         auto n = std::min(b.size(), _size - _pos);
         if (n)
-            std::memmove(b.data(), _data.data() + _pos, n);
+            ::memmove(b.data(), _data.data() + _pos, n);
         _pos += n;
         return {n == b.size() ? Status::Ok : Status::EndOfStream, n};
     }
@@ -77,7 +77,7 @@ public:
             return {Status::AccessDenied, 0};
         auto n = std::min(b.size(), _write.size() - _pos);
         if (n)
-            std::memmove(_write.data() + _pos, b.data(), n);
+            ::memmove(_write.data() + _pos, b.data(), n);
         _pos += n;
         _size = std::max(_pos, _size);
         return {n == b.size() ? Status::Ok : Status::NoSpace, n};
