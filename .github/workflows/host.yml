@@ -28,7 +28,7 @@ jobs:
       - name: Build and run portable tests
         run: |
           cmake -S . -B build/host -DEMBEDDED_HOST_TESTS=ON -DEMBEDDED_ETL_INCLUDE="$PWD/build/etl/include"
-          for module in host mem20 time20 motion20 serial20 Nextion modbus20; do
+          for module in host mem20 time20 motion20 serial20 console20 Nextion modbus20; do
             if [ "$module" != host ]; then
               cmake -S "$module" -B "build/$module"
             fi

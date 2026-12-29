@@ -20,9 +20,9 @@ using Buttons =
     Bank<count, Holding<Enabled, Color>, Input<Event<Clicks>>, Discrete<Event<Pressed>>>;
 using Labels = Bank<count, Holding<Text>>;
 using Settings = WirenBoardBank;
-using Map = StaticMap<Info, Buttons, Labels, Settings>;
+using Map = UnifiedMap<Info, Buttons, Labels, Settings>;
 inline constexpr Addresses infoBase{.input = 0};
-inline constexpr Addresses buttonBase{.holding = 0, .input = 500, .discrete = 0};
+inline constexpr Addresses buttonBase{.holding = 20, .input = 500, .discrete = 0};
 inline constexpr Addresses labelBase{.holding = 1000};
 inline constexpr uint16_t rateAddress = Settings::baudRegister;
 struct Model {
@@ -35,7 +35,7 @@ struct Model {
         if (std::find(codes.begin(), codes.end(), initial) == codes.end())
             return false;
         info.set<MapVersion>(0, version);
-        if (!service.init({"LVGL Panel", "LVGLPanelTeaching-r6", 0x0d005ca8, {0, 1, 0, -1}, "test"},
+        if (!service.init({"LVGLPanelTeaching-r6", "p20-teach6", 0x0d005ca8, {0, 1, 0, -1}, "test"},
                           {initial, 0, 2, 17}))
             return false;
         return map.add(info, infoBase) && map.add(buttons, buttonBase) &&
