@@ -23,7 +23,7 @@ if(EMBEDDED_HOST_TESTS OR (CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR AND BUIL
     if(MODBUS20_MASTER)
         set(master_tests tests/master tests/fleet tests/bit_ranges)
     endif()
-    foreach(unit ${master_tests} tests/model tests/utf8 tests/protocol tests/arbitration tests/malformed tests/mixed tests/slave tests/shared_rtu tests/wirenboard tests/link_diagnostics examples/buttons)
+    foreach(unit ${master_tests} tests/model tests/utf8 tests/protocol tests/arbitration tests/malformed tests/mixed tests/slave tests/shared_rtu tests/wirenboard tests/link_diagnostics tests/event_history examples/buttons)
         get_filename_component(name "${unit}" NAME)
         set(target modbus20_${name})
         add_executable(${target} ${unit}.cpp)

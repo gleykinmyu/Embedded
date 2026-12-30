@@ -258,6 +258,40 @@ Counter deltas wrap at 32 bits. Read both halves in the same request.
 `resetStatistics()` resets the slave fields only. The driver owns the first
 two counters. Changing the counters produces no Fast Modbus traffic.
 
+## Optional event history
+
+[EventHistoryBank<N>](include/modbus/event_history.hpp) retains the latest N
+transitions in RAM. Each slot costs 8 bytes. Choose a power of two from 1 to
+32768 that fits your target. The bank uses two areas and zero Fast Modbus
+subscriptions. Only applications that instantiate it allocate the buffer.
+
+```cpp
+#include <modbus/event_history.hpp>
+#include <modbus/register_map.hpp>
+
+using History = modbus::EventHistoryBank<32>;
+History history;
+modbus::StaticMap<History> map;
+
+bool setupHistory(uint32_t bootId) {
+    return history.init(bootId) && map.add(history, {}) && map.freeze();
+}
+
+void onTransition(uint32_t ms, uint16_t channel, uint16_t value) {
+    map.update([&] { history.push(ms, channel, value); });
+}
+```
+
+Supply a different boot ID on each restart. Call push for each transition
+before coalescing changes for Fast Modbus. When sharing the map, configure
+a LockRef and update the live field and history in the same map.update call.
+
+Write a physical slot to holding register 800 (FC06), then read 12 input
+words at 802 (FC04). UnifiedMap also supports FC03 reads. The snapshot
+survives ring overwrite until the next successful selection. Serialize
+selection and reading across clients. See the [register table and reader
+algorithm (Russian)](examples/event_history/README.md).
+
 ## Verification
 
 The host suite checks separate and unified reads, read-only identity words,
