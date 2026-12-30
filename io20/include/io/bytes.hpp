@@ -1,5 +1,5 @@
 #pragma once
-#ifdef __AVR__
+#if defined(__AVR__) && (__cplusplus < 202002L || !__has_include(<span>))
 #include <stddef.h>
 #include <stdint.h>
 namespace io {

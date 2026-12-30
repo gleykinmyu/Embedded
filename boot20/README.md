@@ -19,6 +19,8 @@ or link the existing `boot20` target in Embedded. Optional host dependencies
 are pyserial for serial connections, cryptography for ESP signatures and
 paho-mqtt 2.x for WB RPC. The TCP and raw clients use the Python standard library.
 
+See [file updates](FILE_UPDATE.md) and [optional progress and LED feedback](INDICATOR.md).
+
 ## Reusing Compact v1 over different links
 
 Share one UpdateManager across channels for a given IFirmwareUpdate backend.

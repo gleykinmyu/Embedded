@@ -60,7 +60,7 @@ try {
         } else {
             $main = 'single/loader.cpp'
             $flags += @("-I$out", '-I../../boot20/include', '-DSINGLE_LOADER',
-                        '-I../../serial20/include', '-I../../serial20/adapters')
+                        '-I../../mem20/include', '-I../../serial20/include', '-I../../serial20/adapters')
             $sources += @("$hal/Src/stm32f4xx_hal_flash.c","$hal/Src/stm32f4xx_hal_flash_ex.c")
         }
         $tls = "$Cube/Middlewares/Third_Party/mbedTLS"
