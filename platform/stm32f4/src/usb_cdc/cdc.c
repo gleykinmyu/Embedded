@@ -3,8 +3,16 @@
 #include <string.h>
 
 extern USBD_HandleTypeDef stm32f4_cdc_device;
+#ifdef USE_USBD_COMPOSITE
+#include "usbd_msc.h"
+static USBD_MSC_BOT_HandleTypeDef msc_storage;
+#endif
 static USBD_CDC_HandleTypeDef storage;
 void* stm32f4_cdc_class_storage(unsigned n) {
+#ifdef USE_USBD_COMPOSITE
+    if (stm32f4_cdc_device.classId == 1)
+        return n <= sizeof msc_storage ? &msc_storage : NULL;
+#endif
     return n <= sizeof storage ? &storage : NULL;
 }
 
@@ -51,6 +59,9 @@ CdcStatus stm32f4_cdc_status(void) {
 static void rearm(void) {
     if (!needs_arm || suspended || failed || received)
         return;
+#ifdef USE_USBD_COMPOSITE
+    stm32f4_cdc_device.classId = 0;
+#endif
     if (USBD_CDC_ReceivePacket(&stm32f4_cdc_device) != USBD_OK || failed) {
         stm32f4_cdc_fail();
         return;
@@ -143,14 +154,22 @@ size_t stm32f4_cdc_write(const uint8_t* src, size_t length) {
     if (length > sizeof tx)
         length = sizeof tx;
     memcpy(tx, src, length);
+#ifdef USE_USBD_COMPOSITE
+    if (USBD_CDC_SetTxBuffer(&stm32f4_cdc_device, tx, length, 0) != USBD_OK) {
+#else
     if (USBD_CDC_SetTxBuffer(&stm32f4_cdc_device, tx, length) != USBD_OK) {
+#endif
         stm32f4_cdc_fail();
         return 0;
     }
     // Publish ownership before starting IN. Never overwrite a completion
     // that arrived inside the submit call.
     transmitting = true;
+#ifdef USE_USBD_COMPOSITE
+    const uint8_t result = USBD_CDC_TransmitPacket(&stm32f4_cdc_device, 0);
+#else
     const uint8_t result = USBD_CDC_TransmitPacket(&stm32f4_cdc_device);
+#endif
     if (result == USBD_OK && !failed)
         return length;
     transmitting = false;

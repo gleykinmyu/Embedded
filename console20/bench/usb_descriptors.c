@@ -1,7 +1,11 @@
 #include "usbd_cdc.h"
 #include "usbd_ctlreq.h"
 // ST CDC standalone demo identifiers for this isolated bench only
+#ifdef BENCH_MSC
+static uint8_t desc[] = {18,1,0,2,0xef,2,1,64,0x83,4,0x21,0x57,0,1,1,2,3,1};
+#else
 static uint8_t desc[] = {18, 1, 0, 2, 2, 2, 0, 64, 0x83, 4, 0x40, 0x57, 0, 1, 1, 2, 3, 1};
+#endif
 static uint8_t lang[] = {4, 3, 9, 4}, str[128];
 static uint8_t* device(USBD_SpeedTypeDef s, uint16_t* n) {
     *n = sizeof desc;

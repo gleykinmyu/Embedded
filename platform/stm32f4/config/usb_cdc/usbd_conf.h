@@ -1,7 +1,11 @@
 #pragma once
 #include "stm32f4xx_hal.h"
 #include <string.h>
+#ifdef USE_USBD_COMPOSITE
+#define USBD_MAX_NUM_INTERFACES 3U
+#else
 #define USBD_MAX_NUM_INTERFACES 2U
+#endif
 #define USBD_MAX_NUM_CONFIGURATION 1U
 #define USBD_MAX_STR_DESC_SIZ 128U
 #define USBD_SELF_POWERED 0U

@@ -22,3 +22,9 @@ if ((Get-Item "$pair/update.bin").Length -ne (116 + (Get-Item "$pair/app/bench.b
 & $Esp -std=c++20 -Os -fno-exceptions -fno-rtti -Wall -Wextra -Werror `
     "-I$root/boot20/include" "-I$root/io20/include" "-I$root/misc20/include" `
     -c "$root/boot20/tests/portable.cpp" -o "$Out/esp-contract.o"
+
+# Exercise both composite clients with the same Cube release.
+& "$bench/build.ps1" -Msc -Bin $Bin -Cube $Cube -OutputDir $Out
+New-Item -ItemType Directory -Force "$Out/composite/lto/flash/single" | Out-Null
+Copy-Item "$pair/key.h" "$Out/composite/lto/flash/single/key.h"
+& "$bench/build.ps1" -Flash -Single Loader -Msc -Bin $Bin -Cube $Cube -OutputDir "$Out/composite" -Ecc $Ecc

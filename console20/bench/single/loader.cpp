@@ -7,6 +7,13 @@
 #include <mbedtls/sha256.h>
 #include <uECC.h>
 #include "key.h"
+#ifdef BENCH_MSC
+#include "inbox.hpp"
+#include "format.hpp"
+#include <stm32f4/usb_composite.hpp>
+#include <io/exchange_disk.hpp>
+#include <new>
+#endif
 void operator delete(void*) noexcept {
     __builtin_trap();
 }
@@ -65,7 +72,35 @@ class Flash {
     }
 
 public:
-    static constexpr unsigned base = 0x08020000, capacity = 896 * 1024, board = 407;
+    static constexpr unsigned base = 0x08020000, board = 407;
+#ifdef BENCH_MSC
+    static constexpr unsigned capacity = 768 * 1024;
+    struct Staging {
+        static constexpr unsigned start = base + capacity, slots = 255;
+        static uint32_t now() { return HAL_GetTick(); }
+        static const uint8_t* at(unsigned i) {
+            return reinterpret_cast<const uint8_t*>(start + 512 * (i + 1));
+        }
+        static bool prepare(unsigned) {
+            const auto manifest = reinterpret_cast<const uint32_t*>(0x08010000);
+            if (manifest[0] == 0x31544f42 && manifest[3] > capacity)
+                return false;
+            const auto first = reinterpret_cast<const uint32_t*>(start);
+            constexpr uint32_t marker = 0x434d5346;
+            if (*first == marker && !erase(11, 1))
+                return false;
+            for (unsigned i = 0; i < 32768; i++)
+                if (first[i] != 0xffffffffu)
+                    return false;
+            return program(start, 512, 0, {reinterpret_cast<const uint8_t*>(&marker), 4});
+        }
+        static bool put(unsigned i, ConstBytes b) {
+            return program(start, 131072, (i + 1) * 512, b);
+        }
+    };
+#else
+    static constexpr unsigned capacity = 896 * 1024;
+#endif
     bool eraseMetadata() { return erase(4, 1); }
     bool eraseImage(size_t n) { return n && n <= capacity && erase(5, (n + 131071) / 131072); }
     bool writeImage(size_t off, ConstBytes b) { return program(base, capacity, off, b); }
@@ -82,6 +117,14 @@ public:
         return boot::word(b, 0) == 0x20020000 && (pc & 1) && pc >= base + 8 && pc - base < b.size();
     }
 };
+#ifdef BENCH_MSC
+using Disk = io::block::ExchangeDisk<Flash::Staging>;
+alignas(Disk) uint8_t diskSpace[sizeof(Disk)];
+Disk* disk;
+extern "C" const uint8_t* sector(unsigned a) {
+    return disk->sector(a);
+}
+#endif
 using Uart = serial::BufferedPort<serial::Stm32F4, 256, 32>;
 Uart* uart;
 void startUart(Uart& port) {
@@ -135,10 +178,22 @@ extern "C" void run() {
     Auth auth;
     boot::SingleSlot slot(flash, auth);
     boot::UpdateManager<> manager(slot);
-    stm32f4::UsbCdcStream usb;
     serial::Stm32F4 hardware(*USART1, 48000000);
     Uart port(hardware);
     startUart(port);
+#ifdef BENCH_MSC
+    disk = new (diskSpace) Disk{};
+    stm32f4::UsbComposite composite(
+        *disk, [](void* p) noexcept { return !static_cast<boot::UpdateManager<>*>(p)->busy(); },
+        &manager);
+    if (disk->initialize(5000) != io::Status::Ok || !inbox::format(*disk) ||
+        composite.start() != io::Status::Ok) {
+        if (slot.bootable())
+            launch();
+        __builtin_trap();
+    }
+#endif
+    stm32f4::UsbCdcStream usb;
     const auto start = HAL_GetTick();
     boot::CompactChannel<> cdc(manager, 1, usb);
     boot::CompactChannel<> vcp(manager, 2, port);
@@ -149,7 +204,20 @@ extern "C" void run() {
         bool recovering = stm32f4_cdc_service();
         if (usb.updateSession())
             cdc.reset();
-        if (autoBoot && HAL_GetTick() - start >= 5000 && !cdc.busy() && !vcp.busy()) {
+#ifdef BENCH_MSC
+        if (composite.event() == stm32f4::UsbComposite::Event::Ejected && !manager.busy()) {
+            NVIC_DisableIRQ(OTG_FS_IRQn);
+            if ((disk->sync(100) == io::Status::Ok && inbox::install(manager)) || slot.bootable())
+                launch();
+            NVIC_SystemReset();
+        }
+        if (composite.dirty())
+            autoBoot = false;
+        constexpr unsigned window = 60000;
+#else
+        constexpr unsigned window = 5000;
+#endif
+        if (autoBoot && HAL_GetTick() - start >= window && !cdc.busy() && !vcp.busy()) {
             autoBoot = false;
             if (slot.bootable())
                 launch();

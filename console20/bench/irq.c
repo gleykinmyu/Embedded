@@ -1,5 +1,6 @@
 #include "bench.h"
 #include "stm32f4xx.h"
+#include <stm32f4/sleep.h>
 static volatile uint32_t ticks;
 #ifdef CDC_HOST_TEST
 void fake_set_ms(uint32_t value) {
@@ -42,7 +43,7 @@ void bench_wait(void) {
     if (!stm32f4_cdc_pending()) {
         uint32_t before = TIM2->CNT;
         __DSB();
-        __WFI();
+        stm32f4_wfi();
         __ISB();
         bench_metrics.sleep_us += TIM2->CNT - before;
     }
