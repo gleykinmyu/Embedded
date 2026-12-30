@@ -1,6 +1,6 @@
 # boot20
 
-Current candidate [0.1.0-rc.1](RELEASE.md). The source package includes the
+Current candidate [0.1.0-rc.2](RELEASE.md). The source package includes the
 Boot20 headers, Python tools, tests and the required sibling headers. The F407
 bench links below refer to the full Embedded repository.
 
@@ -295,6 +295,10 @@ and other failure respectively.
 |10 Resume|wire size|12-byte identifier of the retained stream|
 
 An exact repeat of the last accepted write is acknowledged without programming.
+The Python client repeats a Write at most twice on a CRC rejection only
+when the reply still indicates Receiving at the original offset. It does
+not replay a failed backend write after the manager goes idle. The WB
+adapter waits for its MQTT reply subscription on each connection.
 Conflicting or out-of-order writes return the expected offset. Do not retry
 Begin blindly. Compact searches for A5 in invalid headers. A valid header
 reserves its entire payload, even when it contains A5. CompactChannel

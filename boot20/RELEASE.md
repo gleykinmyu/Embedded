@@ -1,4 +1,33 @@
-# Boot20 0.1.0-rc.1
+# Boot20 0.1.0-rc.2
+
+Candidate for review. No change to Compact v1 or the existing device ABI.
+Use the repository root with its sibling libraries. Update the Python client
+and WB adapter together.
+
+- The WB client waits for a successful subscription after connecting or
+  reconnecting. A publish failure stops the operation. An ambiguous RPC
+  is never resent by the MQTT adapter.
+- The Compact client can retry a rejected Write twice when the acknowledgement
+  reports DataError, Receiving and the same offset. A backend failure that
+  releases the owner is terminal. Begin and Activate remain single attempts.
+- ESP32 TinyUSB export refresh now signals a short no-medium interval
+  before unit attention. Windows had retained an old result across a
+  verify-only transfer. Reopen the read-only volume after a result change.
+  The CDC connection and exchange volume stay configured.
+- Root CMake host fixtures retain assertions in optimized builds, including
+  file transfer and read-only FAT tests.
+- Since rc.1 the tree includes the USB CDC naming compatibility aliases,
+  optional ESP32 TinyUSB disks, file adapter and progress observer.
+
+Clean Windows Release build with LLVM-MinGW passed 44 repository tests
+and 13 standalone Boot20 tests, including nine recovery cases in one
+Python test. The ATmega328P fixture linked with and without the observer.
+The Cortex-M4 probe was compiled only. Neither result constitutes a
+physical board test. Hardware acceptance remains scoped to the tested
+Panel20 profile. The isolated CDC DataError observed before the client
+fix still needs transport-level diagnosis.
+
+## Historical baseline for 0.1.0-rc.1
 
 Local candidate, 2026-12-30. Compact v1 wire format. Follow the [build and integration guide](README.md). The archive ships source and tests. It contains no device keys, signed images or toolchains.
 
@@ -26,7 +55,7 @@ Local candidate, 2026-12-30. Compact v1 wire format. Follow the [build and integ
 
 The full Embedded tree provides the cross checks under .github/scripts. The AVR fixture never writes hardware. Test packages from the STM32 build use an ephemeral key. Use a board-specific backend and provisioning process for deployments.
 
-## Before a stable release
+## Original rc.1 follow-up checklist
 
 - Run the exact candidate on target hardware. This pass compiled the images and checked the running previous ESP32-S3 image through WB without flashing it.
 - Recheck early consecutive USB updates and rollback. An earlier ESP32-S3 run reported a reset during a new transfer. A subsequent change removed a timer-task Flash read. The original cause remains unconfirmed.

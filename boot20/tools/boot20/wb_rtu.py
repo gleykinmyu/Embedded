@@ -2,6 +2,7 @@
 import json
 import queue
 import struct
+import threading
 import time
 import uuid
 
@@ -25,10 +26,22 @@ class Wire:
         self.topic = "/rpc/v1/wb-mqtt-serial/port/Load/" + uuid.uuid4().hex
         self.inbox = queue.Queue()
         self.client.on_message = lambda c, u, msg: self.inbox.put(msg.payload)
+        self.ready = threading.Event()
+        self.client.on_connect = self._connected
+        self.client.on_disconnect = lambda *_: self.ready.clear()
+        self.client.on_subscribe = self._subscribed
         self.client.connect(host, 1883, bind_address=bind)
-        self.client.subscribe(self.topic + "/reply")
         self.client.loop_start()
         self.id = 0
+
+    def _connected(self, client, userdata, flags, reason, properties):
+        self.ready.clear()
+        if not reason.is_failure:
+            client.subscribe(self.topic + "/reply")
+
+    def _subscribed(self, client, userdata, mid, reasons, properties):
+        if len(reasons) == 1 and not reasons[0].is_failure:
+            self.ready.set()
 
     def close(self):
         try:
@@ -42,7 +55,13 @@ class Wire:
         params = dict(path=self.path, baud_rate=115200, parity="N", data_bits=8, stop_bits=2,
                       response_timeout=750, frame_timeout=self.frame_timeout, total_timeout=2500,
                       msg=(data + crc(data)).hex(), format="HEX", response_size=size)
-        self.client.publish(self.topic, json.dumps(dict(id=self.id, params=params)))
+        # A clean MQTT session loses its subscriptions on every reconnect.
+        # Never replay a possibly delivered RPC, especially Activate.
+        if not self.ready.wait(4):
+            raise TimeoutError("WB reply subscription unavailable")
+        result = self.client.publish(self.topic, json.dumps(dict(id=self.id, params=params)))
+        if result.rc:
+            raise IOError("WB RPC publish failed")
         # A late reply from a previous request must not renew the current deadline.
         deadline = time.monotonic() + 4
         while True:
