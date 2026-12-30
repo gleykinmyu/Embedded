@@ -20,3 +20,12 @@ def metadata(private, image, family, profile):
     header = struct.pack("<II", family, profile) + hashlib.sha256(image).digest()
     signature = key.sign(header + struct.pack("<I", len(image)), ec.ECDSA(hashes.SHA256()))
     return header + b"".join(v.to_bytes(32, "big") for v in utils.decode_dss_signature(signature))
+
+
+def write_exchange_file(path, private, image, family, profile):
+    """Create an EspOtaAB file without replacing an existing update."""
+    header = metadata(private, image, family, profile)
+    with path.open("xb") as f:
+        f.write(header)
+        f.write(image)
+    return len(header) + len(image)

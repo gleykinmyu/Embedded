@@ -6,7 +6,11 @@
 
 namespace {
 io::block::IBlockDevice* disk;
-uint32_t sectors;
+io::block::IBlockDevice* inbox;
+uint32_t sectors[2];
+std::atomic<bool> frozen{},changed{};
+bool ejectPending,dirty;
+void (*discard)();
 bool ejected;
 esp32::UsbIdentity identity;
 std::atomic<bool> sending{};
@@ -34,36 +38,69 @@ const uint16_t* tud_descriptor_string_cb(uint8_t n,uint16_t){
     text[0]=(TUSB_DESC_STRING<<8)|(2+2*count);
     return text;
 }
-void tud_msc_inquiry_cb(uint8_t,uint8_t* vendor,uint8_t* product,uint8_t* rev){
+uint8_t tud_msc_get_maxlun_cb(){return inbox?2:1;}
+void tud_msc_inquiry_cb(uint8_t lun,uint8_t* vendor,uint8_t* product,uint8_t* rev){
     std::memcpy(vendor,"Embedded",8);
-    std::memcpy(product,"Read-only volume",16);
+    std::memcpy(product,lun?"Exchange volume ":"Read-only volume",16);
     std::memcpy(rev,"1.00",4);
 }
 bool tud_msc_test_unit_ready_cb(uint8_t lun){
     if(!lun && !ejected)return true;
+    if(lun==1 && inbox && !frozen && !ejectPending){
+        if(!changed.exchange(false))return true;
+        tud_msc_set_sense(lun,SCSI_SENSE_UNIT_ATTENTION,0x28,0);
+        return false;
+    }
     tud_msc_set_sense(lun,SCSI_SENSE_NOT_READY,0x3a,0);
     return false;
 }
-bool tud_msc_start_stop_cb(uint8_t,uint8_t,bool start,bool load){
-    if(load)ejected=!start;
-    return true;
+bool tud_msc_start_stop_cb(uint8_t lun,uint8_t,bool start,bool load){
+    if(!lun && load)ejected=!start;
+    if(lun==1 && inbox && load && !start && !frozen)ejectPending=true;
+    return lun==0 || (lun==1 && inbox);
 }
-void tud_mount_cb(){ejected=false;sending=false;}
-void tud_msc_capacity_cb(uint8_t,uint32_t* count,uint16_t* size){*count=sectors;*size=512;}
-bool tud_msc_is_writable_cb(uint8_t){return false;}
-int32_t tud_msc_write10_cb(uint8_t lun,uint32_t,uint32_t,uint8_t*,uint32_t){
-    tud_msc_set_sense(lun,SCSI_SENSE_DATA_PROTECT,0x27,0);
-    return -1;
+void tud_msc_scsi_complete_cb(uint8_t lun,const uint8_t* cmd){
+    if(lun==1 && cmd[0]==0x1b && ejectPending){
+        ejectPending=false;
+        if(dirty){dirty=false;frozen=true;}
+    }
+}
+void tud_mount_cb(){
+    // A new USB configuration is not an eject. Never let metadata writes
+    // from a later host implicitly commit a previous unfinished session.
+    if(dirty && !frozen && discard)discard();
+    ejected=false;sending=false;ejectPending=false;dirty=false;
+}
+void tud_msc_capacity_cb(uint8_t lun,uint32_t* count,uint16_t* size){
+    *count=lun<2?sectors[lun]:0;*size=512;
+}
+bool tud_msc_is_writable_cb(uint8_t lun){return lun==1 && inbox && !frozen && !ejectPending;}
+int32_t tud_msc_write10_cb(uint8_t lun,uint32_t lba,uint32_t off,uint8_t* src,uint32_t n){
+    if(!tud_msc_is_writable_cb(lun)){
+        tud_msc_set_sense(lun,SCSI_SENSE_DATA_PROTECT,0x27,0);
+        return -1;
+    }
+    if(lba>=sectors[1] || off>=512 || n>512-off){
+        tud_msc_set_sense(lun,SCSI_SENSE_ILLEGAL_REQUEST,0x21,0);return -1;
+    }
+    static uint8_t block[512];
+    if(n!=512){
+        if(inbox->read(lba,block,0)!=io::Status::Ok)return -1;
+        std::memcpy(block+off,src,n);src=block;
+    }
+    if(inbox->write(lba,{src,512},0)!=io::Status::Ok)return -1;
+    dirty=true;
+    return n;
 }
 int32_t tud_msc_read10_cb(uint8_t lun,uint32_t lba,uint32_t off,void* buf,uint32_t n){
     if(!tud_msc_test_unit_ready_cb(lun))return -1;
-    if(lba>=sectors || off>=512 || n>512-off){
+    if(lba>=sectors[lun] || off>=512 || n>512-off){
         tud_msc_set_sense(lun,SCSI_SENSE_ILLEGAL_REQUEST,0x21,0);
         return -1;
     }
     static uint8_t scratch[512];
     auto dst=n==512?static_cast<uint8_t*>(buf):scratch;
-    if(disk->read(lba,{dst,512},0)!=io::Status::Ok){
+    if((lun?inbox:disk)->read(lba,{dst,512},0)!=io::Status::Ok){
         tud_msc_set_sense(lun,SCSI_SENSE_MEDIUM_ERROR,0x11,0);
         return -1;
     }
@@ -80,7 +117,9 @@ void tud_cdc_tx_complete_cb(uint8_t){
 }
 }
 namespace esp32 {
-bool startUsbDisk(io::block::IBlockDevice& dev,UsbIdentity id){
+bool exchangeEjected(){return frozen.load();}
+void remountExchange(){changed=true;frozen=false;}
+bool startUsbDisk(io::block::IBlockDevice& dev,UsbIdentity id,io::block::IBlockDevice* exchange,void (*discardInterrupted)()){
     auto layout=dev.layout();
     if(disk || dev.state()!=io::block::State::ReadOnly || layout.status!=io::Status::Ok ||
        layout.value.blockSize!=512 || !layout.value.blockCount ||
@@ -96,7 +135,15 @@ bool startUsbDisk(io::block::IBlockDevice& dev,UsbIdentity id){
     descriptor.bcdDevice=0x0100;
     descriptor.iManufacturer=1; descriptor.iProduct=2; descriptor.iSerialNumber=3;
     descriptor.bNumConfigurations=1;
-    identity=id; sectors=layout.value.blockCount;
+    if(exchange){
+        auto second=exchange->layout();
+        if(!second || second.value.blockSize!=512 || !second.value.blockCount ||
+           exchange->state()!=io::block::State::Ready)return false;
+        sectors[1]=second.value.blockCount;
+    }
+    discard=discardInterrupted;
+    inbox=exchange;
+    identity=id; sectors[0]=layout.value.blockCount;
     usb_phy_config_t cfg{};
     cfg.controller=USB_PHY_CTRL_OTG;
     cfg.target=USB_PHY_TARGET_INT;

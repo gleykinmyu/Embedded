@@ -1,4 +1,4 @@
-# ESP32-S3 CDC and read-only MSC
+# ESP32-S3 CDC and MSC
 
 This optional ESP-IDF 5.5 adapter uses the internal OTG PHY and upstream
 TinyUSB 0.18.0. Select it at boot in place of the USB Serial/JTAG console
@@ -21,8 +21,12 @@ and driver. Preserve an independent recovery path. Tested at full speed.
   Honor partial results. Poll sync and bound the wait before reset.
   terminalReady reports DTR. It is optional for binary transfers.
 * TinyUSB configuration uses a 512-byte MSC buffer. Read10 supports
-  subranges of one sector. The callback rejects writes, reports write
-  protection and supports eject. The device has no writable filesystem.
+  subranges of one sector. LUN 0 rejects writes and supports eject.
+* Optionally pass a second ready block device with immediate 512-byte
+  reads and writes. Supply a discard callback for volatile media. A new
+  mount discards dirty, unejected sessions. Only SCSI eject completion
+  freezes a written volume for import. See [Boot20 files](../../boot20/FILE_UPDATE.md).
+  On failure remount only after resetting the frozen buffer.
 
 ## Snapshot helpers
 
