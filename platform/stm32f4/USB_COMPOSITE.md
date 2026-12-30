@@ -32,7 +32,7 @@ event permits further transfers until restart. Unplugging is not ejecting.
 See [ST ES0182, section 2.2.5](https://www.st.com/resource/en/errata_sheet/dm00037591.pdf#page=10).
 With debug sleep or stop enabled, disabled prefetch, nonzero Flash wait
 states and a word-aligned WFI/WFE, wakeup may execute unintended instructions.
-The bench uses [bench_wfi](../../console20/bench/sleep.h) for both the idle
+The bench uses [stm32f4_wfi](include/stm32f4/sleep.h) for both the idle
 loop and startup error paths. Keep the three NOPs in the same assembly
 statement. The Flash build checks the linked instructions and binary bytes.
 Apply this workaround in application sleep code when integrating the driver.

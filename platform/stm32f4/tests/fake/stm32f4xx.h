@@ -41,7 +41,7 @@ void fake_set_ms(uint32_t);
 #define __DMB() ((void)0)
 #define __DSB() ((void)0)
 #define __ISB() ((void)0)
-#define __WFI() fake_wfi()
+#define STM32F4_TEST_WFI() fake_wfi()
 #define NVIC_DisableIRQ(n) (enabled = 0)
 #define NVIC_EnableIRQ(n) (enabled = 1)
 #define NVIC_ClearPendingIRQ(n) (++clears)
