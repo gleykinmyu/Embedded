@@ -1,6 +1,6 @@
 # boot20
 
-Current candidate [0.1.0-rc.1](RELEASE.md). The source package includes the
+Current candidate [0.1.0-rc.2](RELEASE.md). The source package includes the
 Boot20 headers, Python tools, tests and the required sibling headers. The F407
 bench links below refer to the full Embedded repository.
 
