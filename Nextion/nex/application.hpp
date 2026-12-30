@@ -1,11 +1,14 @@
 #pragma once
-#include "../core/nexTimeout.hpp"
 #include "../core/nexMessages.hpp"
+#include "../core/nexTimeout.hpp"
+#include "gesture.hpp"
 #include "system.hpp"
 #include <optional>
 namespace nex {
 using Mode = BkCmd;
 struct Config {
+  static constexpr bool gestures = false;
+  static constexpr uint32_t longPressMs = 800, gestureGraceMs = 20;
   static constexpr bool extendedTouch = false;
   using Service = void;
   static constexpr Mode mode = Mode::Always;
@@ -45,7 +48,15 @@ struct Statistics {
 struct Event {
   EventKind kind = EventKind::None;
   bool isPress() const { return isTouch(TouchState::Press); }
-  bool isLongPress() const { return isTouch(TouchState::LongPress); }
+  bool isGesture(GestureKind k) const {
+    return kind == EventKind::Gesture && length == 1 && bytes[0] == uint8_t(k);
+  }
+  bool isLongPress() const {
+    return isTouch(TouchState::LongPress) || isGesture(GestureKind::LongPress);
+  }
+  bool isShortPress() const { return isGesture(GestureKind::ShortPress); }
+  bool isLongRelease() const { return isGesture(GestureKind::LongRelease); }
+  bool isCancelled() const { return isGesture(GestureKind::Cancel); }
   bool isRelease() const { return isTouch(TouchState::Release); }
   uint8_t page = Global, component = 0, length = 0;
   uint8_t bytes[RxFrame::MAX_PAYLOAD]{};
@@ -75,6 +86,59 @@ struct Event {
            touchState() == state;
   }
 };
+template <unsigned N> struct TouchGroup {
+  struct Key {
+    uint8_t page, id;
+  };
+  Key keys[N];
+  bool matches(const Event &e) const {
+    if (e.kind != EventKind::Touch && e.kind != EventKind::Gesture &&
+        e.kind != EventKind::UserComponent)
+      return false;
+    for (auto k : keys)
+      if (e.matches(k.page, k.id))
+        return true;
+    return false;
+  }
+  bool pressed(const Event &e) const { return matches(e) && e.isPress(); }
+  bool released(const Event &e) const { return matches(e) && e.isRelease(); }
+  bool longPressed(const Event &e) const {
+    return matches(e) && e.isLongPress();
+  }
+  bool shortPressed(const Event &e) const {
+    return matches(e) && e.isShortPress();
+  }
+  bool longReleased(const Event &e) const {
+    return matches(e) && e.isLongRelease();
+  }
+  bool cancelled(const Event &e) const { return matches(e) && e.isCancelled(); }
+};
+template <class... W> constexpr auto touchGroup(const W &...w) {
+  static_assert(sizeof...(w) > 0, "Empty touch group");
+  using G = TouchGroup<sizeof...(w)>;
+  G result{{typename G::Key{uint8_t(w.page), uint8_t(w.id)}...}};
+  if constexpr ((requires {
+                  W::kind;
+                  W::page;
+                  W::id;
+                } && ...)) {
+    static_assert(
+        [] {
+          constexpr
+              typename G::Key keys[] = {{uint8_t(W::page), uint8_t(W::id)}...};
+          for (unsigned i = 0; i < sizeof...(W); ++i) {
+            if (keys[i].page != keys[0].page)
+              return false;
+            for (unsigned j = 0; j < i; ++j)
+              if (keys[i].id == keys[j].id)
+                return false;
+          }
+          return true;
+        }(),
+        "Touch group requires unique component IDs on one page");
+  }
+  return result;
+}
 struct Ui {
   // UI task, after a startup preamble. Wait for onReconnect before normal I/O.
   virtual void onSleepChanged(bool) {}
@@ -87,6 +151,7 @@ struct Ui {
   virtual void onCancel() {}
   virtual void onEvent(const Event &) {}
 };
+
 template <class C = Config>
 class Application final : public ext::Port, public SystemApi<Application<C>> {
   // A2 is a private synchronization echo, separate from project events A0/A1.
@@ -101,7 +166,26 @@ class Application final : public ext::Port, public SystemApi<Application<C>> {
                 "normal operation requires error responses");
   static_assert(C::burst && C::baud && C::misses);
   wire::Port &io;
+  using Action = detail::Action;
+  static constexpr bool enabledHold = C::gestures;
+  static_assert(!enabledHold || !C::extendedTouch,
+                "Choose MCU or HMI long press");
+  static_assert(!enabledHold ||
+                (C::longPressMs &&
+                 C::gestureGraceMs <= UINT32_MAX - C::longPressMs));
+  struct Empty {};
+  struct HoldState : detail::Hold<C> {
+    uint16_t token{};
+  };
+  [[no_unique_address]] std::conditional_t<enabledHold, HoldState, Empty> g;
+
   Ui &ui;
+  void invalidate() {
+    if constexpr (enabledHold) {
+      g.clear();
+      ++g.token;
+    }
+  }
   bool (*drained)(wire::Port &);
   os::Task<C::protocolStackWords> protocol;
   os::Task<C::uiStackWords> display;
@@ -227,6 +311,7 @@ class Application final : public ext::Port, public SystemApi<Application<C>> {
     note(e);
   }
   void disconnect(Error e, uint32_t now, bool boot = false) {
+    invalidate();
     if (online && e != Error::Ok && e != Error::Stopped)
       lastFailure = {e, uint8_t(phase), page, active.expect, waiting, prepared};
     bool unsafe = phase == Phase::Quarantine ||
@@ -287,6 +372,7 @@ class Application final : public ext::Port, public SystemApi<Application<C>> {
   void selectPage(uint8_t p, uint32_t now) {
     if (page == p && online)
       return;
+    invalidate();
     bool reconnect = !online;
     stats.retryMs = 0;
     if (measuringBoot) {
@@ -331,7 +417,60 @@ class Application final : public ext::Port, public SystemApi<Application<C>> {
     }
     e.length = uint8_t(n);
     std::memcpy(e.bytes, p, n);
+    if constexpr (enabledHold) {
+      if (f.header == msg::evTouch::Header) {
+        auto k = (!lost && !asleep && online)
+                     ? g.input(e.component, *p, C::now())
+                     : Action::None;
+        stamp(e, k);
+      }
+    }
+    enqueue(e);
+  }
+  // Private queue metadata follows the one-byte Touch payload. Extract and
+  // erase before invoking user code. Timed Long uses the same queue format.
+  struct PendingGesture {
+    Action action{};
+    uint8_t origin{};
+    uint16_t token{};
+  };
+  static PendingGesture extract(Event &e) {
+    PendingGesture pending{};
+    std::memcpy(&pending, e.bytes + 1, sizeof pending);
+    std::memset(e.bytes + 1, 0, sizeof pending);
+    return pending;
+  }
+  void stamp(Event &e, Action k) {
+    const PendingGesture pending{k, g.origin, g.token};
+    static_assert(sizeof(e.bytes) >= 1 + sizeof pending);
+    std::memcpy(e.bytes + 1, &pending, sizeof pending);
+  }
+  void notifyHold(Action k) {
+    if (k == Action::None)
+      return;
+    Event e{};
+    e.page = page;
+    e.epoch = epoch;
+    e.component = g.origin;
+    e.length = 1;
+    stamp(e, k);
+    enqueue(e);
+  }
+  void dispatchGesture(Event &e, PendingGesture pending, GestureKind k) {
+    {
+      os::Lock lock(mutex);
+      if (lost || asleep || !online || epoch != e.epoch ||
+          pending.token != g.token)
+        return;
+    }
+    e.kind = EventKind::Gesture;
+    e.component = pending.origin;
+    e.bytes[0] = uint8_t(k);
+    ui.onEvent(e);
+  }
+  void enqueue(const Event &e) {
     if (!events.push(e)) {
+      invalidate();
       lost = true;
       ++stats.losses;
       note(Error::Overflow);
@@ -816,6 +955,14 @@ class Application final : public ext::Port, public SystemApi<Application<C>> {
           break;
         }
         advance(C::now());
+        if constexpr (enabledHold) {
+          if (asleep || !online || lost) {
+            if (g.active)
+              invalidate();
+          } else if (g.active && !g.fired && !parser.pending() &&
+                     !io.available())
+            notifyHold(g.poll(C::now()));
+        }
       }
       os::pause();
     }
@@ -909,9 +1056,37 @@ class Application final : public ext::Port, public SystemApi<Application<C>> {
             e.work(e.context);
           else
             reject(Error::PageChanged);
-        } else if (e.kind != EventKind::None && e.epoch == version &&
-                   p != Global)
-          ui.onEvent(e);
+        } else if (e.epoch == version && p != Global) {
+          if constexpr (enabledHold) {
+            if (e.page == p && e.length == 1 &&
+                (e.kind == EventKind::Touch || e.kind == EventKind::None)) {
+              auto pending = extract(e);
+              if (e.kind == EventKind::Touch)
+                ui.onEvent(e);
+              switch (pending.action) {
+              case Action::Pair:
+                dispatchGesture(e, pending, GestureKind::LongPress);
+                [[fallthrough]];
+              case Action::End:
+                dispatchGesture(e, pending, GestureKind::LongRelease);
+                break;
+              case Action::Short:
+                dispatchGesture(e, pending, GestureKind::ShortPress);
+                break;
+              case Action::Long:
+                dispatchGesture(e, pending, GestureKind::LongPress);
+                break;
+              case Action::Cancel:
+                dispatchGesture(e, pending, GestureKind::Cancel);
+                break;
+              case Action::None:
+                break;
+              }
+            } else if (e.kind != EventKind::None)
+              ui.onEvent(e);
+          } else if (e.kind != EventKind::None)
+            ui.onEvent(e);
+        }
         if (p != Global && C::refreshMs && C::now() - last >= C::refreshMs) {
           last = C::now();
           ui.onRefresh(p);
@@ -938,12 +1113,21 @@ public:
   Application(wire::Port &port, Ui &sink) : Application(port, sink, wire::idle) {}
   friend class Transfer;
   ~Application() { stop(); }
+  // Invalidate pending classifications before changing the logical target.
+  // No synthetic Cancel is posted. Physical events remain observable.
+  void cancelGesture()
+    requires(enabledHold)
+  {
+    os::Lock lock(mutex);
+    invalidate();
+  }
   bool start() {
     os::Lock l(mutex);
     if (running || !uiDone || !protocolDone)
       return false;
     // Keep mirror registrations, generation, token sequence, statistics and
     // binary quarantine. Discard transient notifications from the old run.
+    invalidate();
     asleep = recovering = startupPending = lost = false;
     consecutive = missed = 0;
     cursor = nullptr;

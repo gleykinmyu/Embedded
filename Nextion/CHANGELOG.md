@@ -1,5 +1,13 @@
 # Nextion changes
 
+## 1.1.0-dev (unreleased)
+
+- Group independent physical IDs with touchGroup. Generated descriptors must be unique and on one page.
+- Optional MCU gestures use onEvent and preserve physical touch frames. Choose gestures or extendedTouch per display.
+- Add shortPressed, longReleased and cancelled to components and groups. Existing longPressed also accepts MCU gestures.
+- Add cancelGesture for UI remapping and a host example. No change to Event storage or worker count.
+- Correct the stale CMake prerelease suffix.
+
 ## 1.0.0 (2026-12-29)
 
 - First stable C++20 release. Nextion runtime and public API are unchanged

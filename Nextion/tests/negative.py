@@ -9,6 +9,10 @@ args = [sys.argv[1] if len(sys.argv) > 1 else "g++", "-std=c++20", "-x", "c++",
         "-I../serial20/include", "-I../io20/include", "-I../misc20/include", "-"]
 base = '#include "nex.hpp"\nusing namespace nex;\n'
 cases = {
+    "empty group": "auto a=touchGroup();",
+    "duplicate component": "struct D{static constexpr int page=0,id=1,kind=0;}; auto a=touchGroup(D{},D{});",
+    "mixed pages": "template<int P> struct D{static constexpr int page=P,id=P,kind=0;}; auto a=touchGroup(D<0>{},D<1>{});",
+    "two recognizers": "struct C:Config{static constexpr bool gestures=true,extendedTouch=true;};static_assert(sizeof(Application<C>));",
     "unregistered ID": "enum class X:uint8_t{A}; PageId p=X::A;",
     "alignment as ID": "ComponentId c=Align::Center;",
     "wide ID": "PageId p=256;",
@@ -46,6 +50,9 @@ for size in (7, 8):
         sys.exit(f"RX size {size} failed " + result.stderr)
     print("PASS RX size", size)
 diagnostics = {
+    "duplicate component": "unique component IDs",
+    "mixed pages": "unique component IDs",
+    "two recognizers": "Choose MCU or HMI",
     "wrong checkbox": "Checkbox",
     "wrong radio": "Radio",
     "wrong switch": "ToggleSwitch",

@@ -17,7 +17,14 @@ using nex::TouchState;
 using nex::VAlign;
 using PanelStatus = nex::msg::Status::Code;
 
+enum class GestureKind : uint8_t {
+  ShortPress = 1,
+  LongPress,
+  LongRelease,
+  Cancel
+};
 enum class EventKind : uint8_t {
+  Gesture = 0xf1, // Internal only. Never accepted as a UART frame.
   None = 0,
   Touch = msg::evTouch::Header,
   Coordinates = uint8_t(msg::evTouchXY::Mode::Awake),

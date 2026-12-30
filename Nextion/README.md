@@ -1,6 +1,8 @@
-# Nextion 1.0.0 with Embedded C++20
+# Nextion 1.1.0-dev with Embedded C++20
 
-Use tag `nextion-v1.0.0` for the library and its C++20 dependencies.
+[Группы касаний и жесты на MCU](docs/GESTURES.ru.md) · [Пример](examples/quickstart/gestures.cpp)
+
+For the previous stable release use tag `nextion-v1.0.0` for the library and its C++20 dependencies.
 [Release notes](CHANGELOG.md) · [Suite43 acceptance record](https://github.com/gleykinmyu/Embedded-Archive/tree/main/labs/Nextion/results/1.0.0)
 
 [LongPress](#длительное-нажатие) · [RC6 migration and RAM sizing](docs/API-NEXT.ru.md)
@@ -80,6 +82,9 @@ struct PanelConfig : nex::Config {
   static constexpr bool extendedTouch = true;
 };
 ```
+
+Для распознавания на микроконтроллере см. [gestures и touchGroup](docs/GESTURES.ru.md).
+Ниже описан режим, в котором длительность определяет панель.
 
 По умолчанию парсер принимает только Release (0) и Press (1). В расширенном
 режиме для 0x65 разрешён также LongPress (2). Координаты 0x67/0x68 и команда
