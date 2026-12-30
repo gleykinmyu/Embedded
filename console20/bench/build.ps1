@@ -2,6 +2,10 @@
 param(
     [switch]$Flash,
     [switch]$NoLto,
+    [switch]$RamTrial,
+    [ValidateSet('App','Loader')][string]$Single,
+    $Ecc = "../../../svcUpdateECC",
+    $Trial = "../../../svcTrial",
     $Bin = "$PSScriptRoot/../../../arm-io20/bin",
     $Cube = "$HOME/.platformio/packages/framework-stm32cubef4",
     $OutputDir = "$PSScriptRoot/../../../console-cdc"
@@ -39,8 +43,34 @@ try {
         "$usb/Core/Src/usbd_ctlreq.c", "$usb/Core/Src/usbd_ioreq.c", "$usb/Class/CDC/Src/usbd_cdc.c"
     )
     $ld = 'ram.ld'
+    $main = 'main.cpp'
+    if ($Single) {
+        if (!$Flash -or $RamTrial) { throw 'Single requires -Flash and excludes -RamTrial' }
+        $out = "$out/single"
+        if ($Single -eq 'App') { $out += '/app' }
+        New-Item -ItemType Directory -Force $out | Out-Null
+    }
+    if ($RamTrial -or $Single -eq 'Loader') {
+        if ($RamTrial) {
+        if ($Flash) { throw 'Trial loader is SRAM-only' }
+        $out = "$out/trial"
+        New-Item -ItemType Directory -Force $out | Out-Null
+        $main = 'update/receiver.cpp'
+        $ld = 'update/receiver.ld'
+        } else {
+            $main = 'single/loader.cpp'
+            $flags += @("-I$out", '-I../../boot20/include', '-DSINGLE_LOADER',
+                        '-I../../mem20/include', '-I../../serial20/include', '-I../../serial20/adapters')
+            $sources += @("$hal/Src/stm32f4xx_hal_flash.c","$hal/Src/stm32f4xx_hal_flash_ex.c")
+        }
+        $tls = "$Cube/Middlewares/Third_Party/mbedTLS"
+        $flags += @("-I$Ecc", "-I$Trial", "-I$tls/include", '-DuECC_SUPPORTS_secp160r1=0',
+                    '-DuECC_SUPPORTS_secp192r1=0', '-DuECC_SUPPORTS_secp224r1=0',
+                    '-DuECC_SUPPORTS_secp256k1=0')
+        $sources += @("$Ecc/uECC.c", "$tls/library/sha256.c", "$tls/library/platform_util.c")
+    }
     if ($Flash) {
-        $ld = 'flash.ld'
+        $ld = if ($Single) { "single/$Single.ld" } else { 'flash.ld' }
         $flags += '-DBENCH_FLASH'
     }
 
@@ -50,7 +80,7 @@ try {
         & "$Bin/arm-none-eabi-gcc" @flags -c $file -o $obj
         $objects += $obj
     }
-    foreach ($file in "main.cpp", "$cdc/stream.cpp") {
+    foreach ($file in $main, "$cdc/stream.cpp") {
         & "$Bin/arm-none-eabi-g++" @flags -std=c++20 -fno-exceptions -fno-rtti `
             -I../include -I../../io20/include -I../../misc20/include -c $file -o "$out/$(Split-Path $file -Leaf).o"
         $objects += "$out/$(Split-Path $file -Leaf).o"
@@ -62,19 +92,21 @@ try {
     # Verify the final linked addresses, including the Thumb bit, with and without LTO.
     $symbols = @{}
     & "$Bin/arm-none-eabi-nm" -n "$out/bench.elf" | ForEach-Object {
-        if ($_ -match '^([0-9a-fA-F]+) \w (vectors|reset_handler|SysTick_Handler|OTG_FS_IRQHandler|bench_metrics)$') {
+        if ($_ -match '^([0-9a-fA-F]+) \w (vectors|reset_handler|SysTick_Handler|OTG_FS_IRQHandler|USART1_IRQHandler|bench_metrics)$') {
             $symbols[$Matches[2]] = [Convert]::ToUInt32($Matches[1], 16)
         }
     }
     $image = [IO.File]::ReadAllBytes((Resolve-Path "$out/bench.bin").Path)
-    $base = if ($Flash) { 0x08000000 } else { 0x20000000 }
+    $base = if ($Single -eq "App") { 0x08020000 } elseif ($Flash) { 0x08000000 } elseif ($RamTrial) { 0x20010000 } else { 0x20000000 }
     $offset = $symbols.vectors - $base
-    if ($symbols.Count -ne 5 -or $offset -lt 0 -or ($offset % 512) -or
-        ($Flash -and ($offset -ne 0 -or $image.Length -gt 16384)) -or
+    $withUart = $Single -eq "Loader"
+    if ($symbols.Count -ne (5 + [int]$withUart) -or $offset -lt 0 -or ($offset % 512) -or
+        ($Flash -and ($offset -ne 0 -or $image.Length -gt 16384 -and !$Single)) -or
         [BitConverter]::ToUInt32($image, $offset) -ne 0x20020000) {
         throw 'Invalid image layout or incomplete symbol table'
     }
     $indices = @{ reset_handler=1; SysTick_Handler=15; OTG_FS_IRQHandler=83 }
+    if ($withUart) { $indices.USART1_IRQHandler = 53 }
     foreach ($name in $indices.Keys) {
         $entry = [BitConverter]::ToUInt32($image, $offset + 4 * $indices[$name])
         if ($entry -ne ($symbols[$name] -bor 1)) { throw "Wrong vector for $name" }

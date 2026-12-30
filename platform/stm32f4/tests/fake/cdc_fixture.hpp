@@ -17,7 +17,7 @@ static uint8_t *rx, *tx;
 static uint32_t length;
 static uint8_t submit, setTx, setRx, rearm;
 static USBD_CDC_HandleTypeDef* storage;
-static stm32f4::CdcStream stream;
+static stm32f4::UsbCdcStream stream;
 
 uint8_t USBD_CDC_SetTxBuffer(USBD_HandleTypeDef*, uint8_t* b, uint32_t n) {
     tx = b;

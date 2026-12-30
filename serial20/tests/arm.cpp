@@ -30,9 +30,9 @@ struct Old {
 } q;
 #elif PROFILE == 2 || PROFILE == 5
 #if PROFILE == 5
-detail::Ring<512> q;
+mem::RingBuffer<uint8_t, 512, mem::Spsc> q;
 #else
-detail::Ring<511> q;
+mem::RingBuffer<uint8_t, 511, mem::Spsc> q;
 #endif
 #elif PROFILE >= 3
 Stm32F4 hw(*USART2, 16000000);

@@ -99,9 +99,9 @@ int main() {
     assert(!slave.begin({0}) && slave.begin({17, 0x0d005ca8, 10, 5000, true}));
     assert(!slave.begin({17}) && !m.add(info, {.input = 200}));
     tick = UINT32_MAX - 1000;
-    auto transfer = [&](Bytes q) {
+    auto transfer = [&](Bytes q, bool paused = false) {
         rx.data = frame(q);
-        auto s = slave.poll();
+        auto s = paused ? slave.submit(rx.receive(w.rx).value, true) : slave.poll();
         assert(s == S::WouldBlock || s == S::Ok);
         Bytes out;
         unsigned steps = 0;
@@ -156,6 +156,11 @@ int main() {
     auto newer = ack(event);
     assert(newer.at(10) == 6 && ack(newer) == empty);
     assert(slave.statistics().eventAcks == 3);
+    const auto previous = b.get<Color>(0);
+    assert(transfer({17, 6, 0, 0, 0, 7}, true) == Bytes({17, 0x86, 6}));
+    assert(transfer({0, 6, 0, 0, 0, 7}, true).empty());
+    assert(transfer({18, 6, 0, 0, 0, 7}, true).empty());
+    assert(b.get<Color>(0) == previous);
     assert(transfer({0, 6, 0, 0, 0, 3}).empty() && b.get<Color>(0) == 3);
     assert(transfer({17, 3, 0, 0, 0, 1}) == Bytes({17, 3, 2, 0, 3}));
     assert(transfer({17, 4, 0, 100, 0, 1}) == Bytes({17, 4, 2, 0, 6}));

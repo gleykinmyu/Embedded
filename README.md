@@ -15,14 +15,17 @@ target_link_libraries(controller PRIVATE motion20 Nextion::Nextion)
 
 | Target | Use |
 | --- | --- |
+| cobs20 | [Classic COBS codec and incremental receiver](cobs20/README.md) |
+| crc20 | [CRC-32/ISO-HDLC](crc20/README.md) |
 | misc20 | Result and time callback types |
-| mem20 | Fixed-capacity containers and storage |
+| [mem20](mem20/README.md) | RingBuffer, BipBuffer, fixed-capacity containers and storage |
 | time20 | Clocks, timestamps and monotonic timers |
 | io20, io20_storage | [Synchronous device transactions](io20/TRANSFERS.md), streams, filesystem interfaces and storage implementations |
 | config20 | Configuration management |
 | job20 | [Job ownership and completion queues](job20/README.md). Set EMBEDDED_ETL_INCLUDE to the directory containing etl/delegate.h |
 | task20 | [Queues, events and backend setup](task20/README.md). Select `TASK20_DESKTOP` or `TASK20_FREERTOS`. |
 | motion20 | Motion model and fixed-speed calculations |
+| boot20 | [Firmware updates, Compact transports, compression and Resume](boot20/README.md) |
 | console20 | [Bounded service console](console20/README.md) over io::IByteStream |
 | serial20 | Serial ports, buffers and simulator |
 | modbus20 | [RTU slave, typed banks, UTF-8 and optional WB Fast Modbus](modbus20/README.md) · [v0.3.0 Hardware Preview](modbus20/RELEASE.md) |

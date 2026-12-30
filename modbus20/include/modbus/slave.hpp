@@ -199,7 +199,8 @@ public:
         length = 0;
         release();
     }
-    Status submit(FrameInfo frame) {
+    // A paused application may reject work while keeping the RTU bus responsive.
+    Status submit(FrameInfo frame, bool deviceBusy = false) {
         if (!backend || busy())
             return Status::NotReady;
         if (frame.size < 4 || frame.size > workspace.rx.size()) {
@@ -217,7 +218,20 @@ public:
         }
         if constexpr (counters)
             ++stats.requests;
-        auto r = dispatch(q);
+        fast::Reply r{};
+        if (deviceBusy) {
+            if (q[0] != cfg.address)
+                return Status::Ok;
+            if (workspace.tx.size() < 5)
+                return fail(Status::Overflow);
+            auto* out = workspace.tx.data();
+            out[0] = q[0];
+            out[1] = q[1] | 0x80;
+            out[2] = 6; // Server Device Busy
+            r.length = fast::seal(out, 3);
+        } else {
+            r = dispatch(q);
+        }
         if (!r.length)
             return Status::Ok;
         if (r.length > workspace.tx.size())

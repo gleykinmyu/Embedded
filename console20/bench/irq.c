@@ -25,11 +25,20 @@ void bench_poll_count(void) {
     ++bench_metrics.polls;
 }
 
+#ifdef SINGLE_LOADER
+volatile bool uart_wake;
+#endif
 void bench_wait(void) {
     // An enabled IRQ becoming pending under PRIMASK wakes WFI. Its handler
     // runs on restore. Never clear the notification in the sleep path.
     uint32_t saved = __get_PRIMASK();
     __disable_irq();
+#ifdef SINGLE_LOADER
+    if (uart_wake) {
+        __set_PRIMASK(saved);
+        return;
+    }
+#endif
     if (!stm32f4_cdc_pending()) {
         uint32_t before = TIM2->CNT;
         __DSB();

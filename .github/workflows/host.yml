@@ -151,3 +151,55 @@ jobs:
           cmake --build build/arm --target sd_probe sd407_dma sd_dma_probe -j 2
           arm-none-eabi-size build/arm/f407 build/arm/freertos build/arm/sd407 build/arm/sd407_dma build/arm/sd_probe
           arm-none-eabi-nm build/arm/libcube.a | grep -E ' U embedded_sd_cmd55$'
+  avr20:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install modern-avr GCC 14.2 with freestanding libstdc++
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o avr.tar.gz https://github.com/modern-avr/toolchain/releases/download/v14.2.0/toolchain-atmelavr-libstdcxx.linux_x86_64.tar.gz
+          echo '139fb9f03c0ddbcd94a74048141ed0ca461fa8701bc5752a73c2f6814d1f1391  avr.tar.gz' | sha256sum -c -
+          mkdir avr20
+          tar -xzf avr.tar.gz -C avr20
+          echo "$RUNNER_TEMP/avr20/bin" >> "$GITHUB_PATH"
+      - name: Compile and link ATmega328P C++20 buffers, serial and COBS
+        run: |
+          avr-g++ --version
+          avr-g++ -mmcu=atmega328p -std=gnu++20 -Os -fno-exceptions -fno-rtti \
+            -Wall -Wextra -Werror -Imem20/include -Iio20/include -Imisc20/include \
+            -Iserial20/include -Icobs20/include -Icrc20/include \
+            .github/scripts/avr20.cpp -o avr20.elf
+          avr-size avr20.elf
+          avr-nm -u avr20.elf > undefined.txt
+          test ! -s undefined.txt
+      - name: Exercise ATmega328P buffers and interrupt state in the AVR simulator
+        run: timeout 30s avr-gdb -nx -batch -x .github/scripts/avr20.gdb avr20.elf
+
+  boot20:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kmackay/micro-ecc
+          ref: 13d27b5c093ff99246b87bad0b4e496afcd5fa41
+          path: build/ecc
+          persist-credentials: false
+      - name: Install Arm, Cube F4 and Xtensa toolchains
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-dev
+          python3 -m venv build/venv
+          build/venv/bin/pip install platformio==6.1.18 cryptography
+          build/venv/bin/pio pkg install --global --tool platformio/framework-stm32cubef4@1.28.3 --tool platformio/toolchain-xtensa-esp-elf@13.2.0+20240530
+          echo "$PWD/build/venv/bin" >> "$GITHUB_PATH"
+      - name: Link F407 app and signed SingleSlot pair, check vectors and compile ESP32 contract
+        shell: pwsh
+        run: |
+          ./.github/scripts/boot-cross.ps1 -Bin /usr/bin -Ecc "$PWD/build/ecc" -Out "$PWD/build/boot"
