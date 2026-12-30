@@ -116,16 +116,22 @@ template <unsigned N> struct TouchGroup {
 template <class... W> constexpr auto touchGroup(const W &...w) {
   static_assert(sizeof...(w) > 0, "Empty touch group");
   using G = TouchGroup<sizeof...(w)>;
-  G result{{typename G::Key{uint8_t(w.page), uint8_t(w.id)}...}};
-  if constexpr ((requires {
-                  W::kind;
-                  W::page;
-                  W::id;
-                } && ...)) {
+  auto key = []<class T>(const T &widget) -> typename G::Key {
+    // Preserve the same ID domains and range checks as Component.
+    static_assert(std::is_convertible_v<decltype(widget.page), PageId> &&
+                  std::is_convertible_v<decltype(widget.id), ComponentId>,
+                  "Expected page and component IDs in that order");
+    if constexpr (requires { T::kind; })
+      return {PageId{T::page}, ComponentId{T::id}};
+    else
+      return {PageId{widget.page}, ComponentId{widget.id}};
+  };
+  G result{{key(w)...}};
+  if constexpr ((requires { W::kind; } && ...)) {
     static_assert(
         [] {
-          constexpr
-              typename G::Key keys[] = {{uint8_t(W::page), uint8_t(W::id)}...};
+          constexpr typename G::Key keys[] = {
+              {PageId{W::page}, ComponentId{W::id}}...};
           for (unsigned i = 0; i < sizeof...(W); ++i) {
             if (keys[i].page != keys[0].page)
               return false;
@@ -459,7 +465,7 @@ class Application final : public ext::Port, public SystemApi<Application<C>> {
   void dispatchGesture(Event &e, PendingGesture pending, GestureKind k) {
     {
       os::Lock lock(mutex);
-      if (lost || asleep || !online || epoch != e.epoch ||
+      if (!running || lost || asleep || !online || epoch != e.epoch ||
           pending.token != g.token)
         return;
     }

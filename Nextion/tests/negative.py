@@ -9,6 +9,10 @@ args = [sys.argv[1] if len(sys.argv) > 1 else "g++", "-std=c++20", "-x", "c++",
         "-I../serial20/include", "-I../io20/include", "-I../misc20/include", "-"]
 base = '#include "nex.hpp"\nusing namespace nex;\n'
 cases = {
+    "group ID overflow": "struct D{static constexpr int kind=0,page=5,id=256;}; auto a=touchGroup(D{});",
+    "swapped group IDs": "struct D{ComponentId page; PageId id;}; auto a=touchGroup(D{2,1});",
+    "unregistered group ID": "struct D{uint8_t page; Align id;}; auto a=touchGroup(D{1,Align::Center});",
+    "zero threshold": "struct C:Config{static constexpr bool gestures=true;static constexpr unsigned longPressMs=0;};static_assert(sizeof(Application<C>));",
     "empty group": "auto a=touchGroup();",
     "duplicate component": "struct D{static constexpr int page=0,id=1,kind=0;}; auto a=touchGroup(D{},D{});",
     "mixed pages": "template<int P> struct D{static constexpr int page=P,id=P,kind=0;}; auto a=touchGroup(D<0>{},D<1>{});",
