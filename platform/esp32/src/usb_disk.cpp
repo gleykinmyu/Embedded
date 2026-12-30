@@ -12,6 +12,7 @@ std::atomic<bool> frozen{},changed{};
 bool ejectPending,dirty;
 void (*discard)();
 bool ejected;
+std::atomic<void(*)()> refresh{};
 esp32::UsbIdentity identity;
 std::atomic<bool> sending{};
 tusb_desc_device_t descriptor{};
@@ -45,7 +46,14 @@ void tud_msc_inquiry_cb(uint8_t lun,uint8_t* vendor,uint8_t* product,uint8_t* re
     std::memcpy(rev,"1.00",4);
 }
 bool tud_msc_test_unit_ready_cb(uint8_t lun){
-    if(!lun && !ejected)return true;
+    if(!lun && !ejected){
+        if(auto publish=refresh.exchange(nullptr)){
+            publish();
+            tud_msc_set_sense(0,SCSI_SENSE_UNIT_ATTENTION,0x28,0);
+            return false;
+        }
+        return true;
+    }
     if(lun==1 && inbox && !frozen && !ejectPending){
         if(!changed.exchange(false))return true;
         tud_msc_set_sense(lun,SCSI_SENSE_UNIT_ATTENTION,0x28,0);
@@ -93,7 +101,7 @@ int32_t tud_msc_write10_cb(uint8_t lun,uint32_t lba,uint32_t off,uint8_t* src,ui
     return n;
 }
 int32_t tud_msc_read10_cb(uint8_t lun,uint32_t lba,uint32_t off,void* buf,uint32_t n){
-    if(!tud_msc_test_unit_ready_cb(lun))return -1;
+    if(lun==0?ejected:!tud_msc_test_unit_ready_cb(lun))return -1;
     if(lba>=sectors[lun] || off>=512 || n>512-off){
         tud_msc_set_sense(lun,SCSI_SENSE_ILLEGAL_REQUEST,0x21,0);
         return -1;
@@ -118,6 +126,7 @@ void tud_cdc_tx_complete_cb(uint8_t){
 }
 namespace esp32 {
 bool exchangeEjected(){return frozen.load();}
+void refreshExport(void (*publish)()){refresh.store(publish);}
 void remountExchange(){changed=true;frozen=false;}
 bool startUsbDisk(io::block::IBlockDevice& dev,UsbIdentity id,io::block::IBlockDevice* exchange,void (*discardInterrupted)()){
     auto layout=dev.layout();

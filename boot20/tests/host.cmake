@@ -1,5 +1,5 @@
 # Keep the fixtures active in optimized builds: assert also drives the test actions.
-foreach(unit IN ITEMS single_slot compact heatshrink zlib modbus)
+foreach(unit IN ITEMS indicator single_slot compact heatshrink zlib modbus)
     set(name boot_${unit})
     set(src ${unit})
     if(unit STREQUAL "zlib")

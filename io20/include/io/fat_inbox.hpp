@@ -7,6 +7,7 @@ namespace io::block {
 class FatInbox final : public IBlockDevice {
     static constexpr uint32_t sectors=4608, dataStart=67;
     Bytes memory{};
+    void (*observe)(ConstBytes){};
     static uint32_t le(const uint8_t* p){return p[0]|(uint32_t(p[1])<<8);}
     static uint32_t sizeOf(const uint8_t* p){return le(p+28)|(le(p+30)<<16);}
     static bool valid(uint32_t c){return c>=2 && c<sectors-dataStart+2;}
@@ -34,6 +35,9 @@ public:
         };
         Cursor cursor()const{return {volume,first,size,0};}
     };
+    // Receives borrowed data sectors in the transport task. Writes may
+    // repeat or arrive out of order; this is activity, not file completion.
+    void onDataWrite(void (*callback)(ConstBytes)){observe=callback;}
     bool format(Bytes ram,uint32_t serial,const char (&label)[12]){
         if(ram.size()!=capacity)return false;
         memory=ram;
@@ -85,7 +89,10 @@ public:
     }
     Status write(Address first,ConstBytes src,misc::Millis) noexcept override{
         if(!range(first,src.size()))return Status::OutOfRange;
-        std::memcpy(memory.data()+first*512,src.data(),src.size());return Status::Ok;
+        std::memcpy(memory.data()+first*512,src.data(),src.size());
+        if(observe)for(size_t i=0;i<src.size();i+=512)
+            if(first+i/512>=dataStart)observe(src.subspan(i,512));
+        return Status::Ok;
     }
     Status sync(misc::Millis) noexcept override{return syncStatus();}
 };

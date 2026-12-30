@@ -13,6 +13,9 @@ bool startUsbDisk(io::block::IBlockDevice&,UsbIdentity,io::block::IBlockDevice* 
 // Only the consumer may access LUN 1 while it is frozen after SCSI eject.
 bool exchangeEjected();
 void remountExchange();
+// Schedule a snapshot update in the USB task. The callback must not block.
+// The next TEST UNIT READY reports a medium change to invalidate host caches.
+void refreshExport(void (*publish)());
 class TinyUsbCdcStream final : public io::IByteStream {
 public:
     bool terminalReady() const noexcept;
