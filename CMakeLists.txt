@@ -86,6 +86,11 @@ if(EMBEDDED_HOST_TESTS)
     target_sources(stm32_sd PRIVATE platform/stm32f4/src/sd.cpp io20/adapters/fatfs/diskio.cpp)
     target_include_directories(stm32_sd PRIVATE platform/stm32f4/tests/fake platform/stm32f4/include
         io20/tests/config third_party/FatFs io20/adapters/fatfs)
+    embedded_test(io_format io20/tests/format.cpp console20)
+    target_compile_definitions(io_format PRIVATE UNICODE NOMINMAX)
+    target_sources(io_format PRIVATE io20/adapters/fatfs/diskio.cpp io20/adapters/fatfs/fat.cpp
+        third_party/FatFs/ff.c third_party/FatFs/option/unicode.c)
+    target_include_directories(io_format PRIVATE console20/bench/storage third_party/FatFs io20/adapters/fatfs)
     embedded_test(io_fatfs io20/tests/files.cpp io20_storage)
     target_sources(io_fatfs PRIVATE
         io20/adapters/fatfs/diskio.cpp io20/tests/ram.cpp io20/tests/faults.cpp io20/examples/roundtrip.cpp

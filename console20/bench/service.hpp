@@ -3,6 +3,11 @@
 #include "bench.h"
 #include <stm32f4/usb_cdc.hpp>
 
+#ifdef BENCH_DISK_SERVICE
+#include "storage/commands.hpp"
+inline storage::Commands* diskCommands{};
+#endif
+
 // Drain the current response before consuming another command.
 inline bool consoleReady(const stm32f4::UsbCdcStream& stream,
                          const demo::Terminal& terminal) noexcept {
@@ -25,8 +30,23 @@ class BenchService {
 #endif
     }
     static constexpr demo::Entry commands[] = {
-        demo::commands[0], demo::commands[1], demo::commands[2], demo::commands[3],
-        demo::commands[4], {"cpu", "", false, cpu}};
+        demo::commands[0],
+        demo::commands[1],
+        demo::commands[2],
+        demo::commands[3],
+        demo::commands[4],
+        {"cpu", "", false, cpu},
+#ifdef BENCH_DISK_SERVICE
+        {"disk", " list|info|mount|unmount|format", true,
+         [](svc::Reply& r, svc::Text arg, const demo::View&, const svc::Counters&,
+            demo::Table) noexcept {
+             if (stm32f4_msc_inflight())
+                 return r.add("ERR busy");
+             diskCommands->run(r, arg);
+         },
+         true},
+#endif
+    };
     demo::Terminal terminal{commands};
 #else
     demo::Terminal terminal{demo::pums};

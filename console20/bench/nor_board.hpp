@@ -37,6 +37,10 @@ struct NorBoard {
         uint8_t b[512];
         if (disk.read(0, b, 100) != Status::Ok)
             return false;
+        // FatFs superfloppy created by the maintenance profile, 768 sectors.
+        if (!memcmp(b + 3, "MSDOS5.0", 8) && b[11] == 0 && b[12] == 2 && b[19] == 0 && b[20] == 3 &&
+            !memcmp(b + 54, "FAT     ", 8) && b[510] == 85 && b[511] == 170)
+            return true;
         constexpr uint8_t geometry[]{0, 2, 8, 8, 0, 2, 128, 0, 0, 3, 248, 8, 0};
         if (!memcmp(b + 3, "EMB_LOG1", 8) && !memcmp(b + 11, geometry, sizeof geometry) &&
             b[510] == 85 && b[511] == 170)

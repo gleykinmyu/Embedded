@@ -224,3 +224,41 @@ a failed read the bench tries one restart and checks CID and sector count
 before resubmission. Discarded requests and writes are never replayed.
 A persistent failure requires a reset. The other profiles retain their
 existing SD bus width, packet size and error policy.
+
+## Optional FatFs maintenance console
+
+Build console20/bench/build.ps1 -Flash -DiskService -SdWrite -Etl <absolute-include-directory>.
+This opt-in profile includes the three drives and CDC. It formats only
+volatile RAM automatically at startup. SD and the 384 KiB NOR window
+are never formatted at boot. Keep the service port on a trusted bench.
+The confirmation token prevents accidental erasure and provides no authentication.
+
+| Command | Behavior |
+| --- | --- |
+| disk list | Show availability, ownership and geometry |
+| disk info flash | Show one device (sd, flash or ram) |
+| disk mount ram | Mount an ejected device locally with FatFs |
+| disk unmount ram | Release the local filesystem |
+| disk format ram auto | Show the required confirmation without writing |
+| disk format ram auto ERASE-ram | Replace the filesystem on the RAM device |
+
+Use the same lower-case target twice. No drive letter is accepted.
+The SD target replaces the entire partition table with one new partition
+labelled SDCARD. NOR is limited to its existing block-device window (LOGS).
+RAMDISK and LOGS have a boot sector at block zero. The available types
+are auto, fat (FAT12/16), and fat32. This profile disables exfat.
+
+Back up data before formatting. Eject the target through the host OS
+and verify offline with disk info. An open host volume blocks local
+mount and format. Unmount any local filesystem before formatting.
+Formatting runs synchronously in the foreground and may delay USB traffic.
+Keep other drives idle. Do not reset or disconnect during the operation.
+An error after writing begins can leave an incomplete filesystem.
+After OK, use disk mount and disk unmount to check local access.
+Eject remaining drives before reset to re-export them. Reset always
+recreates RAMDISK, so check RAM locally before resetting.
+
+Host test io_format exercises the parser and real FatFs on memory devices,
+including FAT12, FAT16 and FAT32. For the 61,071,360-sector SD model
+only the metadata prefix is backed by memory. This test does not cover
+USB enumeration, SDIO timing or NOR power-loss behavior.

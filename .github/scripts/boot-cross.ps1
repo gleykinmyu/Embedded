@@ -31,6 +31,7 @@ if ($Etl) {
     & "$bench/build.ps1" -SdAsync -SdWrite -Etl $Etl -Bin $Bin -Cube $Cube -OutputDir "$Out/sd-async"
     & "$bench/build.ps1" -Flash -SpiDisk -SdWrite -Etl $Etl -Bin $Bin -Cube $Cube -OutputDir "$Out/twin"
     & "$bench/build.ps1" -Flash -RamDisk -SdWrite -Etl $Etl -Bin $Bin -Cube $Cube -OutputDir "$Out/triple"
+    & "$bench/build.ps1" -Flash -DiskService -SdWrite -Etl $Etl -Bin $Bin -Cube $Cube -OutputDir "$Out/disk-service"
     & "$bench/build.ps1" -SdDma -SdWrite -Etl $Etl -Bin $Bin -Cube $Cube -OutputDir "$Out/sd-dma"
 }
 New-Item -ItemType Directory -Force "$Out/composite/lto/flash/single" | Out-Null

@@ -8,6 +8,7 @@ param(
     [switch]$SdWrite,
     [switch]$SpiDisk,
     [switch]$RamDisk,
+    [switch]$DiskService,
     [switch]$ProvisionNor,
     [string]$Etl,
     [switch]$NoLto,
@@ -23,6 +24,10 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Push-Location $PSScriptRoot
 try {
+    if ($DiskService) {
+        if (!$SdWrite -or $ProvisionNor) { throw 'DiskService needs -SdWrite and excludes provisioning' }
+        $RamDisk = $true
+    }
     if ($RamDisk) {
         if (!$Flash) { throw 'RamDisk needs -Flash for the firmware' }
         $SpiDisk = $true
@@ -103,6 +108,11 @@ try {
         $cpp += @("$platform/src/spi.cpp","$platform/src/gpio.cpp",'../../drivers/w25q16/src/w25q16.cpp')
         $sources += "$hal/Src/stm32f4xx_hal_spi.c"
     }
+    if ($DiskService) {
+        $flags += @('-DBENCH_DISK_SERVICE','-Istorage','-I../../third_party/FatFs','-I../../io20/adapters/fatfs')
+        $cpp += @('../../io20/adapters/fatfs/diskio.cpp','../../io20/adapters/fatfs/fat.cpp')
+        $sources += @('../../third_party/FatFs/ff.c','../../third_party/FatFs/option/unicode.c')
+    }
     $ld = 'ram.ld'
     $main = 'main.cpp'
     if ($Single) {
@@ -144,6 +154,7 @@ try {
     foreach ($file in $sources) {
         $obj = "$out/$(Split-Path $file -Leaf).o"
         $localFlags = @()
+        if ($file -like '*/FatFs/ff.c') { $localFlags += '-Wno-misleading-indentation' }
         if ($Sd -and $file -like '*/stm32f4xx_hal_sd.c') {
             $localFlags += '-DSDMMC_CmdAppCommand=embedded_sd_cmd55'
         }

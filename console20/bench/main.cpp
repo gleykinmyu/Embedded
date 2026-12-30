@@ -172,10 +172,32 @@ extern "C" void run() {
 #ifdef BENCH_NOR
     Usb logs(nor.disk, access);
 #ifdef BENCH_RAM_DISK
+#ifdef BENCH_DISK_SERVICE
+    static uint8_t memory[80 * 1024]{};
+    io::block::RamDisk ram(memory);
+#else
     auto ram = makeRamVolume();
+#endif
     if (ram.initialize(0) != io::Status::Ok)
         __builtin_trap();
     Usb temp(ram, access);
+#ifdef BENCH_DISK_SERVICE
+    const io::fatfs::Disk drives[] = {{disk, 2000}, {nor.disk, 2000, 8}, {ram, 100}};
+    io::fs::FatVolume sdVolume(0), flashVolume(1), ramVolume(2);
+    static uint8_t work[4096];
+    if (io::fatfs::bind(drives) != io::Status::Ok ||
+        ramVolume.format({io::fs::FormatOptions::Type::Auto, "RAMDISK"}, work) !=
+            io::fs::Status::Ok)
+        __builtin_trap();
+    auto released = [](void* context) noexcept {
+        return static_cast<Usb*>(context)->event() == Usb::Event::Ejected;
+    };
+    const storage::Target targets[] = {{"sd", "SDCARD", sdVolume, released, &composite, true},
+                                       {"flash", "LOGS", flashVolume, released, &logs, false},
+                                       {"ram", "RAMDISK", ramVolume, released, &temp, false}};
+    storage::Commands commands(targets, drives, work);
+    diskCommands = &commands;
+#endif
     const bool started =
         (mounted     ? (logsReady ? composite.start(&logs, &temp) : composite.start(&temp))
          : logsReady ? logs.start(&temp)

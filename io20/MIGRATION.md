@@ -178,3 +178,27 @@ to a replacement card. The table stays bound across media changes.
 
 The host fixture in `io20/tests/ram.cpp` supplies two 4 MiB devices and
 exercises the same adapter with the real FatFs implementation.
+
+## Formatting a bound block device
+
+Use io::fs::FatVolume::format(options, workspace) after io::fatfs::bind
+and device initialization. The logical drive index selects the device.
+The caller owns the workspace (at least one sector, disjoint from media)
+and serializes all FatFs calls, including mount and format. Release USB
+and other owners first. Use one binding per non-overlapping device.
+The adapter refuses mounted drive indices even through another FatVolume.
+Direct FatFs calls outside this adapter are outside that guard.
+
+FormatOptions selects Auto (FAT12/16/32), Fat12Or16, Fat32 or optional
+ExFat. clusterBytes defaults to automatic. Labels accept up to 11 ASCII
+uppercase letters, digits, underscores or hyphens. Set Disk::eraseBlocks
+to a power of two in logical sectors, e.g. 8 for 4 KiB NOR with 512-byte
+blocks. Default 1 indicates unknown geometry.
+
+The default creates a filesystem at block zero. createMbr replaces the
+partition table. To limit the operation to an existing region, bind a
+bounded block-device view with createMbr false. Formatting requires
+_USE_MKFS, writable FatFs and _MULTI_PARTITION=0. Labels require
+_USE_LABEL and exFAT requires _FS_EXFAT. The adapter mounts the new
+volume, checks any requested label, unmounts and synchronizes the device.
+This is a quick format. It does not erase all data or provide rollback.
