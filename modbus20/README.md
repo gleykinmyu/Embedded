@@ -214,6 +214,50 @@ Slave::statistics() and resetStatistics() expose transport and arbitration count
 Use NoDiagnostics as the fourth Slave template parameter to omit the generic counters.
 After begin succeeds, protocol() exposes the backend counters.
 
+### Optional link diagnostics bank
+
+`LinkDiagnosticsBank` in [link_diagnostics.hpp](include/modbus/link_diagnostics.hpp)
+adds one read-only input area with no event slots. It works independently of
+`WirenBoardBank`. Use `StaticMap` for FC04 or `UnifiedMap` for FC04 and FC03.
+Construct the slave with the map, then bind the bank before `slave.begin()`.
+
+```cpp
+// Keep both objects alive for the entire time the map is in use.
+modbus::LinkRxCounters rx;
+modbus::LinkDiagnosticsBank diagnostics;
+// During initialization, after constructing the slave with this map:
+if (!diagnostics.init(slave.statistics(), rx) || !map.add(diagnostics, {}))
+    return false;
+```
+
+Use `map.add(diagnostics, {.input = 900})` to relocate the whole block.
+The driver updates `rx.bytes` and `rx.errors` in the polling task. For an ISR
+driver, transfer consistent counters to that task first. The map reads the
+live slave statistics and driver fields once per request under its lock.
+The default area has 30 words, each pair a uint32 with the high word first.
+
+| Offset | Default address | Value |
+|---:|---:|---|
+| 0 | 750 | RX bytes |
+| 2 | 752 | RX errors |
+| 4 | 754 | CRC errors |
+| 6 | 756 | Frame errors |
+| 8 | 758 | I/O errors |
+| 10 | 760 | Requests, including this read |
+| 12 | 762 | Completed responses |
+| 14 | 764 | Event polls |
+| 16 | 766 | Event packets sent, including retries |
+| 18 | 768 | Accepted ACKs retiring a sent snapshot |
+| 20 | 770 | Arbitration wins |
+| 22 | 772 | Arbitration losses |
+| 24 | 774 | Missed slots |
+| 26 | 776 | Maximum slot lateness in microseconds |
+| 28 | 778 | Last CRC failure, frame length then first two bytes |
+
+Counter deltas wrap at 32 bits. Read both halves in the same request.
+`resetStatistics()` resets the slave fields only. The driver owns the first
+two counters. Changing the counters produces no Fast Modbus traffic.
+
 ## Verification
 
 The host suite checks separate and unified reads, read-only identity words,

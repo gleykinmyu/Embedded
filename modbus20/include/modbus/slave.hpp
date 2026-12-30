@@ -18,6 +18,7 @@ struct Statistics {
     uint32_t requests{}, responses{}, crcErrors{}, frameErrors{}, exceptions{}, ioErrors{};
     uint32_t eventPolls{}, eventPackets{}, subscriptions{}, arbitrationWon{}, arbitrationLost{};
     uint32_t arbitrationLate{}, maxLatenessUs{};
+    uint32_t eventAcks{}, lastBadHeader{};
 };
 struct NoDiagnostics {};
 struct NoFast {};
@@ -110,8 +111,16 @@ class Slave {
                     if (q[0] == 253 && q[2] == 0x10)
                         ++stats.eventPolls;
             }
-            return device->handle(q.data(), uint16_t(q.size()), workspace.tx.data(),
-                                  Backend::dispatch, &b, workspace.tx.size(), true);
+            constexpr bool trackAck = counters && requires { device->eventFlag(); };
+            [[maybe_unused]] uint8_t before{};
+            if constexpr (trackAck)
+                before = device->eventFlag();
+            auto reply = device->handle(q.data(), uint16_t(q.size()), workspace.tx.data(),
+                                        Backend::dispatch, &b, workspace.tx.size(), true);
+            if constexpr (trackAck)
+                if (before != device->eventFlag())
+                    ++stats.eventAcks;
+            return reply;
         } else {
             return fast::standard(cfg.address, q.data(), uint16_t(q.size()), workspace.tx.data(),
                                   Backend::dispatch, &b, workspace.tx.size(), true);
@@ -200,8 +209,10 @@ public:
         }
         io::ConstBytes q(workspace.rx.data(), frame.size);
         if (fast::crc(q.data(), uint16_t(frame.size))) {
-            if constexpr (counters)
+            if constexpr (counters) {
                 ++stats.crcErrors;
+                stats.lastBadHeader = (uint32_t(frame.size) << 16) | fast::be(q.data());
+            }
             return Status::DataError;
         }
         if constexpr (counters)

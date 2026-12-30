@@ -136,8 +136,10 @@ int main() {
     auto boot = transfer(poll);
     assert(!dir.defer && slave.statistics().responses == 1);
     assert(boot.size() == 10 && boot[7] == 15 && transfer(poll) == boot);
+    assert(slave.statistics().eventAcks == 0);
     auto empty = ack(boot);
     assert(empty == Bytes({253, 70, 18}));
+    assert(ack(boot) == empty && slave.statistics().eventAcks == 1);
     b.set<Count>(0, 4);
     assert(transfer({17, 70, 24, 5, 4, 0, 100, 1, 2}) == Bytes({17, 70, 24, 1, 1}));
     assert(transfer(poll) == empty);
@@ -153,12 +155,14 @@ int main() {
     assert(transfer(poll).at(10) == 5);
     auto newer = ack(event);
     assert(newer.at(10) == 6 && ack(newer) == empty);
+    assert(slave.statistics().eventAcks == 3);
     assert(transfer({0, 6, 0, 0, 0, 3}).empty() && b.get<Color>(0) == 3);
     assert(transfer({17, 3, 0, 0, 0, 1}) == Bytes({17, 3, 2, 0, 3}));
     assert(transfer({17, 4, 0, 100, 0, 1}) == Bytes({17, 4, 2, 0, 6}));
     rx.data = {17, 6, 0, 0, 0, 9, 0, 0};
     assert(slave.poll() == S::DataError && b.get<Color>(0) == 3);
     assert(slave.statistics().crcErrors == 1 && slave.statistics().arbitrationLost == 1);
+    assert(slave.statistics().lastBadHeader == 0x00081106u);
     rx.data = frame(poll);
     assert(slave.poll() == S::WouldBlock);
     tick += 1200;

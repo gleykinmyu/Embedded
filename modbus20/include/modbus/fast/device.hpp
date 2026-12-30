@@ -231,6 +231,8 @@ public:
         slots[0].priority = 1;
         slots[0].pending = true;
     }
+    // Toggles once when an ACK retires a nonempty sent snapshot.
+    uint8_t eventFlag() const noexcept { return flag; }
     bool setAddress(uint8_t address) {
         if (!address || address > 247)
             return false;
