@@ -139,11 +139,21 @@ bool stm32f4_cdc_start(void) {
     // Cube startup failures are latched and retried by service().
     return true;
 }
+#ifdef USE_USBD_COMPOSITE
+// Cube shares mutable class/endpoint state between CDC, BOT and EP0.
+// Leave the level interrupt latched until the foreground owns the entire PCD.
+static volatile bool pcd_pending;
+#endif
 void stm32f4_cdc_irq(void) {
+#ifdef USE_USBD_COMPOSITE
+    stm32f4_cdc_irq_disable();
+    pcd_pending = true;
+#else
     if (stm32f4_cdc_status() != CDC_ERROR)
         HAL_PCD_IRQHandler(&pcd);
     if (stm32f4_cdc_status() == CDC_ERROR)
         stm32f4_cdc_irq_disable();
+#endif
     stm32f4_cdc_notify();
 }
 
@@ -151,10 +161,23 @@ bool stm32f4_cdc_service(void) {
     static bool disconnecting;
     static uint32_t since;
     if (!disconnecting) {
+#ifdef USE_USBD_COMPOSITE
+        if (pcd_pending) {
+            pcd_pending = false;
+            if (stm32f4_cdc_status() != CDC_ERROR)
+                HAL_PCD_IRQHandler(&pcd);
+            if (stm32f4_cdc_status() != CDC_ERROR)
+                stm32f4_cdc_irq_enable();
+        }
+#endif
         const uint32_t saved = stm32f4_cdc_lock();
         bool error = stm32f4_cdc_status() == CDC_ERROR;
-        if (error)
+        if (error) {
             stm32f4_cdc_irq_disable();
+#ifdef USE_USBD_COMPOSITE
+            pcd_pending = false;
+#endif
+        }
         stm32f4_cdc_unlock(saved);
         if (!error)
             return false;

@@ -14,6 +14,13 @@
 #include "stm32f4xx_hal_cortex.h"
 #include "stm32f4xx_hal_pcd.h"
 
+#ifdef BENCH_SD
+#define HAL_SD_MODULE_ENABLED
+#define USE_HAL_SD_REGISTER_CALLBACKS 0U
+#include "stm32f4xx_hal_dma.h"
+#include "stm32f4xx_hal_sd.h"
+#endif
+
 #ifdef SINGLE_LOADER
 #define HAL_FLASH_MODULE_ENABLED
 #include "stm32f4xx_hal_flash.h"

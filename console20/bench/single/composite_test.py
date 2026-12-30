@@ -24,7 +24,9 @@ def check_uncached(path, expected, deadline, errors):
     k.CloseHandle.argtypes = [w.HANDLE]
     count = 0
     report = perf_counter() + 60
-    with mmap.mmap(-1, len(expected)) as page:
+    # Unbuffered reads require sector multiples even for a short final block.
+    request = (len(expected) + 4095) & ~4095
+    with mmap.mmap(-1, request) as page:
         address = c.addressof(c.c_char.from_buffer(page))
         size = w.DWORD()
         while perf_counter() < deadline and not errors:
@@ -33,9 +35,9 @@ def check_uncached(path, expected, deadline, errors):
             if h == w.HANDLE(-1).value:
                 raise c.WinError(c.get_last_error())
             try:
-                if not k.ReadFile(h, address, len(expected), c.byref(size), None):
+                if not k.ReadFile(h, address, request, c.byref(size), None):
                     raise c.WinError(c.get_last_error())
-                if size.value != len(expected) or page[:] != expected:
+                if size.value != len(expected) or page[:size.value] != expected:
                     raise IOError('uncached read mismatch')
             finally:
                 k.CloseHandle(h)

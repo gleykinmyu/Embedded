@@ -1,0 +1,51 @@
+#include <stm32f4/usb_composite.hpp>
+#include "usbd_msc.h"
+#include <cassert>
+
+using io::Status;
+using namespace io::block;
+
+struct Disk final : IBlockDevice {
+    unsigned reads{}, writes{};
+    State state() const noexcept override { return State::Ready; }
+    io::Result<Layout> layout() const noexcept override { return {Status::Ok, {512, 8}}; }
+    Status initialize(misc::Millis) noexcept override { return Status::Ok; }
+    void deinitialize() noexcept override {}
+    Status sync(misc::Millis) noexcept override { return Status::Ok; }
+    Status read(Address a, io::Bytes data, misc::Millis timeout) noexcept override {
+        assert(!exceptionNumber && timeout && a == 6 && data.size() == 1024);
+        ++reads;
+        return Status::Ok;
+    }
+    Status write(Address, io::ConstBytes, misc::Millis) noexcept override {
+        ++writes;
+        return Status::Ok;
+    }
+};
+extern "C" bool stm32f4_cdc_start() {
+    return true;
+}
+
+int main() {
+    using Usb = stm32f4::UsbComposite;
+    auto& storage = stm32f4_msc_storage;
+    assert(storage.ready(0) != 0);
+    Disk disk;
+    Usb usb(disk, Usb::Access::ReadOnly);
+    assert(usb.start() == Status::Ok);
+    uint8_t data[1024]{};
+    assert(storage.ready(0) == 0 && storage.protectedMedia(0));
+    assert(storage.write(0, data, 0, 1) != 0 && !disk.writes && !usb.dirty());
+    exceptionNumber = 83;
+    assert(storage.read(0, data, 6, 2) != 0 && !disk.reads);
+    exceptionNumber = 0;
+    assert(storage.read(0, data, 7, 2) != 0);
+    assert(storage.read(0, data, 6, 2) == 0 && disk.reads == 1);
+    USBD_MSC_BOT_HandleTypeDef bot{};
+    USBD_HandleTypeDef controller{{nullptr, &bot}};
+    bot.cbw.CB[0] = 0x1b;
+    bot.cbw.CB[4] = 2;
+    stm32f4_msc_in_complete(&controller);
+    assert(usb.event() == Usb::Event::Ejected);
+    assert(storage.read(0, data, 6, 2) != 0 && disk.reads == 1);
+}

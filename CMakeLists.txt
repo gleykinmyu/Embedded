@@ -78,6 +78,9 @@ if(EMBEDDED_HOST_TESTS)
         platform/stm32f4/src/usb_cdc/cdc.c platform/stm32f4/src/usb_cdc/usb_device.c
         platform/stm32f4/src/usb_cdc/usb_irq.c platform/stm32f4/src/usb_cdc/stream.cpp)
     target_include_directories(stm32_usb_cdc PRIVATE platform/stm32f4/tests/fake platform/stm32f4/include)
+    embedded_test(stm32_usb_composite platform/stm32f4/tests/usb_composite.cpp io20 time20)
+    target_sources(stm32_usb_composite PRIVATE platform/stm32f4/src/usb_cdc/composite.cpp)
+    target_include_directories(stm32_usb_composite PRIVATE platform/stm32f4/tests/fake platform/stm32f4/include)
     embedded_test(stm32_sd platform/stm32f4/tests/sd.cpp io20)
     target_sources(stm32_sd PRIVATE platform/stm32f4/src/sd.cpp io20/adapters/fatfs/diskio.cpp)
     target_include_directories(stm32_sd PRIVATE platform/stm32f4/tests/fake platform/stm32f4/include

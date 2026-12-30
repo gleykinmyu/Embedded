@@ -35,19 +35,22 @@ struct MscBridge {
         return 0;
     }
     static int8_t protectedMedia(uint8_t lun) {
-        return ready(lun) || device->disk_.state() == io::block::State::ReadOnly ? 1 : 0;
+        return ready(lun) || device->access_ == UsbComposite::Access::ReadOnly ||
+                       device->disk_.state() == io::block::State::ReadOnly
+                   ? 1
+                   : 0;
     }
     static bool valid(uint8_t lun, uint32_t a, uint16_t n) {
         return !ready(lun) && n && a < device->blocks_ && n <= device->blocks_ - a;
     }
     static int8_t read(uint8_t lun, uint8_t* p, uint32_t a, uint16_t n) {
-        if (!valid(lun, a, n))
+        if (__get_IPSR() || !valid(lun, a, n))
             return -1;
-        return device->disk_.read(a, {p, n * UsbComposite::blockSize}, 0) == io::Status::Ok ? 0
-                                                                                            : -1;
+        return device->disk_.read(a, {p, n * UsbComposite::blockSize}, 250) == io::Status::Ok ? 0
+                                                                                              : -1;
     }
     static int8_t write(uint8_t lun, uint8_t* p, uint32_t a, uint16_t n) {
-        if (!valid(lun, a, n) || protectedMedia(lun) || !device->enabled())
+        if (__get_IPSR() || !valid(lun, a, n) || protectedMedia(lun) || !device->enabled())
             return -1;
         if (device->disk_.write(a, {p, n * UsbComposite::blockSize}, 100) != io::Status::Ok)
             return -1;

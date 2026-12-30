@@ -2,6 +2,7 @@
 param(
     [switch]$Flash,
     [switch]$Msc,
+    [switch]$Sd,
     [switch]$NoLto,
     [switch]$RamTrial,
     [ValidateSet('App','Loader')][string]$Single,
@@ -15,6 +16,10 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Push-Location $PSScriptRoot
 try {
+    if ($Sd) {
+        if ($Single -or $Flash -or $RamTrial) { throw 'SD export is RAM-only' }
+        $Msc = $true
+    }
     $drivers = "$Cube/Drivers"
     $hal = "$drivers/STM32F4xx_HAL_Driver"
     $usb = "$Cube/Middlewares/ST/STM32_USB_Device_Library"
@@ -57,6 +62,12 @@ try {
             "$usb/Class/MSC/Src/usbd_msc_bot.c", "$usb/Class/MSC/Src/usbd_msc_scsi.c",
             "$usb/Class/MSC/Src/usbd_msc_data.c")
     }
+    if ($Sd) {
+        $flags += '-DBENCH_SD'
+        $cpp += "$platform/src/sd.cpp"
+        $sources += @("$hal/Src/stm32f4xx_hal_sd.c", "$hal/Src/stm32f4xx_ll_sdmmc.c",
+                      "$hal/Src/stm32f4xx_hal_gpio.c")
+    }
     $ld = 'ram.ld'
     $main = 'main.cpp'
     if ($Single) {
@@ -92,7 +103,11 @@ try {
     $objects = @()
     foreach ($file in $sources) {
         $obj = "$out/$(Split-Path $file -Leaf).o"
-        & "$Bin/arm-none-eabi-gcc" @flags -c $file -o $obj
+        $localFlags = @()
+        if ($Sd -and $file -like '*/stm32f4xx_hal_sd.c') {
+            $localFlags += '-DSDMMC_CmdAppCommand=embedded_sd_cmd55'
+        }
+        & "$Bin/arm-none-eabi-gcc" @flags @localFlags -c $file -o $obj
         $objects += $obj
     }
     foreach ($file in @($main) + $cpp) {
