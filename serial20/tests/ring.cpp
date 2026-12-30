@@ -4,7 +4,7 @@
 #include <thread>
 template<unsigned N>
 void test() {
-    serial::detail::Ring<N> q;
+    mem::RingBuffer<uint8_t, N, mem::Spsc> q;
     for (unsigned j = 0; j < 100; ++j) {
         for (unsigned i = 0; i < N; i++)
             assert(q.push(uint8_t(i + j)));

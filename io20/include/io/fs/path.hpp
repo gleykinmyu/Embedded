@@ -1,4 +1,5 @@
 #pragma once
+#include <cstring>
 #include <io/stream.hpp>
 #include <string_view>
 namespace io::fs {
