@@ -11,7 +11,7 @@ stm32f4::UsbComposite::start() once. Keep the disk, composite instance and
 optional gate context alive throughout USB operation. Use UsbCdcStream
 as io::IByteStream and service USB recovery as in the CDC example.
 
-One LUN is exposed. Composite OTG_FS IRQ masks its own line and signals
+start() exposes one LUN. start(&second) exposes two independent block devices. Composite OTG_FS IRQ masks its own line and signals
 the foreground. Call stm32f4_cdc_service() after consuming every USB
 notification and while recovering, even when the serial port is closed.
 The foreground dispatches one HAL IRQ pass and re-enables the line.
@@ -64,7 +64,7 @@ and with an injected initialization timeout.
 
 ### DMA and writable bench
 
-The RAM-only -SdDma profile uses the existing sd::Dma adapter. Pass -Etl
+The -SdDma profile uses the existing sd::Dma adapter. Pass -Etl
 with the absolute ETL include directory. DMA2 stream 3 receives and stream 6
 transmits on channel 4. SDIO and both DMA IRQs run at the same priority.
 The adapter uses an aligned 512-byte SRAM buffer. Foreground waits with
@@ -181,3 +181,30 @@ sample CFSR and HFSR were zero. Disk eject installed the test application.
 Ten further resets with debug sleep enabled passed the disk and CDC test
 with --seconds 2 per reset. Eject during an active CDC installation left
 ownership with CDC and the installation completed.
+
+## F407VG dual storage bench
+
+Build with -Flash -SpiDisk -SdWrite -Etl <absolute-include-directory>.
+The image starts at 0x08000000 and replaces the existing boot firmware.
+SD uses asynchronous SDIO DMA. SPI1 on PB3..5 and active-low PA15
+selects a W25Q16 on this board. Reserve [0x140000, 0x1A0000) explicitly
+before using this profile on another board. Back up both chips first.
+
+For initial setup only, add -ProvisionNor. It checks the entire region
+for erased bytes before writing FAT12 metadata and publishes sector zero
+last. Reflash without this flag for normal use. The normal build checks
+the OEM marker, geometry and signature and skips unrecognized NOR media.
+Omit -SdWrite for read-only USB access to both media.
+
+Partition maps 512-byte blocks onto 4 KiB erase sectors with one 4 KiB
+scratch buffer. A synchronous erase and rewrite delays CDC service.
+Writes are neither atomic nor wear levelled. Use a snapshot or hand over
+exclusive filesystem ownership before exporting live application logs.
+
+Bench with LTO, 35,956-byte image. Concurrent 4 MiB SD and 64 KiB NOR
+files verified after reset and again after inversion and reset. During
+overwrite the host measured SD 553 and NOR 32.7 KiB/s including flush.
+Unbuffered reads measured 696 and 218 KiB/s. CDC peak reached 125 ms
+during verification and cleanup. Windows read-only CHKDSK passed on NOR.
+SD had one lost 32 KiB chain with no pre-test baseline. Repeat on a
+known-clean card before drawing filesystem integrity conclusions.

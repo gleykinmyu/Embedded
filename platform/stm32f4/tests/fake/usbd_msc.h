@@ -18,11 +18,13 @@ struct USBD_HandleTypeDef {
 struct USBD_MSC_BOT_HandleTypeDef {
     struct {
         uint8_t CB[16];
+        uint8_t bLUN;
     } cbw;
     struct {
         uint8_t bStatus;
     } csw;
     int bot_state;
+    int scsi_medium_state;
 };
 inline constexpr int USBD_BOT_IDLE = 0;
 inline unsigned exceptionNumber;

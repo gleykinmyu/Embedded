@@ -43,13 +43,20 @@ void operator delete(void*, size_t) noexcept {
 }
 #ifdef MSC_TEST_APP
 constexpr auto identity = "F407 FLASH bench synthetic v3.2-MSC";
-#elif defined(BENCH_FLASH)
+#elif defined(BENCH_FLASH) && !defined(BENCH_SD)
 constexpr auto identity = "F407 FLASH bench synthetic v3.2";
 #elif !defined(BENCH_SD)
 constexpr auto identity = "F407 RAM bench synthetic v3.2";
 #endif
 
+#ifdef BENCH_NOR
+#include "nor_board.hpp"
+#endif
 extern "C" void run() {
+#ifdef BENCH_NOR
+    NorBoard nor;
+    const bool logsReady = nor.mount();
+#endif
 #ifdef BENCH_SD
     SD_HandleTypeDef sd{};
     configureSdio(sd);
@@ -103,7 +110,14 @@ extern "C" void run() {
 #endif
     // No bound LUN means "medium not present". Keep the console available.
     const bool mounted = status == io::Status::Ok;
+#ifdef BENCH_NOR
+    Usb logs(nor.disk, access);
+    const bool started = mounted ? composite.start(logsReady ? &logs : nullptr) == io::Status::Ok
+                         : logsReady ? logs.start() == io::Status::Ok
+                                     : stm32f4_cdc_start();
+#else
     const bool started = mounted ? composite.start() == io::Status::Ok : stm32f4_cdc_start();
+#endif
     if (!started)
         __builtin_trap();
 #elif defined(BENCH_MSC)

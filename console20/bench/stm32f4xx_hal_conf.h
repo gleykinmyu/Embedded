@@ -24,6 +24,12 @@
 #include "stm32f4xx_hal_sd.h"
 #endif
 
+#ifdef BENCH_NOR
+#define HAL_SPI_MODULE_ENABLED
+#define USE_HAL_SPI_REGISTER_CALLBACKS 0U
+#include "stm32f4xx_hal_spi.h"
+#endif
+
 #ifdef SINGLE_LOADER
 #define HAL_FLASH_MODULE_ENABLED
 #include "stm32f4xx_hal_flash.h"

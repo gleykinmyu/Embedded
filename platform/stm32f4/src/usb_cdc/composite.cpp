@@ -2,11 +2,9 @@
 #include "usbd_msc.h"
 
 namespace stm32f4 {
-static UsbComposite* device;
-io::Status UsbComposite::start() noexcept {
+static UsbComposite* volumes[2];
+io::Status UsbComposite::prepare() noexcept {
     using namespace io;
-    if (device)
-        return Status::AccessDenied;
     if (bool(async_.begin) != bool(async_.poll))
         return Status::InvalidArgument;
     auto layout = disk_.layout();
@@ -15,27 +13,45 @@ io::Status UsbComposite::start() noexcept {
     if (layout.value.blockSize != blockSize || !layout.value.blockCount)
         return Status::InvalidArgument;
     blocks_ = layout.value.blockCount;
-    device = this;
+    return Status::Ok;
+}
+io::Status UsbComposite::start(UsbComposite* second) noexcept {
+    using namespace io;
+    if (volumes[0])
+        return Status::AccessDenied;
+    if (second && &second->disk_ == &disk_)
+        return Status::InvalidArgument;
+    auto status = prepare();
+    if (status == Status::Ok && second)
+        status = second->prepare();
+    if (status != Status::Ok)
+        return status;
+    volumes[0] = this;
+    volumes[1] = second;
     if (stm32f4_cdc_start())
         return Status::Ok;
-    device = nullptr;
+    volumes[0] = volumes[1] = nullptr;
     return Status::IoError;
 }
 
 struct MscBridge {
     enum class State { Idle, Reading, Writing, Draining };
     static inline State state{};
-    static int8_t submit(bool write, uint8_t* data, uint32_t first, uint16_t blocks) {
+    static inline UsbComposite* active{};
+    static int8_t submit(UsbComposite* device, bool write, uint8_t* data, uint32_t first,
+                         uint16_t blocks) {
         const auto& backend = device->async_;
         if (backend.begin(backend.context, write, first,
                           {data, blocks * UsbComposite::blockSize}) != io::Status::Ok)
             return -1;
+        active = device;
         state = write ? State::Writing : State::Reading;
         return 0;
     }
     static int poll() {
         if (state == State::Idle)
             return 0;
+        auto* device = active;
         const auto& backend = device->async_;
         const auto status = backend.poll(backend.context, state == State::Draining);
         if (status == io::Status::WouldBlock)
@@ -51,50 +67,53 @@ struct MscBridge {
         return 1;
     }
     static int8_t ready(uint8_t lun) {
-        if (state != State::Idle || lun || !device ||
-            device->event() != UsbComposite::Event::Online)
+        if (state != State::Idle || lun >= 2 || !volumes[lun] ||
+            volumes[lun]->event() != UsbComposite::Event::Online)
             return -1;
-        auto state = device->disk_.state();
+        auto state = volumes[lun]->disk_.state();
         return (state == io::block::State::Ready || state == io::block::State::ReadOnly) ? 0 : -1;
     }
     static int8_t capacity(uint8_t lun, uint32_t* blocks, uint16_t* size) {
         if (ready(lun))
             return -1;
-        *blocks = device->blocks_;
+        *blocks = volumes[lun]->blocks_;
         *size = UsbComposite::blockSize;
         return 0;
     }
     static int8_t protectedMedia(uint8_t lun) {
-        return ready(lun) || device->access_ == UsbComposite::Access::ReadOnly ||
-                       device->disk_.state() == io::block::State::ReadOnly
+        return ready(lun) || volumes[lun]->access_ == UsbComposite::Access::ReadOnly ||
+                       volumes[lun]->disk_.state() == io::block::State::ReadOnly
                    ? 1
                    : 0;
     }
     static bool valid(uint8_t lun, uint32_t a, uint16_t n) {
-        return !ready(lun) && n && a < device->blocks_ && n <= device->blocks_ - a;
+        return !ready(lun) && n && a < volumes[lun]->blocks_ && n <= volumes[lun]->blocks_ - a;
     }
     static int8_t read(uint8_t lun, uint8_t* p, uint32_t a, uint16_t n) {
         if (__get_IPSR() || !valid(lun, a, n))
             return -1;
+        auto* device = volumes[lun];
         if (device->async_.begin)
-            return submit(false, p, a, n);
+            return submit(device, false, p, a, n);
         return device->disk_.read(a, {p, n * UsbComposite::blockSize}, 250) == io::Status::Ok ? 0
                                                                                               : -1;
     }
     static int8_t write(uint8_t lun, uint8_t* p, uint32_t a, uint16_t n) {
-        if (__get_IPSR() || !valid(lun, a, n) || protectedMedia(lun) || !device->enabled())
+        if (__get_IPSR() || !valid(lun, a, n) || protectedMedia(lun) || !volumes[lun]->enabled())
             return -1;
+        auto* device = volumes[lun];
         if (device->async_.begin)
-            return submit(true, p, a, n);
-        if (device->disk_.write(a, {p, n * UsbComposite::blockSize}, 100) != io::Status::Ok)
+            return submit(device, true, p, a, n);
+        if (device->disk_.write(a, {p, n * UsbComposite::blockSize}, 2000) != io::Status::Ok)
             return -1;
         device->dirty_ = true;
         return 0;
     }
-    static int8_t maxLun() { return 0; }
-    static void eject() {
-        if (ready(0))
+    static int8_t maxLun() { return volumes[1] ? 1 : 0; }
+    static void eject(uint8_t lun) {
+        if (ready(lun))
             return;
+        auto* device = volumes[lun];
         device->event_ =
             device->enabled() ? UsbComposite::Event::Ejected : UsbComposite::Event::Discarded;
     }
@@ -116,17 +135,23 @@ void stm32f4_msc_cancel(void) {
 int stm32f4_msc_poll(void) {
     return MscBridge::poll();
 }
-static int8_t inquiry[] = {0,   0x80 - 256, 2,   2,   31,  0,   0,   0,   'E', 'm', 'b', 'e',
-                           'd', 'd',        'e', 'd', 'U', 'S', 'B', ' ', 'D', 'i', 's', 'k',
-                           ' ', ' ',        ' ', ' ', ' ', ' ', ' ', ' ', '0', '0', '0', '1'};
+static char inquiry[] = "\x00\x80\x02\x02\x1f\0\0\0"
+                        "EmbeddedUSB Disk        0001"
+                        "\x00\x80\x02\x02\x1f\0\0\0"
+                        "EmbeddedUSB Disk 2      0001";
+static_assert(sizeof(inquiry) == 73);
 USBD_StorageTypeDef stm32f4_msc_storage = {
     MscBridge::ready, MscBridge::capacity, MscBridge::ready,  MscBridge::protectedMedia,
-    MscBridge::read,  MscBridge::write,    MscBridge::maxLun, inquiry};
+    MscBridge::read,  MscBridge::write,    MscBridge::maxLun, reinterpret_cast<int8_t*>(inquiry)};
 void stm32f4_msc_in_complete(USBD_HandleTypeDef* dev) {
     auto* m = static_cast<USBD_MSC_BOT_HandleTypeDef*>(dev->pClassDataCmsit[1]);
     // Freeze only on completion of the successful START STOP UNIT status packet.
     if (m && m->cbw.CB[0] == 0x1b && (m->cbw.CB[4] & 3) == 2 && !m->csw.bStatus &&
-        m->bot_state == USBD_BOT_IDLE)
-        MscBridge::eject();
+        m->bot_state == USBD_BOT_IDLE) {
+        MscBridge::eject(m->cbw.bLUN);
+        // Cube shares the medium flag. ready() tracks eject per LUN.
+        if (MscBridge::maxLun())
+            m->scsi_medium_state = 0;
+    }
 }
 }

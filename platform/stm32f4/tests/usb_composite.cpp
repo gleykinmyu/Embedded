@@ -38,18 +38,17 @@ static void asyncTest() {
         bool write{}, discarded{};
         Status result{Status::WouldBlock};
     } fake;
-    Usb::Async backend{
-        &fake,
-        [](void* ctx, bool write, uint32_t first, io::Bytes data) noexcept {
-            assert(!exceptionNumber && first == 0 && data.size() == 4096);
-            static_cast<Fake*>(ctx)->write = write;
-            return Status::Ok;
-        },
-        [](void* ctx, bool discard) noexcept {
-            auto& f = *static_cast<Fake*>(ctx);
-            f.discarded = discard;
-            return f.result;
-        }};
+    Usb::Async backend{&fake,
+                       [](void* ctx, bool write, uint32_t first, io::Bytes data) noexcept {
+                           assert(!exceptionNumber && first == 0 && data.size() == 4096);
+                           static_cast<Fake*>(ctx)->write = write;
+                           return Status::Ok;
+                       },
+                       [](void* ctx, bool discard) noexcept {
+                           auto& f = *static_cast<Fake*>(ctx);
+                           f.discarded = discard;
+                           return f.result;
+                       }};
     auto& storage = stm32f4_msc_storage;
     Usb usb(disk, Usb::Access::Native, backend);
     assert(usb.start() == Status::Ok);
@@ -83,7 +82,11 @@ int main(int argc, char**) {
     assert(storage.ready(0) != 0);
     Disk disk;
     Usb usb(disk, Usb::Access::ReadOnly);
-    assert(usb.start() == Status::Ok);
+    Disk second;
+    Usb logs(second);
+    assert(usb.start(&usb) == Status::InvalidArgument);
+    assert(usb.start(&logs) == Status::Ok && storage.maxLun() == 1);
+    assert(storage.ready(2) != 0 && storage.ready(255) != 0);
     uint8_t data[1024]{};
     assert(storage.ready(0) == 0 && storage.protectedMedia(0));
     assert(storage.write(0, data, 0, 1) != 0 && !disk.writes && !usb.dirty());
@@ -98,5 +101,6 @@ int main(int argc, char**) {
     bot.cbw.CB[4] = 2;
     stm32f4_msc_in_complete(&controller);
     assert(usb.event() == Usb::Event::Ejected);
+    assert(storage.write(1, data, 0, 2) == 0 && second.writes == 1 && logs.dirty() && !usb.dirty());
     assert(storage.read(0, data, 6, 2) != 0 && disk.reads == 1);
 }

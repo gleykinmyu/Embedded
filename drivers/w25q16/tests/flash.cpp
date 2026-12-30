@@ -1,3 +1,4 @@
+#include <w25q16/block.hpp>
 #include <w25q16/w25q16.hpp>
 #include <algorithm>
 #include <array>
@@ -151,5 +152,20 @@ int main() {
     model.stuck = false;
     model.fail = true;
     CHECK(flash.read(address, dst, 20) == Status::IoError && !selected);
+    model.fail = false;
+    w25q16::Partition bad(flash, base + 512, 4096, now), disk(flash, base, 4096, now);
+    CHECK(bad.initialize(50) == Status::InvalidArgument);
+    CHECK(disk.initialize(50) == Status::Ok);
+    std::array<Byte, 512> a{}, b{};
+    CHECK(disk.write(8, a, 500) == Status::OutOfRange);
+    CHECK(disk.write(1, a, 500) == Status::Ok);
+    CHECK(disk.write(0, a, 500) == Status::Ok);
+    auto programs = model.programs;
+    CHECK(disk.write(0, a, 500) == Status::Ok && programs == model.programs);
+    a.fill(255);
+    CHECK(disk.write(0, a, 500) == Status::Ok);
+    CHECK(disk.read(0, b, 50) == Status::Ok && b == a);
+    a.fill(0);
+    CHECK(disk.read(1, b, 50) == Status::Ok && b == a);
     return 0;
 }

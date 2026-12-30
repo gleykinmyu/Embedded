@@ -6,6 +6,8 @@ param(
     [switch]$SdDma,
     [switch]$SdAsync,
     [switch]$SdWrite,
+    [switch]$SpiDisk,
+    [switch]$ProvisionNor,
     [string]$Etl,
     [switch]$NoLto,
     [switch]$RamTrial,
@@ -20,13 +22,17 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Push-Location $PSScriptRoot
 try {
+    if ($ProvisionNor -and !($SpiDisk -and $SdWrite -and $Flash)) {
+        throw 'ProvisionNor requires -Flash -SpiDisk -SdWrite'
+    }
+    if ($SpiDisk) { $SdAsync = $true }
     if ($SdAsync) { $SdDma = $true }
     if ($SdDma -or $SdWrite) { $Sd = $true }
     if ($SdDma -and (!$Etl -or !(Test-Path "$Etl/etl/delegate.h"))) {
         throw 'Pass -Etl with the absolute ETL include directory'
     }
     if ($Sd) {
-        if ($Single -or $Flash -or $RamTrial) { throw 'SD export is RAM-only' }
+        if ($Single -or $RamTrial) { throw 'SD volume cannot share a loader profile' }
         $Msc = $true
     }
     $drivers = "$Cube/Drivers"
@@ -61,7 +67,7 @@ try {
     if ($Msc -and $Single -eq "App") {
         $flags += "-DMSC_TEST_APP"
     } elseif ($Msc) {
-        if (!$Single -and ($Flash -or $RamTrial)) { throw 'Standalone -Msc example requires RAM' }
+        if (!$Single -and !$Sd -and ($Flash -or $RamTrial)) { throw 'Standalone -Msc example requires RAM' }
         $cpp += "$cdc/composite.cpp"
         $flags += @('-DBENCH_MSC','-DUSE_USBD_COMPOSITE','-DUSBD_COMPOSITE_USE_IAD=1','-DUSBD_CMPSIT_ACTIVATE_CDC=1',
                     '-DUSBD_CMPSIT_ACTIVATE_MSC=1','-DUSBD_MAX_SUPPORTED_CLASS=2',
@@ -83,6 +89,12 @@ try {
         $cpp += "$platform/src/sd.cpp"
         $sources += @("$hal/Src/stm32f4xx_hal_sd.c", "$hal/Src/stm32f4xx_ll_sdmmc.c",
                       "$hal/Src/stm32f4xx_hal_gpio.c")
+    }
+    if ($SpiDisk) {
+        if ($ProvisionNor) { $flags += '-DBENCH_PROVISION_NOR' }
+        $flags += @('-DBENCH_NOR','-I../../drivers/w25q16/include')
+        $cpp += @("$platform/src/spi.cpp","$platform/src/gpio.cpp",'../../drivers/w25q16/src/w25q16.cpp')
+        $sources += "$hal/Src/stm32f4xx_hal_spi.c"
     }
     $ld = 'ram.ld'
     $main = 'main.cpp'
@@ -114,6 +126,11 @@ try {
     if ($Flash) {
         $ld = if ($Single) { "single/$Single.ld" } else { 'flash.ld' }
         $flags += '-DBENCH_FLASH'
+        if ($Sd) {
+            (Get-Content flash.ld -Raw).Replace('LENGTH = 16K','LENGTH = 64K') |
+                Set-Content "$out/storage.ld" -Encoding ascii
+            $ld = "$out/storage.ld"
+        }
     }
 
     $objects = @()
@@ -160,10 +177,11 @@ try {
         }
         "PASS ES0182, checked $(@($waits).Count) sleep sites"
     }
+    $flashLimit = if ($Sd) { 64KB } else { 16KB }
     $offset = $symbols.vectors - $base
     $withUart = $Single -eq "Loader"
     if ($symbols.Count -ne (5 + [int]$withUart + 3 * [int]$SdDma.IsPresent) -or $offset -lt 0 -or ($offset % 512) -or
-        ($Flash -and ($offset -ne 0 -or $image.Length -gt 16384 -and !$Single)) -or
+        ($Flash -and ($offset -ne 0 -or $image.Length -gt $flashLimit -and !$Single)) -or
         [BitConverter]::ToUInt32($image, $offset) -ne 0x20020000) {
         throw 'Invalid image layout or incomplete symbol table'
     }
