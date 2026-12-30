@@ -7,10 +7,18 @@ namespace stm32f4 {
 // One FS controller, one CDC stream and one 512-byte LUN. The caller
 // owns the initialized device and the gate for the USB stack's lifetime.
 // Call stm32f4_cdc_service() in foreground on every USB notification.
-// Block methods and the optional gate run synchronously in that context.
+// With async storage also service DMA notifications and the timeout tick.
 class UsbComposite {
 public:
     enum class Access { Native, ReadOnly };
+    // Single-flight backend. begin copies write data before returning Ok.
+    // poll returns WouldBlock while pending. On discard it must not touch
+    // the USB buffer, even if a read completed during bus reset.
+    struct Async {
+        void* context;
+        io::Status (*begin)(void*, bool, uint32_t, io::Bytes) noexcept;
+        io::Status (*poll)(void*, bool discard) noexcept;
+    };
     using Gate = bool (*)(void*) noexcept;
     enum class Event : uint8_t { Online, Ejected, Discarded };
     static constexpr unsigned blockSize = 512;
@@ -19,6 +27,10 @@ public:
         : disk_(disk), allowed_(allowed), context_(context) {}
     UsbComposite(io::block::IBlockDevice& disk, Access access) : UsbComposite(disk) {
         access_ = access;
+    }
+    UsbComposite(io::block::IBlockDevice& disk, Access access, Async backend)
+        : UsbComposite(disk, access) {
+        async_ = backend;
     }
     [[nodiscard]] io::Status start() noexcept;
     [[nodiscard]] Event event() const noexcept { return event_.load(); }
@@ -29,6 +41,7 @@ private:
     io::block::IBlockDevice& disk_;
     Gate allowed_;
     void* context_;
+    Async async_{};
     Access access_{Access::Native};
     std::atomic<Event> event_{Event::Online};
     std::atomic<bool> dirty_{false};

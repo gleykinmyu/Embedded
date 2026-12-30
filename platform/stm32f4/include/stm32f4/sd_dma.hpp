@@ -1,6 +1,7 @@
 #pragma once
 #include "sd.hpp"
 #include <atomic>
+#include <optional>
 #include <etl/delegate.h>
 
 namespace stm32f4::sd {
@@ -21,6 +22,12 @@ public:
     // Opt in only with a board fail-stop handler. It must never return.
     void enableDirect(void (&onStuck)() noexcept) noexcept { stuck_ = &onStuck; }
     void setReadyPause(void (*pause)() noexcept) noexcept { pause_ = pause; }
+    // One exclusive request, staged in the private DMA workspace. Do not
+    // use the device again until poll returns something other than WouldBlock.
+    // Keep the read destination alive or drain with discard=true on reset.
+    [[nodiscard]] io::Status begin(Device&, bool write, io::block::Address, io::Bytes,
+                                   misc::Millis) noexcept;
+    [[nodiscard]] io::Status poll(bool discard = false) noexcept;
     void readCompleteFromISR() noexcept;
     void writeCompleteFromISR() noexcept;
     void errorFromISR() noexcept;
@@ -35,6 +42,16 @@ private:
     Notify notify_;
     void (*stuck_)() noexcept {};
     void (*pause_)() noexcept {};
+    struct Request {
+        Device* device;
+        Device::Operation op;
+        io::Bytes bytes;
+        bool checking{};
+        uint32_t lastCheck{};
+    };
+    std::optional<Request> request_;
+    HAL_StatusTypeDef launch(Device&, const Device::Operation&, uint8_t*) noexcept;
+    io::Status finish(Device&, const Device::Operation&, HAL_StatusTypeDef, bool direct) noexcept;
     void complete(Stage expected) noexcept;
     static io::Status run(Device&, Device::Operation&, std::uint8_t*) noexcept;
 };

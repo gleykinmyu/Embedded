@@ -26,7 +26,58 @@ extern "C" bool stm32f4_cdc_start() {
     return true;
 }
 
-int main() {
+extern "C" bool stm32f4_msc_pending();
+extern "C" bool stm32f4_msc_inflight();
+extern "C" void stm32f4_msc_cancel();
+extern "C" int stm32f4_msc_poll();
+
+static void asyncTest() {
+    using Usb = stm32f4::UsbComposite;
+    Disk disk;
+    struct Fake {
+        bool write{}, discarded{};
+        Status result{Status::WouldBlock};
+    } fake;
+    Usb::Async backend{
+        &fake,
+        [](void* ctx, bool write, uint32_t first, io::Bytes data) noexcept {
+            assert(!exceptionNumber && first == 0 && data.size() == 4096);
+            static_cast<Fake*>(ctx)->write = write;
+            return Status::Ok;
+        },
+        [](void* ctx, bool discard) noexcept {
+            auto& f = *static_cast<Fake*>(ctx);
+            f.discarded = discard;
+            return f.result;
+        }};
+    auto& storage = stm32f4_msc_storage;
+    Usb usb(disk, Usb::Access::Native, backend);
+    assert(usb.start() == Status::Ok);
+    uint8_t bytes[4096]{};
+    assert(storage.read(0, bytes, 0, 8) == 0 && !fake.write);
+    assert(stm32f4_msc_pending() && stm32f4_msc_poll() == 0);
+    assert(storage.write(0, bytes, 0, 8) != 0);
+    stm32f4_msc_cancel();
+    assert(!stm32f4_msc_pending() && stm32f4_msc_inflight());
+    assert(stm32f4_msc_poll() == 0 && fake.discarded);
+    fake.result = Status::Ok;
+    assert(stm32f4_msc_poll() == 0 && !stm32f4_msc_inflight());
+    assert(storage.write(0, bytes, 0, 8) == 0 && fake.write);
+    fake.result = Status::Timeout;
+    assert(stm32f4_msc_poll() < 0 && !usb.dirty());
+    assert(storage.write(0, bytes, 0, 8) == 0);
+    fake.result = Status::WouldBlock;
+    assert(stm32f4_msc_poll() == 0 && !usb.dirty());
+    fake.result = Status::Ok;
+    assert(stm32f4_msc_poll() == 1 && usb.dirty() && !fake.discarded);
+    assert(stm32f4_msc_poll() == 0 && !disk.reads && !disk.writes);
+}
+
+int main(int argc, char**) {
+    if (argc > 1) {
+        asyncTest();
+        return 0;
+    }
     using Usb = stm32f4::UsbComposite;
     auto& storage = stm32f4_msc_storage;
     assert(storage.ready(0) != 0);

@@ -8,6 +8,29 @@
 static uint8_t cdc_eps[] = {0x81, 1, 0x82}, msc_eps[] = {0x83, 3};
 extern USBD_StorageTypeDef stm32f4_msc_storage;
 void stm32f4_msc_in_complete(USBD_HandleTypeDef*);
+bool stm32f4_msc_pending(void);
+void stm32f4_msc_cancel(void);
+int stm32f4_msc_poll(void);
+
+// Cube issues one EP3 continuation per storage call, or CSW plus the
+// next CBW receive for a final write. Hold both until media completion.
+typedef struct {
+    uint8_t* buffer;
+    uint32_t length;
+} Transfer;
+static Transfer tx, rx;
+static void cancel_media(void) {
+    tx = rx = (Transfer){0};
+    stm32f4_msc_cancel();
+}
+static USBD_StatusTypeDef hold(Transfer* slot, uint8_t* data, uint32_t length) {
+    if (slot->buffer || !data || !length) {
+        stm32f4_cdc_fail();
+        return USBD_FAIL;
+    }
+    *slot = (Transfer){data, length};
+    return USBD_OK;
+}
 #endif
 static PCD_HandleTypeDef pcd;
 USBD_HandleTypeDef stm32f4_cdc_device;
@@ -22,6 +45,13 @@ static USBD_StatusTypeDef checked(HAL_StatusTypeDef result) {
     return USBD_FAIL;
 }
 void HAL_PCD_SetupStageCallback(PCD_HandleTypeDef* h) {
+#ifdef USE_USBD_COMPOSITE
+    const uint8_t* setup = (const uint8_t*)h->Setup;
+    // Bulk-only reset or endpoint recovery invalidates the previous CBW.
+    if ((setup[0] == 0x21 && setup[1] == 0xff && setup[4] == 2) ||
+        (setup[0] == 2 && setup[1] == 1 && (setup[4] & 0x7f) == 3))
+        cancel_media();
+#endif
     USBD_LL_SetupStage(&stm32f4_cdc_device, (uint8_t*)h->Setup);
 }
 void HAL_PCD_DataOutStageCallback(PCD_HandleTypeDef* h, uint8_t ep) {
@@ -29,11 +59,15 @@ void HAL_PCD_DataOutStageCallback(PCD_HandleTypeDef* h, uint8_t ep) {
 }
 void HAL_PCD_DataInStageCallback(PCD_HandleTypeDef* h, uint8_t ep) {
 #ifdef USE_USBD_COMPOSITE
-    if (ep == 3) stm32f4_msc_in_complete(&stm32f4_cdc_device);
+    if (ep == 3)
+        stm32f4_msc_in_complete(&stm32f4_cdc_device);
 #endif
     USBD_LL_DataInStage(&stm32f4_cdc_device, ep, h->IN_ep[ep].xfer_buff);
 }
 void HAL_PCD_ResetCallback(PCD_HandleTypeDef* h) {
+#ifdef USE_USBD_COMPOSITE
+    cancel_media();
+#endif
     stm32f4_cdc_reset();
     USBD_LL_SetSpeed(&stm32f4_cdc_device, USBD_SPEED_FULL);
     USBD_LL_Reset(&stm32f4_cdc_device);
@@ -83,6 +117,10 @@ USBD_StatusTypeDef USBD_LL_OpenEP(USBD_HandleTypeDef* d, uint8_t ep, uint8_t typ
     return checked(HAL_PCD_EP_Open(&pcd, ep, mps, type));
 }
 USBD_StatusTypeDef USBD_LL_CloseEP(USBD_HandleTypeDef* d, uint8_t ep) {
+#ifdef USE_USBD_COMPOSITE
+    if ((ep & 0x7f) == 3)
+        cancel_media();
+#endif
     return checked(HAL_PCD_EP_Close(&pcd, ep));
 }
 USBD_StatusTypeDef USBD_LL_FlushEP(USBD_HandleTypeDef* d, uint8_t ep) {
@@ -98,10 +136,18 @@ USBD_StatusTypeDef USBD_LL_SetUSBAddress(USBD_HandleTypeDef* d, uint8_t addr) {
     return checked(HAL_PCD_SetAddress(&pcd, addr));
 }
 USBD_StatusTypeDef USBD_LL_Transmit(USBD_HandleTypeDef* d, uint8_t ep, uint8_t* buf, uint32_t n) {
+#ifdef USE_USBD_COMPOSITE
+    if (ep == 0x83 && stm32f4_msc_pending())
+        return hold(&tx, buf, n);
+#endif
     return checked(HAL_PCD_EP_Transmit(&pcd, ep, buf, n));
 }
 USBD_StatusTypeDef USBD_LL_PrepareReceive(USBD_HandleTypeDef* d, uint8_t ep, uint8_t* buf,
                                           uint32_t n) {
+#ifdef USE_USBD_COMPOSITE
+    if (ep == 3 && stm32f4_msc_pending())
+        return hold(&rx, buf, n);
+#endif
     return checked(HAL_PCD_EP_Receive(&pcd, ep, buf, n));
 }
 uint8_t USBD_LL_IsStallEP(USBD_HandleTypeDef* d, uint8_t ep) {
@@ -119,9 +165,11 @@ static void usb_start(void) {
         stm32f4_cdc_status() == CDC_ERROR ||
 #ifdef USE_USBD_COMPOSITE
         USBD_CDC_RegisterInterface(&stm32f4_cdc_device, &stm32f4_cdc_interface) != USBD_OK ||
-        USBD_RegisterClassComposite(&stm32f4_cdc_device,&USBD_CDC,CLASS_TYPE_CDC,cdc_eps) != USBD_OK ||
+        USBD_RegisterClassComposite(&stm32f4_cdc_device, &USBD_CDC, CLASS_TYPE_CDC, cdc_eps) !=
+            USBD_OK ||
         USBD_MSC_RegisterStorage(&stm32f4_cdc_device, &stm32f4_msc_storage) != USBD_OK ||
-        USBD_RegisterClassComposite(&stm32f4_cdc_device,&USBD_MSC,CLASS_TYPE_MSC,msc_eps) != USBD_OK ||
+        USBD_RegisterClassComposite(&stm32f4_cdc_device, &USBD_MSC, CLASS_TYPE_MSC, msc_eps) !=
+            USBD_OK ||
 #else
         USBD_RegisterClass(&stm32f4_cdc_device, &USBD_CDC) != USBD_OK ||
         USBD_CDC_RegisterInterface(&stm32f4_cdc_device, &stm32f4_cdc_interface) != USBD_OK ||
@@ -143,6 +191,24 @@ bool stm32f4_cdc_start(void) {
 // Cube shares mutable class/endpoint state between CDC, BOT and EP0.
 // Leave the level interrupt latched until the foreground owns the entire PCD.
 static volatile bool pcd_pending;
+static void service_media(void) {
+    if (stm32f4_cdc_status() == CDC_ERROR)
+        cancel_media();
+    const int result = stm32f4_msc_poll();
+    if (!result)
+        return;
+    // Never release stale data or acknowledge a failed write. Force a
+    // clean re-enumeration if the backend fails after Cube accepted it.
+    if (result < 0 || (!tx.buffer && !rx.buffer)) {
+        stm32f4_cdc_fail();
+    } else {
+        if (tx.buffer)
+            checked(HAL_PCD_EP_Transmit(&pcd, 0x83, tx.buffer, tx.length));
+        if (rx.buffer && stm32f4_cdc_status() != CDC_ERROR)
+            checked(HAL_PCD_EP_Receive(&pcd, 3, rx.buffer, rx.length));
+    }
+    tx = rx = (Transfer){0};
+}
 #endif
 void stm32f4_cdc_irq(void) {
 #ifdef USE_USBD_COMPOSITE
@@ -169,6 +235,7 @@ bool stm32f4_cdc_service(void) {
             if (stm32f4_cdc_status() != CDC_ERROR)
                 stm32f4_cdc_irq_enable();
         }
+        service_media();
 #endif
         const uint32_t saved = stm32f4_cdc_lock();
         bool error = stm32f4_cdc_status() == CDC_ERROR;
@@ -176,6 +243,7 @@ bool stm32f4_cdc_service(void) {
             stm32f4_cdc_irq_disable();
 #ifdef USE_USBD_COMPOSITE
             pcd_pending = false;
+            cancel_media();
 #endif
         }
         stm32f4_cdc_unlock(saved);

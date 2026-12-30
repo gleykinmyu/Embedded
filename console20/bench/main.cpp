@@ -55,7 +55,11 @@ extern "C" void run() {
     configureSdio(sd);
 #ifdef BENCH_SD_DMA
     using Dma = stm32f4::sd::Dma;
+#ifdef BENCH_SD_ASYNC
+    alignas(16) static uint8_t workspace[MSC_MEDIA_PACKET];
+#else
     alignas(16) static uint8_t workspace[512];
+#endif
     Dma dma(workspace, Dma::Wait::create<&waitDma>(), Dma::Notify::create<&notifyDma>());
     stm32f4::sd::Device disk(sd, stm32f4::sd::WidthPolicy::Automatic, dma);
 #else
@@ -73,11 +77,29 @@ extern "C" void run() {
         configureDma(sd, dma);
 #endif
 #ifdef BENCH_SD_WRITE
-    Usb composite(disk);
+    constexpr auto access = Usb::Access::Native;
     constexpr auto product = "F407 SD writable";
 #else
-    Usb composite(disk, Usb::Access::ReadOnly);
+    constexpr auto access = Usb::Access::ReadOnly;
     constexpr auto product = "F407 SD read-only";
+#endif
+#ifdef BENCH_SD_ASYNC
+    struct Backend {
+        Dma& dma;
+        stm32f4::sd::Device& disk;
+    } backend{dma, disk};
+    Usb composite(
+        disk, access,
+        Usb::Async{&backend,
+                   [](void* context, bool write, uint32_t address, io::Bytes data) noexcept {
+                       auto& b = *static_cast<Backend*>(context);
+                       return b.dma.begin(b.disk, write, address, data, 250);
+                   },
+                   [](void* context, bool discard) noexcept {
+                       return static_cast<Backend*>(context)->dma.poll(discard);
+                   }});
+#else
+    Usb composite(disk, access);
 #endif
     // No bound LUN means "medium not present". Keep the console available.
     const bool mounted = status == io::Status::Ok;

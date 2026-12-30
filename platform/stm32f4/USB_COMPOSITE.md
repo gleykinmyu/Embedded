@@ -18,7 +18,7 @@ The foreground dispatches one HAL IRQ pass and re-enables the line.
 This serializes Cube EP0, CDC and MSC callbacks against reset and eject.
 Standalone CDC keeps IRQ dispatch. Do not call the HAL handler separately.
 
-Block I/O remains synchronous. A slow sector delays the next USB pass and
+The default storage backend remains synchronous. A slow sector delays the next USB pass and
 console work. Tick and other interrupts remain enabled. The bridge requests
 250 ms for reads and 100 ms for writes. Use a bounded backend with exclusive
 ownership. UsbComposite::Access::ReadOnly protects even writable devices
@@ -106,6 +106,47 @@ Maximum CDC round trip during writes was 43.50 ms with polling and 48.82 ms
 with DMA. The DMA buffer and setup increased static RAM by 716 bytes and
 the RAM image by 3,980 bytes. Completion still polls card readiness after
 data transfer. These results characterize this card and host only.
+
+### Asynchronous SD profile
+
+Use -SdAsync -Etl <absolute-include-directory> for the RAM bench, adding
+-SdWrite only for intentional write tests. The switch implies -SdDma.
+Compile all Cube and application units with MSC_MEDIA_PACKET=4096. The
+DMA workspace is also 4096 bytes. FS bulk packets remain 64 bytes.
+
+UsbComposite::Async admits one request at a time. Its begin callback must
+copy outgoing data into independent storage. The LL bridge holds the next
+MSC transfer, including the final CSW and CBW receive, until poll confirms
+completion. A bus reset invalidates those continuations. The backend drains
+with discard=true and must never copy to an invalidated USB buffer. A late
+storage error forces USB recovery without acknowledging a successful write.
+
+Dma::begin starts one bounded multi-sector operation. Dma::poll checks the
+IRQ result and issues at most one CMD13 per tick until ready or timeout.
+The application retains exclusive ownership and keeps the storage alive.
+Service notifications from USB and DMA plus the 1 ms tick while
+stm32f4_msc_inflight() is true. The foreground may sleep between events.
+This is single-flight scheduling, not overlapping two SD operations.
+
+#### Comparison against the original synchronous DMA build
+
+Same board, card, CPU, LTO and transfer procedure as above. Three new runs
+per profile, each using a fresh 4 MiB file and approximately 49 CDC replies
+per second. Columns are medians of the three per-run values, except max
+which is the worst observed round trip across all three runs.
+
+| Operation | Profile | KiB/s | CPU | CDC p95 ms | CDC max ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Read | DMA 512 B | 554.2 | 19.51% | 0.92 | 4.90 |
+| Read | Async 4 KiB | 699.5 | 17.46% | 0.57 | 2.17 |
+| Write | DMA 512 B | 266.5 | 72.08% | 3.16 | 45.39 |
+| Write | Async 4 KiB | 550.0 | 27.17% | 0.83 | 4.80 |
+
+Static RAM (data + BSS) increased from 4,990 to 12,178 bytes. The RAM image
+grew from 30,410 to 31,690 bytes. Stack usage is excluded. In an additional
+16 MiB run with --hz 200 the console returned 5,725 replies during writes
+and 4,405 during reads. Maximum observed latency was 4.17 ms. These
+measurements are specific to this host/card and do not bound latency.
 
 ## Sleep during SWD debugging
 

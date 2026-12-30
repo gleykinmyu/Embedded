@@ -42,12 +42,22 @@ public:
             copy = {copy.generation + 1, now, 4, true};
 
         const bool notified = stm32f4_cdc_take_notification();
-        if (!notified && !recovering && !retry)
-            return;
+        if (!notified && !recovering && !retry) {
+#ifdef BENCH_SD_ASYNC
+            if (!stm32f4_msc_inflight())
+#endif
+                return;
+        }
         retry = false;
         recovering = stm32f4_cdc_service();
         if (recovering)
             return;
+#ifdef BENCH_SD_ASYNC
+        // Composite changes CDC slots only in foreground. Skip CDC locks
+        // for MSC-only wakeups until the terminal has something to process.
+        if (!stm32f4_cdc_has_input() && !terminal.outputPending())
+            return;
+#endif
         if (stream.updateSession())
             terminal.reset();
         if (!consoleReady(stream, terminal))

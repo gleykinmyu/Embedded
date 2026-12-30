@@ -49,7 +49,13 @@ extern "C" void HAL_SD_RxCpltCallback(SD_HandleTypeDef*) { owner->readCompleteFr
 extern "C" void HAL_SD_TxCpltCallback(SD_HandleTypeDef*) { owner->writeCompleteFromISR(); }
 extern "C" void HAL_SD_ErrorCallback(SD_HandleTypeDef*) { owner->errorFromISR(); }
 
-void notifyDma() { signaled = true; }
+void notifyDma() {
+#ifdef BENCH_SD_ASYNC
+    stm32f4_cdc_notify();
+#else
+    signaled = true;
+#endif
+}
 
 // Called in foreground. PRIMASK closes the check-to-sleep race. SysTick
 // wakes us at least once per millisecond for the driver's timeout check.

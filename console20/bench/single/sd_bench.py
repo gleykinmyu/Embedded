@@ -97,9 +97,10 @@ def measure(s, name, action, size, hz):
     after = metrics(s)
     delta = {key: (after[key] - value) & 0xffffffff for key, value in before.items()}
     cpu = 100 * (1 - delta['sleep'] / delta['us'])
+    p95 = sorted(samples)[(95 * len(samples) - 1) // 100] if samples else 0
     print(f"{name} DMA={after['dma']} {elapsed:.3f}s {size / elapsed / 1024:.1f}KiB/s "
           f"CPU={cpu:.2f}% TIM2={delta['us']/1e6:.3f}s CDC={len(samples)} "
-          f"maxRTT={1000*max(samples,default=0):.2f}ms", flush=True)
+          f"p95={1000*p95:.2f}ms maxRTT={1000*max(samples,default=0):.2f}ms", flush=True)
 
 
 if __name__ == '__main__':

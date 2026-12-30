@@ -28,6 +28,7 @@ if ((Get-Item "$pair/update.bin").Length -ne (116 + (Get-Item "$pair/app/bench.b
 & "$bench/build.ps1" -Msc -Bin $Bin -Cube $Cube -OutputDir $Out
 & "$bench/build.ps1" -Sd -Bin $Bin -Cube $Cube -OutputDir "$Out/sd"
 if ($Etl) {
+    & "$bench/build.ps1" -SdAsync -SdWrite -Etl $Etl -Bin $Bin -Cube $Cube -OutputDir "$Out/sd-async"
     & "$bench/build.ps1" -SdDma -SdWrite -Etl $Etl -Bin $Bin -Cube $Cube -OutputDir "$Out/sd-dma"
 }
 New-Item -ItemType Directory -Force "$Out/composite/lto/flash/single" | Out-Null

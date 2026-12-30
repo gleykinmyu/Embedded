@@ -4,6 +4,7 @@ param(
     [switch]$Msc,
     [switch]$Sd,
     [switch]$SdDma,
+    [switch]$SdAsync,
     [switch]$SdWrite,
     [string]$Etl,
     [switch]$NoLto,
@@ -19,6 +20,7 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Push-Location $PSScriptRoot
 try {
+    if ($SdAsync) { $SdDma = $true }
     if ($SdDma -or $SdWrite) { $Sd = $true }
     if ($SdDma -and (!$Etl -or !(Test-Path "$Etl/etl/delegate.h"))) {
         throw 'Pass -Etl with the absolute ETL include directory'
@@ -74,6 +76,7 @@ try {
         if ($SdWrite) { $flags += '-DBENCH_SD_WRITE' }
         if ($SdDma) {
             $flags += @('-DBENCH_SD_DMA', "-I$Etl")
+            if ($SdAsync) { $flags += @('-DBENCH_SD_ASYNC', '-DMSC_MEDIA_PACKET=4096') }
             $cpp += @('sd_dma_board.cpp', "$platform/src/sd_dma.cpp")
             $sources += "$hal/Src/stm32f4xx_hal_dma.c"
         }
