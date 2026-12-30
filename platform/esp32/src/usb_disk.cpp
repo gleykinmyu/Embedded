@@ -1,6 +1,7 @@
 #include <esp32/usb_disk.hpp>
 #include <esp_private/usb_phy.h>
 #include <atomic>
+#include <esp_timer.h>
 #include <cstring>
 #include "tusb.h"
 
@@ -12,6 +13,8 @@ std::atomic<bool> frozen{},changed{};
 bool ejectPending,dirty;
 void (*discard)();
 bool ejected;
+// USB task only. A single UNIT ATTENTION can leave Windows serving cached sectors.
+int64_t exportReadyAt;
 std::atomic<void(*)()> refresh{};
 esp32::UsbIdentity identity;
 std::atomic<bool> sending{};
@@ -49,6 +52,14 @@ bool tud_msc_test_unit_ready_cb(uint8_t lun){
     if(!lun && !ejected){
         if(auto publish=refresh.exchange(nullptr)){
             publish();
+            exportReadyAt=esp_timer_get_time()+1000000;
+        }
+        if(exportReadyAt){
+            if(esp_timer_get_time()<exportReadyAt){
+                tud_msc_set_sense(0,SCSI_SENSE_NOT_READY,0x3a,0);
+                return false;
+            }
+            exportReadyAt=0;
             tud_msc_set_sense(0,SCSI_SENSE_UNIT_ATTENTION,0x28,0);
             return false;
         }
@@ -77,6 +88,7 @@ void tud_mount_cb(){
     // A new USB configuration is not an eject. Never let metadata writes
     // from a later host implicitly commit a previous unfinished session.
     if(dirty && !frozen && discard)discard();
+    exportReadyAt=0;
     ejected=false;sending=false;ejectPending=false;dirty=false;
 }
 void tud_msc_capacity_cb(uint8_t lun,uint32_t* count,uint16_t* size){
@@ -101,7 +113,11 @@ int32_t tud_msc_write10_cb(uint8_t lun,uint32_t lba,uint32_t off,uint8_t* src,ui
     return n;
 }
 int32_t tud_msc_read10_cb(uint8_t lun,uint32_t lba,uint32_t off,void* buf,uint32_t n){
-    if(lun==0?ejected:!tud_msc_test_unit_ready_cb(lun))return -1;
+    if(lun==0 && (ejected || exportReadyAt)){
+        tud_msc_set_sense(0,SCSI_SENSE_NOT_READY,0x3a,0);
+        return -1;
+    }
+    if(lun && !tud_msc_test_unit_ready_cb(lun))return -1;
     if(lba>=sectors[lun] || off>=512 || n>512-off){
         tud_msc_set_sense(lun,SCSI_SENSE_ILLEGAL_REQUEST,0x21,0);
         return -1;
