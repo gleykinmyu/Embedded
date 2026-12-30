@@ -28,6 +28,11 @@ void bench_poll_count(void) {
 #ifdef SINGLE_LOADER
 volatile bool uart_wake;
 #endif
+#if defined(SINGLE_LOADER) && defined(BENCH_MSC)
+// Keep WFI isolated. GCC 14.3 LTO inlining reproduced a post-WFI
+// HardFault on the F407 composite loader. Root cause remains open.
+__attribute__((noinline))
+#endif
 void bench_wait(void) {
     // An enabled IRQ becoming pending under PRIMASK wakes WFI. Its handler
     // runs on restore. Never clear the notification in the sleep path.

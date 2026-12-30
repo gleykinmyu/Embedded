@@ -4,7 +4,6 @@
 #include <mbedtls/sha256.h>
 extern "C" {
 const uint8_t* sector(unsigned);
-extern volatile bool frozen, dirty;
 }
 namespace inbox {
 constexpr unsigned sourceId = 4;

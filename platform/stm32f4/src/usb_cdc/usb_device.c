@@ -2,13 +2,12 @@
 #include "usbd_cdc.h"
 #include <string.h>
 
-#ifdef BENCH_MSC
+#ifdef USE_USBD_COMPOSITE
 #include "usbd_msc.h"
 #include "usbd_composite_builder.h"
 static uint8_t cdc_eps[] = {0x81, 1, 0x82}, msc_eps[] = {0x83, 3};
-extern USBD_StorageTypeDef storage_ops;
-void format_inbox(void);
-void check_eject(USBD_HandleTypeDef*);
+extern USBD_StorageTypeDef stm32f4_msc_storage;
+void stm32f4_msc_in_complete(USBD_HandleTypeDef*);
 #endif
 static PCD_HandleTypeDef pcd;
 USBD_HandleTypeDef stm32f4_cdc_device;
@@ -29,8 +28,8 @@ void HAL_PCD_DataOutStageCallback(PCD_HandleTypeDef* h, uint8_t ep) {
     USBD_LL_DataOutStage(&stm32f4_cdc_device, ep, h->OUT_ep[ep].xfer_buff);
 }
 void HAL_PCD_DataInStageCallback(PCD_HandleTypeDef* h, uint8_t ep) {
-#ifdef BENCH_MSC
-    if (ep == 3) check_eject(&stm32f4_cdc_device);
+#ifdef USE_USBD_COMPOSITE
+    if (ep == 3) stm32f4_msc_in_complete(&stm32f4_cdc_device);
 #endif
     USBD_LL_DataInStage(&stm32f4_cdc_device, ep, h->IN_ep[ep].xfer_buff);
 }
@@ -61,7 +60,7 @@ USBD_StatusTypeDef USBD_LL_Init(USBD_HandleTypeDef* d) {
     pcd.Init.vbus_sensing_enable = DISABLE;
     // 320 FIFO words total on FS.
     if (HAL_PCD_Init(&pcd) != HAL_OK || HAL_PCDEx_SetRxFiFo(&pcd, 128) != HAL_OK ||
-#ifdef BENCH_MSC
+#ifdef USE_USBD_COMPOSITE
         HAL_PCDEx_SetTxFiFo(&pcd, 0, 48) != HAL_OK || HAL_PCDEx_SetTxFiFo(&pcd, 1, 64) != HAL_OK ||
         HAL_PCDEx_SetTxFiFo(&pcd, 2, 16) != HAL_OK || HAL_PCDEx_SetTxFiFo(&pcd, 3, 64) != HAL_OK)
 #else
@@ -118,10 +117,10 @@ static void usb_start(void) {
     stm32f4_cdc_irq_clear();
     if (USBD_Init(&stm32f4_cdc_device, &stm32f4_cdc_descriptors, 0) != USBD_OK ||
         stm32f4_cdc_status() == CDC_ERROR ||
-#ifdef BENCH_MSC
+#ifdef USE_USBD_COMPOSITE
         USBD_CDC_RegisterInterface(&stm32f4_cdc_device, &stm32f4_cdc_interface) != USBD_OK ||
         USBD_RegisterClassComposite(&stm32f4_cdc_device,&USBD_CDC,CLASS_TYPE_CDC,cdc_eps) != USBD_OK ||
-        USBD_MSC_RegisterStorage(&stm32f4_cdc_device, &storage_ops) != USBD_OK ||
+        USBD_MSC_RegisterStorage(&stm32f4_cdc_device, &stm32f4_msc_storage) != USBD_OK ||
         USBD_RegisterClassComposite(&stm32f4_cdc_device,&USBD_MSC,CLASS_TYPE_MSC,msc_eps) != USBD_OK ||
 #else
         USBD_RegisterClass(&stm32f4_cdc_device, &USBD_CDC) != USBD_OK ||
@@ -134,9 +133,6 @@ static void usb_start(void) {
     stm32f4_cdc_irq_enable();
 }
 bool stm32f4_cdc_start(void) {
-#ifdef BENCH_MSC
-    format_inbox();
-#endif
     if (!stm32f4_cdc_configure_irq())
         return false;
     usb_start();

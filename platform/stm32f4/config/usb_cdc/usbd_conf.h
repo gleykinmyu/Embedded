@@ -1,7 +1,7 @@
 #pragma once
 #include "stm32f4xx_hal.h"
 #include <string.h>
-#ifdef BENCH_MSC
+#ifdef USE_USBD_COMPOSITE
 #define USBD_MAX_NUM_INTERFACES 3U
 #else
 #define USBD_MAX_NUM_INTERFACES 2U

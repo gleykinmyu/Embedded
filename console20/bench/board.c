@@ -17,10 +17,12 @@ __attribute__((used)) void boot(void) {
     GPIOA->AFR[1] = (GPIOA->AFR[1] & ~0xff000u) | 0xaa000u;
     GPIOA->OSPEEDR |= 15 << 22;
     GPIOA->MODER = (GPIOA->MODER & ~(15u << 22)) | (10u << 22);
+#ifndef BENCH_MSC
     if (!stm32f4_cdc_start()) {
         for (;;)
             __WFI();
     }
+#endif
     run();
 }
 #ifndef BENCH_FLASH

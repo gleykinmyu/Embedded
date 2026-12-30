@@ -43,15 +43,17 @@ try {
         "$hal/Src/stm32f4xx_ll_usb.c", "$usb/Core/Src/usbd_core.c",
         "$usb/Core/Src/usbd_ctlreq.c", "$usb/Core/Src/usbd_ioreq.c", "$usb/Class/CDC/Src/usbd_cdc.c"
     )
+    $cpp = @("$cdc/stream.cpp")
     if ($Msc -and $Single -eq "App") {
         $flags += "-DMSC_TEST_APP"
     } elseif ($Msc) {
-        if ($Single -ne 'Loader') { throw 'MSC requires -Flash -Single Loader' }
+        if (!$Single -and ($Flash -or $RamTrial)) { throw 'Standalone -Msc example requires RAM' }
+        $cpp += "$cdc/composite.cpp"
         $flags += @('-DBENCH_MSC','-DUSE_USBD_COMPOSITE','-DUSBD_COMPOSITE_USE_IAD=1','-DUSBD_CMPSIT_ACTIVATE_CDC=1',
                     '-DUSBD_CMPSIT_ACTIVATE_MSC=1','-DUSBD_MAX_SUPPORTED_CLASS=2',
                     '-DMSC_EPIN_ADDR=0x83','-DMSC_EPOUT_ADDR=3','-I../../time20/include',
                     "-I$usb/Class/CompositeBuilder/Inc", "-I$usb/Class/MSC/Inc")
-        $sources += @('single/disk.c', "$usb/Class/CompositeBuilder/Src/usbd_composite_builder.c", "$usb/Class/MSC/Src/usbd_msc.c",
+        $sources += @("$usb/Class/CompositeBuilder/Src/usbd_composite_builder.c", "$usb/Class/MSC/Src/usbd_msc.c",
             "$usb/Class/MSC/Src/usbd_msc_bot.c", "$usb/Class/MSC/Src/usbd_msc_scsi.c",
             "$usb/Class/MSC/Src/usbd_msc_data.c")
     }
@@ -93,7 +95,7 @@ try {
         & "$Bin/arm-none-eabi-gcc" @flags -c $file -o $obj
         $objects += $obj
     }
-    foreach ($file in $main, "$cdc/stream.cpp") {
+    foreach ($file in @($main) + $cpp) {
         & "$Bin/arm-none-eabi-g++" @flags -std=c++20 -fno-exceptions -fno-rtti `
             -I../include -I../../io20/include -I../../misc20/include -c $file -o "$out/$(Split-Path $file -Leaf).o"
         $objects += "$out/$(Split-Path $file -Leaf).o"

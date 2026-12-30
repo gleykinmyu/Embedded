@@ -9,6 +9,8 @@
 #include "key.h"
 #ifdef BENCH_MSC
 #include "inbox.hpp"
+#include "format.hpp"
+#include <stm32f4/usb_composite.hpp>
 #include <io/exchange_disk.hpp>
 #include <new>
 #endif
@@ -119,21 +121,6 @@ public:
 using Disk = io::block::ExchangeDisk<Flash::Staging>;
 alignas(Disk) uint8_t diskSpace[sizeof(Disk)];
 Disk* disk;
-// Only the atomic owner query is used from the MSC interrupt.
-boot::UpdateManager<>* owner;
-extern "C" bool updating() {
-    return owner && owner->busy();
-}
-extern "C" int disk_start() {
-    disk = new (diskSpace) Disk{};
-    return disk->initialize(5000) == io::Status::Ok ? 0 : -1;
-}
-extern "C" int disk_read(uint32_t a, uint8_t* p, unsigned n) {
-    return disk->read(a, {p, n * 512}, 0) == io::Status::Ok ? 0 : -1;
-}
-extern "C" int disk_write(uint32_t a, const uint8_t* p, unsigned n) {
-    return disk->write(a, {p, n * 512}, 100) == io::Status::Ok ? 0 : -1;
-}
 extern "C" const uint8_t* sector(unsigned a) {
     return disk->sector(a);
 }
@@ -191,15 +178,22 @@ extern "C" void run() {
     Auth auth;
     boot::SingleSlot slot(flash, auth);
     boot::UpdateManager<> manager(slot);
-#ifdef BENCH_MSC
-    NVIC_DisableIRQ(OTG_FS_IRQn);
-    owner = &manager;
-    NVIC_EnableIRQ(OTG_FS_IRQn);
-#endif
-    stm32f4::UsbCdcStream usb;
     serial::Stm32F4 hardware(*USART1, 48000000);
     Uart port(hardware);
     startUart(port);
+#ifdef BENCH_MSC
+    disk = new (diskSpace) Disk{};
+    stm32f4::UsbComposite composite(
+        *disk, [](void* p) noexcept { return !static_cast<boot::UpdateManager<>*>(p)->busy(); },
+        &manager);
+    if (disk->initialize(5000) != io::Status::Ok || !inbox::format(*disk) ||
+        composite.start() != io::Status::Ok) {
+        if (slot.bootable())
+            launch();
+        __builtin_trap();
+    }
+#endif
+    stm32f4::UsbCdcStream usb;
     const auto start = HAL_GetTick();
     boot::CompactChannel<> cdc(manager, 1, usb);
     boot::CompactChannel<> vcp(manager, 2, port);
@@ -211,13 +205,13 @@ extern "C" void run() {
         if (usb.updateSession())
             cdc.reset();
 #ifdef BENCH_MSC
-        if (frozen && !manager.busy()) {
+        if (composite.event() == stm32f4::UsbComposite::Event::Ejected && !manager.busy()) {
             NVIC_DisableIRQ(OTG_FS_IRQn);
-            if (inbox::install(manager) || slot.bootable())
+            if ((disk->sync(100) == io::Status::Ok && inbox::install(manager)) || slot.bootable())
                 launch();
             NVIC_SystemReset();
         }
-        if (dirty)
+        if (composite.dirty())
             autoBoot = false;
         constexpr unsigned window = 60000;
 #else
