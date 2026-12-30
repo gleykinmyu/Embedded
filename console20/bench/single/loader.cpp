@@ -7,6 +7,9 @@
 #include <mbedtls/sha256.h>
 #include <uECC.h>
 #include "key.h"
+#ifdef BENCH_MSC
+#include "inbox.hpp"
+#endif
 void operator delete(void*) noexcept {
     __builtin_trap();
 }
@@ -135,11 +138,29 @@ extern "C" void run() {
     Auth auth;
     boot::SingleSlot slot(flash, auth);
     boot::UpdateManager<> manager(slot);
+#ifndef BENCH_MSC
     stm32f4::UsbCdcStream usb;
+#endif
     serial::Stm32F4 hardware(*USART1, 48000000);
     Uart port(hardware);
     startUart(port);
     const auto start = HAL_GetTick();
+#ifdef BENCH_MSC
+    for (;;) {
+        (void)stm32f4_cdc_take_notification();
+        stm32f4_cdc_service();
+        if (frozen) {
+            NVIC_DisableIRQ(OTG_FS_IRQn);
+            if (inbox::install(manager) || slot.bootable())
+                launch();
+            NVIC_SystemReset();
+        }
+        if (!dirty && HAL_GetTick() - start >= 60000 && slot.bootable())
+            launch();
+        uart_wake = false;
+        bench_wait();
+    }
+#else
     boot::CompactChannel<> cdc(manager, 1, usb);
     boot::CompactChannel<> vcp(manager, 2, port);
     bool autoBoot = true; // Verify once at the deadline, immediately before handoff.
@@ -175,4 +196,5 @@ extern "C" void run() {
         if (!work)
             bench_wait();
     }
+#endif
 }

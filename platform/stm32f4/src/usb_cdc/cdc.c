@@ -3,9 +3,17 @@
 #include <string.h>
 
 extern USBD_HandleTypeDef stm32f4_cdc_device;
+#ifdef BENCH_MSC
+#include "usbd_msc.h"
+static USBD_MSC_BOT_HandleTypeDef msc_storage;
+#endif
 static USBD_CDC_HandleTypeDef storage;
 void* stm32f4_cdc_class_storage(unsigned n) {
+#ifdef BENCH_MSC
+    return n <= sizeof msc_storage ? &msc_storage : NULL;
+#else
     return n <= sizeof storage ? &storage : NULL;
+#endif
 }
 
 // Cube arms the first OUT in class Init. A completed packet owns the

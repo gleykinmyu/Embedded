@@ -2,6 +2,12 @@
 #include "usbd_cdc.h"
 #include <string.h>
 
+#ifdef BENCH_MSC
+#include "usbd_msc.h"
+extern USBD_StorageTypeDef storage_ops;
+void format_inbox(void);
+void check_eject(USBD_HandleTypeDef*);
+#endif
 static PCD_HandleTypeDef pcd;
 USBD_HandleTypeDef stm32f4_cdc_device;
 extern USBD_CDC_ItfTypeDef stm32f4_cdc_interface;
@@ -21,6 +27,9 @@ void HAL_PCD_DataOutStageCallback(PCD_HandleTypeDef* h, uint8_t ep) {
     USBD_LL_DataOutStage(&stm32f4_cdc_device, ep, h->OUT_ep[ep].xfer_buff);
 }
 void HAL_PCD_DataInStageCallback(PCD_HandleTypeDef* h, uint8_t ep) {
+#ifdef BENCH_MSC
+    if (ep == 1) check_eject(&stm32f4_cdc_device);
+#endif
     USBD_LL_DataInStage(&stm32f4_cdc_device, ep, h->IN_ep[ep].xfer_buff);
 }
 void HAL_PCD_ResetCallback(PCD_HandleTypeDef* h) {
@@ -102,8 +111,13 @@ static void usb_start(void) {
     stm32f4_cdc_irq_clear();
     if (USBD_Init(&stm32f4_cdc_device, &stm32f4_cdc_descriptors, 0) != USBD_OK ||
         stm32f4_cdc_status() == CDC_ERROR ||
+#ifdef BENCH_MSC
+        USBD_RegisterClass(&stm32f4_cdc_device, &USBD_MSC) != USBD_OK ||
+        USBD_MSC_RegisterStorage(&stm32f4_cdc_device, &storage_ops) != USBD_OK ||
+#else
         USBD_RegisterClass(&stm32f4_cdc_device, &USBD_CDC) != USBD_OK ||
         USBD_CDC_RegisterInterface(&stm32f4_cdc_device, &stm32f4_cdc_interface) != USBD_OK ||
+#endif
         USBD_Start(&stm32f4_cdc_device) != USBD_OK || stm32f4_cdc_status() == CDC_ERROR) {
         stm32f4_cdc_fail();
         return;
@@ -111,6 +125,9 @@ static void usb_start(void) {
     stm32f4_cdc_irq_enable();
 }
 bool stm32f4_cdc_start(void) {
+#ifdef BENCH_MSC
+    format_inbox();
+#endif
     if (!stm32f4_cdc_configure_irq())
         return false;
     usb_start();

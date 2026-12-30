@@ -1,6 +1,7 @@
 #requires -Version 7.4
 param(
     [switch]$Flash,
+    [switch]$Msc,
     [switch]$NoLto,
     [switch]$RamTrial,
     [ValidateSet('App','Loader')][string]$Single,
@@ -42,6 +43,15 @@ try {
         "$hal/Src/stm32f4xx_ll_usb.c", "$usb/Core/Src/usbd_core.c",
         "$usb/Core/Src/usbd_ctlreq.c", "$usb/Core/Src/usbd_ioreq.c", "$usb/Class/CDC/Src/usbd_cdc.c"
     )
+    if ($Msc -and $Single -eq "App") {
+        $flags += "-DMSC_TEST_APP"
+    } elseif ($Msc) {
+        if ($Single -ne 'Loader') { throw 'MSC requires -Flash -Single Loader' }
+        $flags += @('-DBENCH_MSC', "-I$usb/Class/MSC/Inc")
+        $sources += @('single/disk.c', "$usb/Class/MSC/Src/usbd_msc.c",
+            "$usb/Class/MSC/Src/usbd_msc_bot.c", "$usb/Class/MSC/Src/usbd_msc_scsi.c",
+            "$usb/Class/MSC/Src/usbd_msc_data.c")
+    }
     $ld = 'ram.ld'
     $main = 'main.cpp'
     if ($Single) {
