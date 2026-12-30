@@ -8,6 +8,7 @@
 
 namespace mem {
 struct Local {};
+// Single Producer, Single Consumer. Exactly one writer and one reader.
 struct Spsc {};
 
 namespace detail {

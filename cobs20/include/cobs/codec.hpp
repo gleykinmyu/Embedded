@@ -1,5 +1,6 @@
 #pragma once
 #include <misc/result.hpp>
+#include <mem/split_span.hpp>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -111,55 +112,120 @@ constexpr Result decode(Input body, Output out) noexcept {
     return {Status::Ok, n};
 }
 
-// Builds one wire frame in caller-owned storage. Only finish publishes it.
-using FrameResult = misc::Result<Input, Status>;
+// Output is borrowed until finish or reset. The caller owns both ranges.
 class Encoder {
-    Output out_;
-    std::size_t code_{}, next_{1};
-    Status state_;
+    mem::SplitSpan<std::uint8_t> out_;
+    std::uint8_t *next_{}, *code_{};
+    std::size_t left_{};
+    std::uint8_t run_{};
+    Status state_{};
 
-public:
-    constexpr explicit Encoder(Output out) noexcept
-        : out_(out), state_(out.size() < 2 ? Status::NoSpace : Status::Ok) {}
-    Encoder(const Encoder&) = delete;
-    Encoder& operator=(const Encoder&) = delete;
-
-    constexpr void reset() noexcept {
-        code_ = 0;
-        next_ = 1;
-        state_ = out_.size() < 2 ? Status::NoSpace : Status::Ok;
+    // A code byte may remain in the first span after the cursor wraps.
+    constexpr void selectSpan() noexcept {
+        if (left_ == out_.second().size())
+            next_ = out_.second().data();
+    }
+    constexpr std::uint8_t* take() noexcept {
+        selectSpan();
+        --left_;
+        return next_++;
     }
 
+public:
+    constexpr explicit Encoder(Output out) noexcept : Encoder(mem::SplitSpan<std::uint8_t>(out)) {}
+    constexpr Encoder(Output first, Output second) noexcept
+        : Encoder(mem::SplitSpan<std::uint8_t>(first, second)) {}
+    constexpr explicit Encoder(const mem::SplitSpan<std::uint8_t>& out) noexcept : out_(out) {
+        reset();
+    }
+    Encoder(const Encoder&) = delete;
+    Encoder& operator=(const Encoder&) = delete;
+    constexpr void reset() noexcept {
+        left_ = out_.size();
+        next_ = out_.first().data();
+        run_ = 1;
+        state_ = left_ >= 2 ? Status::Ok : Status::NoSpace;
+        code_ = state_ == Status::Ok ? take() : nullptr;
+    }
     [[nodiscard]] constexpr Status write(std::uint8_t b) noexcept {
         if (state_ != Status::Ok)
             return state_;
-        const bool full = b != 0 && next_ - code_ == detail::runLimit;
-        // Keep room for the delimiter and, after a full run, another code.
-        if (out_.size() - next_ < (full ? 3u : 2u))
+        if (left_ < ((b && run_ == detail::runLimit) ? 3u : 2u))
             return state_ = Status::NoSpace;
-        if (b)
-            out_[next_++] = b;
-        if (!b || full) {
-            out_[code_] = static_cast<std::uint8_t>(next_ - code_);
-            code_ = next_++;
+        if (b) {
+            *take() = b;
+            ++run_;
+        }
+        if (!b || run_ == 255) {
+            *code_ = run_;
+            code_ = take();
+            run_ = 1;
         }
         return Status::Ok;
     }
-    [[nodiscard]] constexpr Status write(Input bytes) noexcept {
-        for (auto b : bytes)
-            if (write(b) != Status::Ok)
-                break;
+    [[nodiscard]] constexpr Status write(Input src) noexcept {
+        if (state_ != Status::Ok)
+            return state_;
+        auto in = src.data();
+        auto len = src.size();
+        while (len) {
+            // The next literal may close a 254-byte run and need another code.
+            if (run_ == detail::runLimit) {
+                if (write(*in++) != Status::Ok)
+                    return state_;
+                --len;
+                continue;
+            }
+            if (left_ < 2)
+                return state_ = Status::NoSpace;
+            selectSpan();
+            auto second = out_.second().size();
+            auto n = left_ > second ? left_ - second : left_;
+            if (n >= left_)
+                n = left_ - 1; // reserve the delimiter
+            if (n > len)
+                n = len;
+            if (n > detail::runLimit - run_)
+                n = detail::runLimit - run_;
+            len -= n;
+            left_ -= n;
+            auto dst = next_;
+            next_ += n;
+            auto run = run_;
+            auto code = code_;
+            // Bounded by source, current physical span and remaining run length.
+            do {
+                auto b = *in++;
+                if (b) {
+                    *dst = b;
+                    ++run;
+                } else {
+                    *code = run;
+                    code = dst;
+                    run = 1;
+                }
+                ++dst;
+            } while (--n);
+            code_ = code;
+            run_ = run;
+        }
         return state_;
     }
-    constexpr FrameResult finish() noexcept {
+    template<class T>
+    [[nodiscard]] constexpr Status write(const mem::SplitSpan<T>& bytes) noexcept {
+        if (write(bytes.first()) == Status::Ok)
+            return write(bytes.second());
+        return state_;
+    }
+    [[nodiscard]] constexpr Result finish() noexcept {
         if (state_ == Status::NoSpace)
-            return {state_, {}};
+            return {state_, 0};
         if (state_ == Status::Ok) {
-            out_[code_] = static_cast<std::uint8_t>(next_ - code_);
-            out_[next_++] = 0;
+            *code_ = run_;
+            *take() = 0;
             state_ = Status::Finished;
         }
-        return {Status::Ok, Input(out_).first(next_)};
+        return {Status::Ok, out_.size() - left_};
     }
 };
 
@@ -221,6 +287,15 @@ public:
         }
         return {used, Status::NeedMore, {}};
     }
+    template<class T>
+    constexpr Event feed(const mem::SplitSpan<T>& input, Output dst) noexcept {
+        auto event = feed(input.first(), dst);
+        if (event.status != Status::NeedMore || input.contiguous())
+            return event;
+        auto next = feed(input.second(), dst);
+        next.consumed += event.consumed;
+        return next;
+    }
 };
 } // namespace detail
 
@@ -236,6 +311,10 @@ public:
     constexpr void reset() noexcept { state_.reset(); }
     constexpr void discardUntilDelimiter() noexcept { state_.discardUntilDelimiter(); }
     constexpr Event feed(Input chunk) noexcept { return state_.feed(chunk, data_); }
+    template<class T>
+    constexpr Event feed(const mem::SplitSpan<T>& chunk) noexcept {
+        return state_.feed(chunk, data_);
+    }
 };
 
 template<std::size_t MaxPayload>
@@ -247,5 +326,9 @@ public:
     constexpr void reset() noexcept { state_.reset(); }
     constexpr void discardUntilDelimiter() noexcept { state_.discardUntilDelimiter(); }
     constexpr Event feed(Input chunk) noexcept { return state_.feed(chunk, data_); }
+    template<class T>
+    constexpr Event feed(const mem::SplitSpan<T>& chunk) noexcept {
+        return state_.feed(chunk, data_);
+    }
 };
 } // namespace cobs

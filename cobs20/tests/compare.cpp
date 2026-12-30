@@ -41,7 +41,7 @@ extern "C" std::size_t sendFrame(const std::uint8_t* header, const std::uint8_t*
     for (unsigned i = 0; i < 4; ++i)
         if (tx.write(static_cast<std::uint8_t>(sum >> (8 * i))) != cobs::Status::Ok)
             return 0;
-    return tx.finish().value.size();
+    return tx.finish().value;
 #endif
 }
 cobs::Event receiveChunk(cobs::Input chunk) {
