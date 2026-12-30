@@ -10,6 +10,10 @@ and WB adapter together.
 - The Compact client can retry a rejected Write twice when the acknowledgement
   reports DataError, Receiving and the same offset. A backend failure that
   releases the owner is terminal. Begin and Activate remain single attempts.
+- ESP32 TinyUSB export refresh now signals a short no-medium interval
+  before unit attention. Windows had retained an old result across a
+  verify-only transfer. Reopen the read-only volume after a result change.
+  The CDC connection and exchange volume stay configured.
 - Root CMake host fixtures retain assertions in optimized builds, including
   file transfer and read-only FAT tests.
 - Since rc.1 the tree includes the USB CDC naming compatibility aliases,
