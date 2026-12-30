@@ -3,7 +3,7 @@
 #include <boot/single_slot.hpp>
 #include <mbedtls/sha256.h>
 extern "C" {
-extern uint8_t volume[192][512];
+const uint8_t* sector(unsigned);
 extern volatile bool frozen, dirty;
 }
 namespace inbox {
@@ -14,7 +14,7 @@ struct Cursor {
     io::ConstBytes take(size_t limit) {
         auto pos = offset % 512;
         auto n = std::min<size_t>(limit, 512 - pos);
-        auto p = volume[chain[offset / 512] + 5] + pos;
+        auto p = sector(chain[offset / 512] + 5) + pos;
         offset += n;
         return {p, n};
     }
@@ -24,12 +24,16 @@ inline unsigned le16(const uint8_t* p) {
 }
 template<class Manager>
 bool install(Manager& manager) {
-    auto fat = volume[1];
-    if (memcmp(fat, volume[2], 512))
+    auto b = sector(0);
+    if (le16(b + 11) != 512 || b[13] != 1 || le16(b + 14) != 1 || b[16] != 2 ||
+        le16(b + 17) != 64 || le16(b + 19) != 192 || le16(b + 22) != 1 || le16(b + 510) != 0xaa55)
+        return false;
+    auto fat = sector(1);
+    if (memcmp(fat, sector(2), 512))
         return false;
     const uint8_t* file = nullptr;
     for (unsigned i = 0; i < 64; i++) {
-        auto e = volume[3 + i / 16] + 32 * (i % 16);
+        auto e = sector(3 + i / 16) + 32 * (i % 16);
         if (!e[0])
             break;
         if ((e[11] & 0x18) || memcmp(e, "UPDATE  BIN", 11))
@@ -47,7 +51,7 @@ bool install(Manager& manager) {
     bool seen[187]{};
     auto c = le16(file + 26);
     for (unsigned i = 0; i < (length + 511) / 512; i++) {
-        if (c < 2 || c > 186 || seen[c])
+        if (c < 2 || c > 186 || seen[c] || !sector(c + 5))
             return false;
         seen[c] = true;
         chain[i] = c;

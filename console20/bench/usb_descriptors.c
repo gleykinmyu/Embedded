@@ -2,7 +2,7 @@
 #include "usbd_ctlreq.h"
 // ST CDC standalone demo identifiers for this isolated bench only
 #ifdef BENCH_MSC
-static uint8_t desc[] = {18,1,0,2,0,0,0,64,0x83,4,0x20,0x57,0,1,1,2,3,1};
+static uint8_t desc[] = {18,1,0,2,0xef,2,1,64,0x83,4,0x21,0x57,0,1,1,2,3,1};
 #else
 static uint8_t desc[] = {18, 1, 0, 2, 2, 2, 0, 64, 0x83, 4, 0x40, 0x57, 0, 1, 1, 2, 3, 1};
 #endif

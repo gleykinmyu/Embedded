@@ -47,8 +47,11 @@ try {
         $flags += "-DMSC_TEST_APP"
     } elseif ($Msc) {
         if ($Single -ne 'Loader') { throw 'MSC requires -Flash -Single Loader' }
-        $flags += @('-DBENCH_MSC', "-I$usb/Class/MSC/Inc")
-        $sources += @('single/disk.c', "$usb/Class/MSC/Src/usbd_msc.c",
+        $flags += @('-DBENCH_MSC','-DUSE_USBD_COMPOSITE','-DUSBD_COMPOSITE_USE_IAD=1','-DUSBD_CMPSIT_ACTIVATE_CDC=1',
+                    '-DUSBD_CMPSIT_ACTIVATE_MSC=1','-DUSBD_MAX_SUPPORTED_CLASS=2',
+                    '-DMSC_EPIN_ADDR=0x83','-DMSC_EPOUT_ADDR=3','-I../../time20/include',
+                    "-I$usb/Class/CompositeBuilder/Inc", "-I$usb/Class/MSC/Inc")
+        $sources += @('single/disk.c', "$usb/Class/CompositeBuilder/Src/usbd_composite_builder.c", "$usb/Class/MSC/Src/usbd_msc.c",
             "$usb/Class/MSC/Src/usbd_msc_bot.c", "$usb/Class/MSC/Src/usbd_msc_scsi.c",
             "$usb/Class/MSC/Src/usbd_msc_data.c")
     }
@@ -108,6 +111,7 @@ try {
     }
     $image = [IO.File]::ReadAllBytes((Resolve-Path "$out/bench.bin").Path)
     $base = if ($Single -eq "App") { 0x08020000 } elseif ($Flash) { 0x08000000 } elseif ($RamTrial) { 0x20010000 } else { 0x20000000 }
+    if ($Msc -and $Single -eq 'App' -and $image.Length -gt 768KB) { throw 'Application overlaps staging sector 11' }
     $offset = $symbols.vectors - $base
     $withUart = $Single -eq "Loader"
     if ($symbols.Count -ne (5 + [int]$withUart) -or $offset -lt 0 -or ($offset % 512) -or

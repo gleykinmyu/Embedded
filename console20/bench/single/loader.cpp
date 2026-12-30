@@ -9,6 +9,8 @@
 #include "key.h"
 #ifdef BENCH_MSC
 #include "inbox.hpp"
+#include <io/exchange_disk.hpp>
+#include <new>
 #endif
 void operator delete(void*) noexcept {
     __builtin_trap();
@@ -68,7 +70,35 @@ class Flash {
     }
 
 public:
-    static constexpr unsigned base = 0x08020000, capacity = 896 * 1024, board = 407;
+    static constexpr unsigned base = 0x08020000, board = 407;
+#ifdef BENCH_MSC
+    static constexpr unsigned capacity = 768 * 1024;
+    struct Staging {
+        static constexpr unsigned start = base + capacity, slots = 255;
+        static uint32_t now() { return HAL_GetTick(); }
+        static const uint8_t* at(unsigned i) {
+            return reinterpret_cast<const uint8_t*>(start + 512 * (i + 1));
+        }
+        static bool prepare(unsigned) {
+            const auto manifest = reinterpret_cast<const uint32_t*>(0x08010000);
+            if (manifest[0] == 0x31544f42 && manifest[3] > capacity)
+                return false;
+            const auto first = reinterpret_cast<const uint32_t*>(start);
+            constexpr uint32_t marker = 0x434d5346;
+            if (*first == marker && !erase(11, 1))
+                return false;
+            for (unsigned i = 0; i < 32768; i++)
+                if (first[i] != 0xffffffffu)
+                    return false;
+            return program(start, 512, 0, {reinterpret_cast<const uint8_t*>(&marker), 4});
+        }
+        static bool put(unsigned i, ConstBytes b) {
+            return program(start, 131072, (i + 1) * 512, b);
+        }
+    };
+#else
+    static constexpr unsigned capacity = 896 * 1024;
+#endif
     bool eraseMetadata() { return erase(4, 1); }
     bool eraseImage(size_t n) { return n && n <= capacity && erase(5, (n + 131071) / 131072); }
     bool writeImage(size_t off, ConstBytes b) { return program(base, capacity, off, b); }
@@ -85,6 +115,29 @@ public:
         return boot::word(b, 0) == 0x20020000 && (pc & 1) && pc >= base + 8 && pc - base < b.size();
     }
 };
+#ifdef BENCH_MSC
+using Disk = io::block::ExchangeDisk<Flash::Staging>;
+alignas(Disk) uint8_t diskSpace[sizeof(Disk)];
+Disk* disk;
+// Only the atomic owner query is used from the MSC interrupt.
+boot::UpdateManager<>* owner;
+extern "C" bool updating() {
+    return owner && owner->busy();
+}
+extern "C" int disk_start() {
+    disk = new (diskSpace) Disk{};
+    return disk->initialize(5000) == io::Status::Ok ? 0 : -1;
+}
+extern "C" int disk_read(uint32_t a, uint8_t* p, unsigned n) {
+    return disk->read(a, {p, n * 512}, 0) == io::Status::Ok ? 0 : -1;
+}
+extern "C" int disk_write(uint32_t a, const uint8_t* p, unsigned n) {
+    return disk->write(a, {p, n * 512}, 100) == io::Status::Ok ? 0 : -1;
+}
+extern "C" const uint8_t* sector(unsigned a) {
+    return disk->sector(a);
+}
+#endif
 using Uart = serial::BufferedPort<serial::Stm32F4, 256, 32>;
 Uart* uart;
 void startUart(Uart& port) {
@@ -138,29 +191,16 @@ extern "C" void run() {
     Auth auth;
     boot::SingleSlot slot(flash, auth);
     boot::UpdateManager<> manager(slot);
-#ifndef BENCH_MSC
-    stm32f4::UsbCdcStream usb;
+#ifdef BENCH_MSC
+    NVIC_DisableIRQ(OTG_FS_IRQn);
+    owner = &manager;
+    NVIC_EnableIRQ(OTG_FS_IRQn);
 #endif
+    stm32f4::UsbCdcStream usb;
     serial::Stm32F4 hardware(*USART1, 48000000);
     Uart port(hardware);
     startUart(port);
     const auto start = HAL_GetTick();
-#ifdef BENCH_MSC
-    for (;;) {
-        (void)stm32f4_cdc_take_notification();
-        stm32f4_cdc_service();
-        if (frozen) {
-            NVIC_DisableIRQ(OTG_FS_IRQn);
-            if (inbox::install(manager) || slot.bootable())
-                launch();
-            NVIC_SystemReset();
-        }
-        if (!dirty && HAL_GetTick() - start >= 60000 && slot.bootable())
-            launch();
-        uart_wake = false;
-        bench_wait();
-    }
-#else
     boot::CompactChannel<> cdc(manager, 1, usb);
     boot::CompactChannel<> vcp(manager, 2, port);
     bool autoBoot = true; // Verify once at the deadline, immediately before handoff.
@@ -170,7 +210,20 @@ extern "C" void run() {
         bool recovering = stm32f4_cdc_service();
         if (usb.updateSession())
             cdc.reset();
-        if (autoBoot && HAL_GetTick() - start >= 5000 && !cdc.busy() && !vcp.busy()) {
+#ifdef BENCH_MSC
+        if (frozen && !manager.busy()) {
+            NVIC_DisableIRQ(OTG_FS_IRQn);
+            if (inbox::install(manager) || slot.bootable())
+                launch();
+            NVIC_SystemReset();
+        }
+        if (dirty)
+            autoBoot = false;
+        constexpr unsigned window = 60000;
+#else
+        constexpr unsigned window = 5000;
+#endif
+        if (autoBoot && HAL_GetTick() - start >= window && !cdc.busy() && !vcp.busy()) {
             autoBoot = false;
             if (slot.bootable())
                 launch();
@@ -196,5 +249,4 @@ extern "C" void run() {
         if (!work)
             bench_wait();
     }
-#endif
 }

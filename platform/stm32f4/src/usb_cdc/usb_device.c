@@ -4,6 +4,8 @@
 
 #ifdef BENCH_MSC
 #include "usbd_msc.h"
+#include "usbd_composite_builder.h"
+static uint8_t cdc_eps[] = {0x81, 1, 0x82}, msc_eps[] = {0x83, 3};
 extern USBD_StorageTypeDef storage_ops;
 void format_inbox(void);
 void check_eject(USBD_HandleTypeDef*);
@@ -28,7 +30,7 @@ void HAL_PCD_DataOutStageCallback(PCD_HandleTypeDef* h, uint8_t ep) {
 }
 void HAL_PCD_DataInStageCallback(PCD_HandleTypeDef* h, uint8_t ep) {
 #ifdef BENCH_MSC
-    if (ep == 1) check_eject(&stm32f4_cdc_device);
+    if (ep == 3) check_eject(&stm32f4_cdc_device);
 #endif
     USBD_LL_DataInStage(&stm32f4_cdc_device, ep, h->IN_ep[ep].xfer_buff);
 }
@@ -59,8 +61,13 @@ USBD_StatusTypeDef USBD_LL_Init(USBD_HandleTypeDef* d) {
     pcd.Init.vbus_sensing_enable = DISABLE;
     // 320 FIFO words total on FS.
     if (HAL_PCD_Init(&pcd) != HAL_OK || HAL_PCDEx_SetRxFiFo(&pcd, 128) != HAL_OK ||
+#ifdef BENCH_MSC
+        HAL_PCDEx_SetTxFiFo(&pcd, 0, 48) != HAL_OK || HAL_PCDEx_SetTxFiFo(&pcd, 1, 64) != HAL_OK ||
+        HAL_PCDEx_SetTxFiFo(&pcd, 2, 16) != HAL_OK || HAL_PCDEx_SetTxFiFo(&pcd, 3, 64) != HAL_OK)
+#else
         HAL_PCDEx_SetTxFiFo(&pcd, 0, 64) != HAL_OK || HAL_PCDEx_SetTxFiFo(&pcd, 1, 96) != HAL_OK ||
         HAL_PCDEx_SetTxFiFo(&pcd, 2, 32) != HAL_OK)
+#endif
         return checked(HAL_ERROR);
     return USBD_OK;
 }
@@ -112,8 +119,10 @@ static void usb_start(void) {
     if (USBD_Init(&stm32f4_cdc_device, &stm32f4_cdc_descriptors, 0) != USBD_OK ||
         stm32f4_cdc_status() == CDC_ERROR ||
 #ifdef BENCH_MSC
-        USBD_RegisterClass(&stm32f4_cdc_device, &USBD_MSC) != USBD_OK ||
+        USBD_CDC_RegisterInterface(&stm32f4_cdc_device, &stm32f4_cdc_interface) != USBD_OK ||
+        USBD_RegisterClassComposite(&stm32f4_cdc_device,&USBD_CDC,CLASS_TYPE_CDC,cdc_eps) != USBD_OK ||
         USBD_MSC_RegisterStorage(&stm32f4_cdc_device, &storage_ops) != USBD_OK ||
+        USBD_RegisterClassComposite(&stm32f4_cdc_device,&USBD_MSC,CLASS_TYPE_MSC,msc_eps) != USBD_OK ||
 #else
         USBD_RegisterClass(&stm32f4_cdc_device, &USBD_CDC) != USBD_OK ||
         USBD_CDC_RegisterInterface(&stm32f4_cdc_device, &stm32f4_cdc_interface) != USBD_OK ||
