@@ -59,7 +59,7 @@ bool verified() {
 }
 
 extern "C" void run() {
-    stm32f4::CdcStream usb;
+    stm32f4::UsbCdcStream usb;
     size_t used = 0;
     uint32_t last = 0;
     const char* reply = nullptr;

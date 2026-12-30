@@ -3,8 +3,8 @@
 #include <array>
 #include <type_traits>
 
-static_assert(std::is_final_v<stm32f4::CdcStream>);
-static_assert(!std::is_copy_constructible_v<stm32f4::CdcStream>);
+static_assert(std::is_final_v<stm32f4::UsbCdcStream>);
+static_assert(!std::is_copy_constructible_v<stm32f4::UsbCdcStream>);
 static uint32_t now;
 extern "C" uint32_t HAL_GetTick(void) {
     return now;
@@ -67,3 +67,5 @@ int main() {
     assert(!stm32f4_cdc_service() && fake_resets == 1 && enabled);
     assert(port.sync() == Status::NotOpen);
 }
+
+static_assert(std::is_same_v<stm32f4::CdcStream, stm32f4::UsbCdcStream>);

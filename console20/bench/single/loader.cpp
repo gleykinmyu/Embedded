@@ -135,7 +135,7 @@ extern "C" void run() {
     Auth auth;
     boot::SingleSlot slot(flash, auth);
     boot::UpdateManager<> manager(slot);
-    stm32f4::CdcStream usb;
+    stm32f4::UsbCdcStream usb;
     serial::Stm32F4 hardware(*USART1, 48000000);
     Uart port(hardware);
     startUart(port);

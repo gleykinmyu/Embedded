@@ -4,7 +4,7 @@
 #include <stm32f4/usb_cdc.hpp>
 
 // Drain the current response before consuming another command.
-inline bool consoleReady(const stm32f4::CdcStream& stream,
+inline bool consoleReady(const stm32f4::UsbCdcStream& stream,
                          const demo::Terminal& terminal) noexcept {
     const auto state = stream.readiness();
     return state.writable && (state.readable || terminal.outputPending());
@@ -13,7 +13,7 @@ inline bool consoleReady(const stm32f4::CdcStream& stream,
 // One foreground pass per wakeup. Never parse or format in the IRQ.
 class BenchService {
     demo::Terminal terminal{demo::pums};
-    stm32f4::CdcStream stream;
+    stm32f4::UsbCdcStream stream;
     demo::Snapshot copy{};
     bool recovering{}, retry{};
 

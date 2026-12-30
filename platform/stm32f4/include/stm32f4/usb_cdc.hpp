@@ -2,13 +2,13 @@
 #include <io/stream.hpp>
 #include <stm32f4/usb_cdc.h>
 namespace stm32f4 {
-class CdcStream final : public io::IByteStream {
+class UsbCdcStream final : public io::IByteStream {
     std::uint32_t session{};
 
 public:
-    CdcStream() = default;
-    CdcStream(const CdcStream&) = delete;
-    CdcStream& operator=(const CdcStream&) = delete;
+    UsbCdcStream() = default;
+    UsbCdcStream(const UsbCdcStream&) = delete;
+    UsbCdcStream& operator=(const UsbCdcStream&) = delete;
     // Bind at a protocol boundary. Discard buffered protocol state on change.
     bool updateSession() noexcept;
     io::Result<std::size_t> read(io::Bytes bytes) noexcept override;
@@ -19,4 +19,5 @@ public:
     };
     [[nodiscard]] Readiness readiness() const noexcept;
 };
+using CdcStream = UsbCdcStream;
 }

@@ -1,6 +1,10 @@
 # STM32F4 USB FS CDC ACM
 
-[stm32f4::CdcStream](include/stm32f4/usb_cdc.hpp) implements `io::IByteStream`. This driver owns one OTG_FS device, one CDC class and the Cube LL and PCD callbacks. Use one stream object and one foreground owner. No task, console, allocator, DMA or scheduler is required. The integration targets STM32F407 and STM32CubeF4 1.28.3. VBUS sensing is disabled.
+Use `<stm32f4/usb_cdc.hpp>` and `stm32f4::UsbCdcStream` for new code.
+`stm32f4::CdcStream` remains an alias for source compatibility. Rebuild
+C++ consumers together with the driver.
+
+[stm32f4::UsbCdcStream](include/stm32f4/usb_cdc.hpp) implements `io::IByteStream`. This driver owns one OTG_FS device, one CDC class and the Cube LL and PCD callbacks. Use one stream object and one foreground owner. No task, console, allocator, DMA or scheduler is required. The integration targets STM32F407 and STM32CubeF4 1.28.3. VBUS sensing is disabled.
 
 ## Build
 
@@ -31,7 +35,7 @@ Set USB to the Cube STM32_USB_Device_Library directory. Export Core/Inc and Clas
 
 extern "C" void OTG_FS_IRQHandler() { stm32f4_cdc_irq(); }
 
-void step(stm32f4::CdcStream& usb) {
+void step(stm32f4::UsbCdcStream& usb) {
     if (stm32f4_cdc_service())
         return; // Call again on subsequent ticks during the 300 ms detach.
     if (usb.updateSession())
