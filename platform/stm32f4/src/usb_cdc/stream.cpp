@@ -25,7 +25,7 @@ static Result transfer(std::size_t count, bool complete) noexcept {
 }
 // Bind only at a poll boundary. A close and reopen during formatting
 // must never route the old response into the new session.
-bool CdcStream::updateSession() noexcept {
+bool UsbCdcStream::updateSession() noexcept {
     Guard lock;
     const auto current = stm32f4_cdc_epoch();
     if (session == current)
@@ -33,7 +33,7 @@ bool CdcStream::updateSession() noexcept {
     session = current;
     return true;
 }
-Result CdcStream::read(io::Bytes bytes) noexcept {
+Result UsbCdcStream::read(io::Bytes bytes) noexcept {
     if (bytes.empty())
         return {Status::Ok, 0};
     Guard lock;
@@ -42,7 +42,7 @@ Result CdcStream::read(io::Bytes bytes) noexcept {
     const auto count = stm32f4_cdc_read(bytes.data(), bytes.size());
     return transfer(count, count != 0);
 }
-Result CdcStream::write(io::ConstBytes bytes) noexcept {
+Result UsbCdcStream::write(io::ConstBytes bytes) noexcept {
     if (bytes.empty())
         return {Status::Ok, 0};
     Guard lock;
@@ -51,7 +51,7 @@ Result CdcStream::write(io::ConstBytes bytes) noexcept {
     const auto count = stm32f4_cdc_write(bytes.data(), bytes.size());
     return transfer(count, count == bytes.size());
 }
-Status CdcStream::sync() noexcept {
+Status UsbCdcStream::sync() noexcept {
     Guard lock;
     if (stm32f4_cdc_status() == CDC_ERROR)
         return Status::IoError;
@@ -59,7 +59,7 @@ Status CdcStream::sync() noexcept {
         return Status::NotOpen;
     return transfer(0, stm32f4_cdc_status() == CDC_READY).status;
 }
-CdcStream::Readiness CdcStream::readiness() const noexcept {
+UsbCdcStream::Readiness UsbCdcStream::readiness() const noexcept {
     Guard lock;
     const auto state = stm32f4_cdc_status();
     if (session != stm32f4_cdc_epoch() || state == CDC_ERROR || state == CDC_OFFLINE)
