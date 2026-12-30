@@ -1,4 +1,5 @@
 #include "bench.h"
+#include "sleep.h"
 #include "stm32f4xx.h"
 static volatile uint32_t ticks;
 #ifdef CDC_HOST_TEST
@@ -28,11 +29,6 @@ void bench_poll_count(void) {
 #ifdef SINGLE_LOADER
 volatile bool uart_wake;
 #endif
-#if defined(SINGLE_LOADER) && defined(BENCH_MSC)
-// Keep WFI isolated. GCC 14.3 LTO inlining reproduced a post-WFI
-// HardFault on the F407 composite loader. Root cause remains open.
-__attribute__((noinline))
-#endif
 void bench_wait(void) {
     // An enabled IRQ becoming pending under PRIMASK wakes WFI. Its handler
     // runs on restore. Never clear the notification in the sleep path.
@@ -47,7 +43,7 @@ void bench_wait(void) {
     if (!stm32f4_cdc_pending()) {
         uint32_t before = TIM2->CNT;
         __DSB();
-        __WFI();
+        bench_wfi();
         __ISB();
         bench_metrics.sleep_us += TIM2->CNT - before;
     }

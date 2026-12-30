@@ -27,7 +27,36 @@ event permits further transfers until restart. Unplugging is not ejecting.
   reserves a 768 KiB application region. Never use this layout on a board
   with data in the scratch area. See console20/bench/single/composite_test.py.
 
-The GCC 14.3 LTO loader showed a reproducible HardFault at the TIM2 read
-following WFI when bench_wait was inlined. Keeping it out of line passed
-five reset and concurrent I/O cycles. Retest after toolchain or layout
-changes. The fault mechanism remains unresolved.
+## Sleep during SWD debugging
+
+See [ST ES0182, section 2.2.5](https://www.st.com/resource/en/errata_sheet/dm00037591.pdf#page=10).
+With debug sleep or stop enabled, disabled prefetch, nonzero Flash wait
+states and a word-aligned WFI/WFE, wakeup may execute unintended instructions.
+The bench uses [bench_wfi](../../console20/bench/sleep.h) for both the idle
+loop and startup error paths. Keep the three NOPs in the same assembly
+statement. The Flash build checks the linked instructions and binary bytes.
+Apply this workaround in application sleep code when integrating the driver.
+
+On F407 with GCC 14.3 LTO the original WFI was at 0x08005EA4. With
+FLASH_ACR=3 and DBGMCU_CR=7 the fault frame showed PC=0x08005EAC,
+CFSR=0x8200 and BFAR=0x41C10824. The TIM2 counter load used a corrupted
+base register. The same image with DBGMCU_CR=0 resumed normally.
+The fixed image retains the WFI address and works with DBGMCU_CR=7.
+
+For an extended Windows test, pass --seconds 600 to composite_test.py
+with a freshly enumerated F407UPDATE volume. The test writes test data,
+compares uncached 4 KiB reads while validating CDC replies, and copies
+the package at the end. Eject separately to request installation.
+
+### F407 regression run
+
+GCC 14.3, LTO enabled, 33,536-byte SingleSlot composite loader,
+DBGMCU_CR=7. The 600-second read phase used 128,483 uncached reads of
+4 KiB each. CDC validated 1,841,756 replies during file operations
+(maximum observed host round trip 14.02 ms). A concurrent five-minute
+USART1 run validated 113,260 Compact status replies. At the final SWD
+sample CFSR and HFSR were zero. Disk eject installed the test application.
+
+Ten further resets with debug sleep enabled passed the disk and CDC test
+with --seconds 2 per reset. Eject during an active CDC installation left
+ownership with CDC and the installation completed.

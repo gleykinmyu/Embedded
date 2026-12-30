@@ -114,6 +114,21 @@ try {
     $image = [IO.File]::ReadAllBytes((Resolve-Path "$out/bench.bin").Path)
     $base = if ($Single -eq "App") { 0x08020000 } elseif ($Flash) { 0x08000000 } elseif ($RamTrial) { 0x20010000 } else { 0x20000000 }
     if ($Msc -and $Single -eq 'App' -and $image.Length -gt 768KB) { throw 'Application overlaps staging sector 11' }
+    if ($Flash) {
+        # Inspect actual instructions, not literal pools or data resembling WFI.
+        $waits = & "$Bin/arm-none-eabi-objdump" -d "$out/bench.elf" |
+            Select-String '^\s*([0-9a-fA-F]+):\s+bf[23]0\s+wf[ie]\b'
+        if (!$waits) { throw 'No sleep instruction found in Flash image' }
+        foreach ($wait in $waits) {
+            $address = [Convert]::ToUInt32($wait.Matches[0].Groups[1].Value, 16)
+            foreach ($delta in 2,4,6) {
+                if ([BitConverter]::ToUInt16($image, $address - $base + $delta) -ne 0xbf00) {
+                    throw ('ES0182: missing NOP after sleep at 0x{0:X8}' -f $address)
+                }
+            }
+        }
+        "PASS ES0182, checked $(@($waits).Count) sleep sites"
+    }
     $offset = $symbols.vectors - $base
     $withUart = $Single -eq "Loader"
     if ($symbols.Count -ne (5 + [int]$withUart) -or $offset -lt 0 -or ($offset % 512) -or
