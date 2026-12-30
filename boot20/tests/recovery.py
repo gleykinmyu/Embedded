@@ -62,11 +62,30 @@ class Recovery(unittest.TestCase):
         wire = Wire.__new__(Wire)
         wire.address, wire.id, wire.path, wire.topic, wire.frame_timeout = 17, 0, 'test', 'test', 3
         wire.client, wire.inbox = Mock(), Mock()
+        wire.ready = Mock()
+        wire.client.publish.return_value.rc = 0
         wire.inbox.get.return_value = b'{"id":0}'
         with patch('boot20.wb_rtu.time.monotonic', side_effect=[0, 1, 4]):
             with self.assertRaises(TimeoutError):
                 wire.read(8100, 1)
         wire.inbox.get.assert_called_once_with(timeout=3)
+
+    def test_wb_reconnect(self):
+        import threading
+        from unittest.mock import Mock
+        from boot20.wb_rtu import Wire
+        w = Wire.__new__(Wire)
+        w.ready, w.topic, client = threading.Event(), "rpc", Mock()
+        ok, denied = Mock(is_failure=False), Mock(is_failure=True)
+        for i in range(2):
+            w._connected(client, None, None, ok, None)
+            self.assertFalse(w.ready.is_set())
+            w._subscribed(client, None, i, [denied], None)
+            self.assertFalse(w.ready.is_set())
+            w._subscribed(client, None, i, [ok], None)
+            self.assertTrue(w.ready.is_set())
+        self.assertEqual(client.subscribe.call_count, 2)
+        client.subscribe.assert_called_with("rpc/reply")
 
     def test_serial_diagnostics(self):
         from boot20.serial_port import SerialPort
@@ -81,6 +100,21 @@ class Recovery(unittest.TestCase):
         self.assertEqual(log, b"ESP-ROM:abc\nrst:0x1\n")
 
     sample = bytes(range(256)) * 10
+
+    def test_write_crc_retry(self):
+        from unittest.mock import Mock
+        for offset, state, attempts in ((32,1,3),(31,1,1),(32,0,1),(32,2,1)):
+            port = Mock()
+            port.write.return_value = 10
+            port.read.return_value = frame(131,offset,bytes((6,state)))
+            with self.assertRaises(IOError):
+                Client(port).exchange(3,33,32,b'x')
+            self.assertEqual(port.write.call_count,attempts)
+        port = Mock()
+        port.write.return_value = 10
+        port.read.side_effect = [frame(131,32,bytes((6,1))),frame(131,33,bytes((0,1)))]
+        self.assertEqual(Client(port).exchange(3,33,32,b'x')[:2], (33,1))
+        self.assertEqual(port.write.call_args_list[0],port.write.call_args_list[1])
 
     def test_restart(self):
         import zlib

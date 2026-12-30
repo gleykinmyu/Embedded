@@ -92,6 +92,11 @@ class Client:
                 raise BlockingIOError('another update session owns the device')
             if cmd == 3 and reply[7] == 5 and reply[8] == 0 and actual == 0:
                 raise SessionLost(offset)
+            # Bad wire CRC leaves the manager receiving at the same offset.
+            # Backend DataError tears the session down and must never be retried.
+            if (cmd == 3 and reply[7:9] == bytes((6, 1)) and actual == offset
+                    and attempt < 2):
+                continue
             if reply[7]:
                 raise IOError(('device status', cmd, reply[7]))
             if reply[8] > 3 or reply[8] != _SUCCESS_STATE.get(cmd, reply[8]):
