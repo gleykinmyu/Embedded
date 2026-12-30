@@ -1,3 +1,4 @@
+#include <io/ram_disk.hpp>
 #include <stm32f4/usb_composite.hpp>
 #include "usbd_msc.h"
 #include <cassert>
@@ -85,8 +86,22 @@ int main(int argc, char**) {
     Disk second;
     Usb logs(second);
     assert(usb.start(&usb) == Status::InvalidArgument);
-    assert(usb.start(&logs) == Status::Ok && storage.maxLun() == 1);
-    assert(storage.ready(2) != 0 && storage.ready(255) != 0);
+    uint8_t memory[1024]{};
+    RamDisk ram(memory);
+    Usb tmp(ram);
+    assert(usb.start(&logs, &logs) == Status::InvalidArgument);
+    assert(usb.start(&logs, &tmp) == Status::NotReady);
+    assert(ram.initialize(0) == Status::Ok);
+    assert(usb.start(&logs, &tmp) == Status::Ok && storage.maxLun() == 2);
+    uint8_t test[512]{42};
+    assert(storage.write(2, test, 1, 1) == 0 && memory[512] == 42);
+    test[0] = 0;
+    assert(storage.read(2, test, 1, 1) == 0 && test[0] == 42);
+    assert(storage.write(2, test, 2, 1) != 0);
+    assert(ram.read(UINT32_MAX, test, 0) == Status::OutOfRange);
+    assert(ram.write(0, {test, 511}, 0) == Status::InvalidArgument);
+
+    assert(storage.ready(3) != 0 && storage.ready(255) != 0);
     uint8_t data[1024]{};
     assert(storage.ready(0) == 0 && storage.protectedMedia(0));
     assert(storage.write(0, data, 0, 1) != 0 && !disk.writes && !usb.dirty());
@@ -101,6 +116,10 @@ int main(int argc, char**) {
     bot.cbw.CB[4] = 2;
     stm32f4_msc_in_complete(&controller);
     assert(usb.event() == Usb::Event::Ejected);
+    assert(storage.ready(2) == 0);
+    bot.cbw.bLUN = 2;
+    stm32f4_msc_in_complete(&controller);
+    assert(storage.ready(2) != 0 && storage.ready(1) == 0);
     assert(storage.write(1, data, 0, 2) == 0 && second.writes == 1 && logs.dirty() && !usb.dirty());
     assert(storage.read(0, data, 6, 2) != 0 && disk.reads == 1);
 }

@@ -31,7 +31,11 @@ static void configureSdio(SD_HandleTypeDef& sd) {
     HAL_GPIO_Init(GPIOC, &pin);
     sd.Instance = SDIO;
     sd.Init.BusWide = SDIO_BUS_WIDE_1B;
-    sd.Init.ClockDiv = 2; // 12 MHz, polling
+#ifdef BENCH_RAM_DISK
+    sd.Init.ClockDiv = 6; // 6 MHz, single data line
+#else
+    sd.Init.ClockDiv = 2; // 12 MHz
+#endif
 }
 #endif
 // Freestanding image: virtual destructors reference both delete forms.
@@ -51,6 +55,9 @@ constexpr auto identity = "F407 RAM bench synthetic v3.2";
 
 #ifdef BENCH_NOR
 #include "nor_board.hpp"
+#ifdef BENCH_RAM_DISK
+#include "ram_volume.hpp"
+#endif
 #endif
 extern "C" void run() {
 #ifdef BENCH_NOR
@@ -68,11 +75,22 @@ extern "C" void run() {
     alignas(16) static uint8_t workspace[512];
 #endif
     Dma dma(workspace, Dma::Wait::create<&waitDma>(), Dma::Notify::create<&notifyDma>());
+#ifdef BENCH_RAM_DISK
+    stm32f4::sd::Device disk(sd, stm32f4::sd::WidthPolicy::Configured, dma);
+#else
     stm32f4::sd::Device disk(sd, stm32f4::sd::WidthPolicy::Automatic, dma);
+#endif
 #else
     stm32f4::sd::Device disk(sd, stm32f4::sd::WidthPolicy::Automatic);
 #endif
-    const auto status = disk.initialize(3000);
+    auto status = disk.initialize(3000);
+#ifdef BENCH_RAM_DISK
+    if (status != io::Status::Ok) {
+        disk.deinitialize();
+        HAL_Delay(50);
+        status = disk.initialize(3000);
+    }
+#endif
     sd_probe[0] = 1 + static_cast<uint32_t>(status);
     sd_probe[1] = disk.lastFailure().halError;
     sd_probe[2] = disk.lastFailure().flags;
@@ -94,16 +112,57 @@ extern "C" void run() {
     struct Backend {
         Dma& dma;
         stm32f4::sd::Device& disk;
+#ifdef BENCH_RAM_DISK
+        SD_HandleTypeDef& card;
+        uint32_t address{};
+        io::Bytes data{};
+        bool retry{};
+        bool recover() {
+            retry = false;
+            auto count = card.SdCard.LogBlockNbr;
+            uint32_t cid[4];
+            memcpy(cid, card.CID, sizeof cid);
+            disk.deinitialize();
+            if (disk.initialize(1000) != io::Status::Ok)
+                return false;
+            if (count != card.SdCard.LogBlockNbr || memcmp(cid, card.CID, sizeof cid)) {
+                disk.deinitialize();
+                return false;
+            }
+            return dma.begin(disk, false, address, data, 500) == io::Status::Ok;
+        }
+    } backend{dma, disk, sd};
+#else
     } backend{dma, disk};
+#endif
     Usb composite(
         disk, access,
         Usb::Async{&backend,
                    [](void* context, bool write, uint32_t address, io::Bytes data) noexcept {
                        auto& b = *static_cast<Backend*>(context);
+#ifdef BENCH_RAM_DISK
+                       b.retry = !write;
+                       b.address = address;
+                       b.data = data;
+                       auto result = b.dma.begin(b.disk, write, address, data, 500);
+                       if (result != io::Status::Ok && b.retry &&
+                           b.disk.state() == io::block::State::Fault && b.recover())
+                           return io::Status::Ok;
+                       return result;
+#else
                        return b.dma.begin(b.disk, write, address, data, 250);
+#endif
                    },
                    [](void* context, bool discard) noexcept {
-                       return static_cast<Backend*>(context)->dma.poll(discard);
+                       auto& b = *static_cast<Backend*>(context);
+                       auto result = b.dma.poll(discard);
+#ifdef BENCH_RAM_DISK
+                       if (!discard && b.retry && result != io::Status::WouldBlock &&
+                           result != io::Status::Ok && b.disk.state() == io::block::State::Fault &&
+                           b.recover())
+                           return io::Status::WouldBlock;
+#endif
+                       return result;
                    }});
 #else
     Usb composite(disk, access);
@@ -112,9 +171,20 @@ extern "C" void run() {
     const bool mounted = status == io::Status::Ok;
 #ifdef BENCH_NOR
     Usb logs(nor.disk, access);
+#ifdef BENCH_RAM_DISK
+    auto ram = makeRamVolume();
+    if (ram.initialize(0) != io::Status::Ok)
+        __builtin_trap();
+    Usb temp(ram, access);
+    const bool started =
+        (mounted     ? (logsReady ? composite.start(&logs, &temp) : composite.start(&temp))
+         : logsReady ? logs.start(&temp)
+                     : temp.start()) == io::Status::Ok;
+#else
     const bool started = mounted ? composite.start(logsReady ? &logs : nullptr) == io::Status::Ok
                          : logsReady ? logs.start() == io::Status::Ok
                                      : stm32f4_cdc_start();
+#endif
 #else
     const bool started = mounted ? composite.start() == io::Status::Ok : stm32f4_cdc_start();
 #endif

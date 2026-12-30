@@ -11,7 +11,7 @@ stm32f4::UsbComposite::start() once. Keep the disk, composite instance and
 optional gate context alive throughout USB operation. Use UsbCdcStream
 as io::IByteStream and service USB recovery as in the CDC example.
 
-start() exposes one LUN. start(&second) exposes two independent block devices. Composite OTG_FS IRQ masks its own line and signals
+start() exposes one LUN. start(&second, &third) exposes three independent block devices. The last two arguments are optional. Composite OTG_FS IRQ masks its own line and signals
 the foreground. Call stm32f4_cdc_service() after consuming every USB
 notification and while recovering, even when the serial port is closed.
 The foreground dispatches one HAL IRQ pass and re-enables the line.
@@ -208,3 +208,19 @@ Unbuffered reads measured 696 and 218 KiB/s. CDC peak reached 125 ms
 during verification and cleanup. Windows read-only CHKDSK passed on NOR.
 SD had one lost 32 KiB chain with no pre-test baseline. Repeat on a
 known-clean card before drawing filesystem integrity conclusions.
+
+## F407VG three-drive profile
+
+Build console20/bench/build.ps1 -Flash -RamDisk -SdWrite -Etl <absolute-include-directory>.
+Use MSC_BOT_MAX_LUN=3 consistently across all Cube and application files.
+The bench exports available devices in SD, NOR, RAM order. Identify media
+by their volume labels and geometry since missing devices shift LUNs.
+The RAM device borrows 80 KiB of SRAM. The board builds a fresh FAT12
+filesystem on reset, separately from the io::block::RamDisk driver.
+Always eject all mounted volumes before resetting. RAM files are temporary.
+
+This profile uses 6 MHz one-bit SDIO DMA with 512-byte requests. After
+a failed read the bench tries one restart and checks CID and sector count
+before resubmission. Discarded requests and writes are never replayed.
+A persistent failure requires a reset. The other profiles retain their
+existing SD bus width, packet size and error policy.

@@ -2,7 +2,7 @@
 #include "usbd_msc.h"
 
 namespace stm32f4 {
-static UsbComposite* volumes[2];
+static UsbComposite* volumes[3];
 io::Status UsbComposite::prepare() noexcept {
     using namespace io;
     if (bool(async_.begin) != bool(async_.poll))
@@ -15,22 +15,31 @@ io::Status UsbComposite::prepare() noexcept {
     blocks_ = layout.value.blockCount;
     return Status::Ok;
 }
-io::Status UsbComposite::start(UsbComposite* second) noexcept {
+io::Status UsbComposite::start(UsbComposite* second, UsbComposite* third) noexcept {
     using namespace io;
     if (volumes[0])
         return Status::AccessDenied;
     if (second && &second->disk_ == &disk_)
         return Status::InvalidArgument;
+    if (third && (!second || &third->disk_ == &disk_ || &third->disk_ == &second->disk_))
+        return Status::InvalidArgument;
+#if defined(MSC_BOT_MAX_LUN) && MSC_BOT_MAX_LUN < 3
+    if (third)
+        return Status::Unsupported;
+#endif
     auto status = prepare();
     if (status == Status::Ok && second)
         status = second->prepare();
+    if (status == Status::Ok && third)
+        status = third->prepare();
     if (status != Status::Ok)
         return status;
     volumes[0] = this;
     volumes[1] = second;
+    volumes[2] = third;
     if (stm32f4_cdc_start())
         return Status::Ok;
-    volumes[0] = volumes[1] = nullptr;
+    volumes[0] = volumes[1] = volumes[2] = nullptr;
     return Status::IoError;
 }
 
@@ -67,7 +76,7 @@ struct MscBridge {
         return 1;
     }
     static int8_t ready(uint8_t lun) {
-        if (state != State::Idle || lun >= 2 || !volumes[lun] ||
+        if (state != State::Idle || lun >= 3 || !volumes[lun] ||
             volumes[lun]->event() != UsbComposite::Event::Online)
             return -1;
         auto state = volumes[lun]->disk_.state();
@@ -109,7 +118,7 @@ struct MscBridge {
         device->dirty_ = true;
         return 0;
     }
-    static int8_t maxLun() { return volumes[1] ? 1 : 0; }
+    static int8_t maxLun() { return volumes[2] ? 2 : volumes[1] ? 1 : 0; }
     static void eject(uint8_t lun) {
         if (ready(lun))
             return;
@@ -138,8 +147,10 @@ int stm32f4_msc_poll(void) {
 static char inquiry[] = "\x00\x80\x02\x02\x1f\0\0\0"
                         "EmbeddedUSB Disk        0001"
                         "\x00\x80\x02\x02\x1f\0\0\0"
-                        "EmbeddedUSB Disk 2      0001";
-static_assert(sizeof(inquiry) == 73);
+                        "EmbeddedUSB Disk 2      0001"
+                        "\x00\x80\x02\x02\x1f\0\0\0"
+                        "EmbeddedUSB Disk 3      0001";
+static_assert(sizeof(inquiry) == 109);
 USBD_StorageTypeDef stm32f4_msc_storage = {
     MscBridge::ready, MscBridge::capacity, MscBridge::ready,  MscBridge::protectedMedia,
     MscBridge::read,  MscBridge::write,    MscBridge::maxLun, reinterpret_cast<int8_t*>(inquiry)};

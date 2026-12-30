@@ -4,7 +4,7 @@
 #include <atomic>
 
 namespace stm32f4 {
-// One FS controller, one CDC stream and up to two 512-byte LUNs. The caller
+// One FS controller, one CDC stream and up to three 512-byte LUNs. The caller
 // owns the initialized device and the gate for the USB stack's lifetime.
 // Call stm32f4_cdc_service() in foreground on every USB notification.
 // With async storage also service DMA notifications and the timeout tick.
@@ -32,7 +32,8 @@ public:
         : UsbComposite(disk, access) {
         async_ = backend;
     }
-    [[nodiscard]] io::Status start(UsbComposite* second = nullptr) noexcept;
+    [[nodiscard]] io::Status start(UsbComposite* second = nullptr,
+                                   UsbComposite* third = nullptr) noexcept;
     [[nodiscard]] Event event() const noexcept { return event_.load(); }
     [[nodiscard]] bool dirty() const noexcept { return dirty_.load(); }
 

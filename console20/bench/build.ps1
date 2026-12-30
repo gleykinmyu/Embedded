@@ -7,6 +7,7 @@ param(
     [switch]$SdAsync,
     [switch]$SdWrite,
     [switch]$SpiDisk,
+    [switch]$RamDisk,
     [switch]$ProvisionNor,
     [string]$Etl,
     [switch]$NoLto,
@@ -22,6 +23,10 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Push-Location $PSScriptRoot
 try {
+    if ($RamDisk) {
+        if (!$Flash) { throw 'RamDisk needs -Flash for the firmware' }
+        $SpiDisk = $true
+    }
     if ($ProvisionNor -and !($SpiDisk -and $SdWrite -and $Flash)) {
         throw 'ProvisionNor requires -Flash -SpiDisk -SdWrite'
     }
@@ -82,7 +87,9 @@ try {
         if ($SdWrite) { $flags += '-DBENCH_SD_WRITE' }
         if ($SdDma) {
             $flags += @('-DBENCH_SD_DMA', "-I$Etl")
-            if ($SdAsync) { $flags += @('-DBENCH_SD_ASYNC', '-DMSC_MEDIA_PACKET=4096') }
+            if ($RamDisk) {
+                $flags += @('-DBENCH_SD_ASYNC','-DBENCH_RAM_DISK','-DMSC_BOT_MAX_LUN=3','-DMSC_MEDIA_PACKET=512')
+            } elseif ($SdAsync) { $flags += @('-DBENCH_SD_ASYNC', '-DMSC_MEDIA_PACKET=4096') }
             $cpp += @('sd_dma_board.cpp', "$platform/src/sd_dma.cpp")
             $sources += "$hal/Src/stm32f4xx_hal_dma.c"
         }
