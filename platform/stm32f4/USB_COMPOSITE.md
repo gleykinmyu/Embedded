@@ -36,7 +36,7 @@ event permits further transfers until restart. Unplugging is not ejecting.
   reserves a 768 KiB application region. Never use this layout on a board
   with data in the scratch area. See console20/bench/single/composite_test.py.
 
-## Real microSD, read-only
+## Real microSD, read-only by default
 
 Build console20/bench/build.ps1 -Sd for RAM. This profile uses the existing
 stm32f4::sd::Device with polling at 12 MHz and automatic bus width selection.
@@ -61,6 +61,51 @@ verified 32,075 uncached reads of one 2,156-byte FAT file and 209,971 CDC
 replies with a maximum observed round trip of 4.79 ms. This exercises small
 reads, not sequential throughput or writes. CDC also responded after eject
 and with an injected initialization timeout.
+
+### DMA and writable bench
+
+The RAM-only -SdDma profile uses the existing sd::Dma adapter. Pass -Etl
+with the absolute ETL include directory. DMA2 stream 3 receives and stream 6
+transmits on channel 4. SDIO and both DMA IRQs run at the same priority.
+The adapter uses an aligned 512-byte SRAM buffer. Foreground waits with
+stm32f4_wfi until a completion IRQ or the next 1 ms tick. CPU measurements
+include both this wait and main loop sleep. USB dispatch remains synchronous,
+so a busy SD card can still delay CDC replies.
+
+Add -SdWrite to either -Sd or -SdDma only with a disposable or backed-up
+card. This exports the entire card writable to Windows, including partition
+and filesystem metadata. The firmware must not mount it locally. Eject the
+volume before resetting or swapping firmware. Both profiles expose a cpu
+console command with cumulative TIM2 microseconds, sleep microseconds, USB
+IRQ count and the DMA flag.
+
+Use console20/bench/single/sd_bench.py on Windows with pyserial. Supply the
+USB serial number and drive letter. The test checks the device identity,
+creates a unique 4 MiB file, flushes it, and compares unbuffered reads while
+sending info requests. Save the printed token. Eject, reconnect, then repeat
+with --verify TOKEN to verify the entire file again and remove only that
+test file. Use the same --mib value for both steps. An interrupted test
+may leave the file on the card.
+
+#### F407 SDIO comparison
+
+Medians of three 4 MiB sequential file transfers per profile on the same
+31,268,536,320-byte FAT32 card, 4-bit SDIO at 12 MHz, 96 MHz core, LTO.
+The host issued approximately 49 info requests/s and used unbuffered
+64 KiB operations. Write timing includes flushing. TIM2 activity is
+100 * (1 - sleep delta / elapsed delta) with WFI overhead counted as sleep.
+Each file was compared immediately and again by the other profile after
+eject and re-enumeration. Do not halt via SWD during SD transfers.
+
+| Operation | Polling KiB/s | DMA KiB/s | Polling active | DMA active |
+| --- | ---: | ---: | ---: | ---: |
+| Read | 563.4 | 552.6 | 44.30% | 19.48% |
+| Write | 269.3 | 266.1 | 76.32% | 72.18% |
+
+Maximum CDC round trip during writes was 43.50 ms with polling and 48.82 ms
+with DMA. The DMA buffer and setup increased static RAM by 716 bytes and
+the RAM image by 3,980 bytes. Completion still polls card readiness after
+data transfer. These results characterize this card and host only.
 
 ## Sleep during SWD debugging
 

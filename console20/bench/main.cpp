@@ -5,6 +5,12 @@
 #endif
 #ifdef BENCH_SD
 #include <stm32f4/sd.hpp>
+#ifdef BENCH_SD_DMA
+#include <stm32f4/sd_dma.hpp>
+void configureDma(SD_HandleTypeDef&, stm32f4::sd::Dma&);
+void waitDma(misc::Millis);
+void notifyDma();
+#endif
 static volatile uint32_t sd_probe[5];
 
 static void configureSdio(SD_HandleTypeDef& sd) {
@@ -47,7 +53,14 @@ extern "C" void run() {
 #ifdef BENCH_SD
     SD_HandleTypeDef sd{};
     configureSdio(sd);
+#ifdef BENCH_SD_DMA
+    using Dma = stm32f4::sd::Dma;
+    alignas(16) static uint8_t workspace[512];
+    Dma dma(workspace, Dma::Wait::create<&waitDma>(), Dma::Notify::create<&notifyDma>());
+    stm32f4::sd::Device disk(sd, stm32f4::sd::WidthPolicy::Automatic, dma);
+#else
     stm32f4::sd::Device disk(sd, stm32f4::sd::WidthPolicy::Automatic);
+#endif
     const auto status = disk.initialize(3000);
     sd_probe[0] = 1 + static_cast<uint32_t>(status);
     sd_probe[1] = disk.lastFailure().halError;
@@ -55,7 +68,17 @@ extern "C" void run() {
     sd_probe[3] = sd.SdCard.LogBlockNbr;
     sd_probe[4] = static_cast<uint32_t>(disk.busWidth());
     using Usb = stm32f4::UsbComposite;
+#ifdef BENCH_SD_DMA
+    if (status == io::Status::Ok)
+        configureDma(sd, dma);
+#endif
+#ifdef BENCH_SD_WRITE
+    Usb composite(disk);
+    constexpr auto product = "F407 SD writable";
+#else
     Usb composite(disk, Usb::Access::ReadOnly);
+    constexpr auto product = "F407 SD read-only";
+#endif
     // No bound LUN means "medium not present". Keep the console available.
     const bool mounted = status == io::Status::Ok;
     const bool started = mounted ? composite.start() == io::Status::Ok : stm32f4_cdc_start();
@@ -72,7 +95,7 @@ extern "C" void run() {
     BenchService service;
     for (;;) {
 #ifdef BENCH_SD
-        service.step(mounted ? "F407 SD read-only" : "F407 SD unavailable");
+        service.step(mounted ? product : "F407 SD unavailable");
 #else
         service.step(identity);
 #endif

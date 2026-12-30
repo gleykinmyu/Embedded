@@ -12,7 +12,25 @@ inline bool consoleReady(const stm32f4::UsbCdcStream& stream,
 
 // One foreground pass per wakeup. Never parse or format in the IRQ.
 class BenchService {
+#ifdef BENCH_SD
+    static void cpu(svc::Reply& r, svc::Text, const demo::View&, const svc::Counters&,
+                    demo::Table) noexcept {
+        r.field("us=", bench_metrics.elapsed_us);
+        r.field(" sleep=", bench_metrics.sleep_us);
+        r.field(" irq=", bench_metrics.usb_irqs);
+#ifdef BENCH_SD_DMA
+        r.field(" dma=", 1);
+#else
+        r.field(" dma=", 0);
+#endif
+    }
+    static constexpr demo::Entry commands[] = {
+        demo::commands[0], demo::commands[1], demo::commands[2], demo::commands[3],
+        demo::commands[4], {"cpu", "", false, cpu}};
+    demo::Terminal terminal{commands};
+#else
     demo::Terminal terminal{demo::pums};
+#endif
     stm32f4::UsbCdcStream stream;
     demo::Snapshot copy{};
     bool recovering{}, retry{};

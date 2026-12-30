@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory)] [string]$Bin,
     [Parameter(Mandatory)] [string]$Ecc,
     [Parameter(Mandatory)] [string]$Out,
+    [string]$Etl,
     $Cube = "$HOME/.platformio/packages/framework-stm32cubef4",
     $Esp = "$HOME/.platformio/packages/toolchain-xtensa-esp-elf/bin/xtensa-esp32-elf-g++"
 )
@@ -26,6 +27,9 @@ if ((Get-Item "$pair/update.bin").Length -ne (116 + (Get-Item "$pair/app/bench.b
 # Exercise all composite clients with the same Cube release.
 & "$bench/build.ps1" -Msc -Bin $Bin -Cube $Cube -OutputDir $Out
 & "$bench/build.ps1" -Sd -Bin $Bin -Cube $Cube -OutputDir "$Out/sd"
+if ($Etl) {
+    & "$bench/build.ps1" -SdDma -SdWrite -Etl $Etl -Bin $Bin -Cube $Cube -OutputDir "$Out/sd-dma"
+}
 New-Item -ItemType Directory -Force "$Out/composite/lto/flash/single" | Out-Null
 Copy-Item "$pair/key.h" "$Out/composite/lto/flash/single/key.h"
 & "$bench/build.ps1" -Flash -Single Loader -Msc -Bin $Bin -Cube $Cube -OutputDir "$Out/composite" -Ecc $Ecc

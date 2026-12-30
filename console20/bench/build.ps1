@@ -3,6 +3,9 @@ param(
     [switch]$Flash,
     [switch]$Msc,
     [switch]$Sd,
+    [switch]$SdDma,
+    [switch]$SdWrite,
+    [string]$Etl,
     [switch]$NoLto,
     [switch]$RamTrial,
     [ValidateSet('App','Loader')][string]$Single,
@@ -16,6 +19,10 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Push-Location $PSScriptRoot
 try {
+    if ($SdDma -or $SdWrite) { $Sd = $true }
+    if ($SdDma -and (!$Etl -or !(Test-Path "$Etl/etl/delegate.h"))) {
+        throw 'Pass -Etl with the absolute ETL include directory'
+    }
     if ($Sd) {
         if ($Single -or $Flash -or $RamTrial) { throw 'SD export is RAM-only' }
         $Msc = $true
@@ -64,6 +71,12 @@ try {
     }
     if ($Sd) {
         $flags += '-DBENCH_SD'
+        if ($SdWrite) { $flags += '-DBENCH_SD_WRITE' }
+        if ($SdDma) {
+            $flags += @('-DBENCH_SD_DMA', "-I$Etl")
+            $cpp += @('sd_dma_board.cpp', "$platform/src/sd_dma.cpp")
+            $sources += "$hal/Src/stm32f4xx_hal_dma.c"
+        }
         $cpp += "$platform/src/sd.cpp"
         $sources += @("$hal/Src/stm32f4xx_hal_sd.c", "$hal/Src/stm32f4xx_ll_sdmmc.c",
                       "$hal/Src/stm32f4xx_hal_gpio.c")
@@ -122,7 +135,7 @@ try {
     # Verify the final linked addresses, including the Thumb bit, with and without LTO.
     $symbols = @{}
     & "$Bin/arm-none-eabi-nm" -n "$out/bench.elf" | ForEach-Object {
-        if ($_ -match '^([0-9a-fA-F]+) \w (vectors|reset_handler|SysTick_Handler|OTG_FS_IRQHandler|USART1_IRQHandler|bench_metrics)$') {
+        if ($_ -match '^([0-9a-fA-F]+) \w (vectors|reset_handler|SysTick_Handler|OTG_FS_IRQHandler|USART1_IRQHandler|SDIO_IRQHandler|DMA2_Stream[36]_IRQHandler|bench_metrics)$') {
             $symbols[$Matches[2]] = [Convert]::ToUInt32($Matches[1], 16)
         }
     }
@@ -146,13 +159,18 @@ try {
     }
     $offset = $symbols.vectors - $base
     $withUart = $Single -eq "Loader"
-    if ($symbols.Count -ne (5 + [int]$withUart) -or $offset -lt 0 -or ($offset % 512) -or
+    if ($symbols.Count -ne (5 + [int]$withUart + 3 * [int]$SdDma.IsPresent) -or $offset -lt 0 -or ($offset % 512) -or
         ($Flash -and ($offset -ne 0 -or $image.Length -gt 16384 -and !$Single)) -or
         [BitConverter]::ToUInt32($image, $offset) -ne 0x20020000) {
         throw 'Invalid image layout or incomplete symbol table'
     }
     $indices = @{ reset_handler=1; SysTick_Handler=15; OTG_FS_IRQHandler=83 }
     if ($withUart) { $indices.USART1_IRQHandler = 53 }
+    if ($SdDma) {
+        $indices.SDIO_IRQHandler = 65
+        $indices.DMA2_Stream3_IRQHandler = 75
+        $indices.DMA2_Stream6_IRQHandler = 85
+    }
     foreach ($name in $indices.Keys) {
         $entry = [BitConverter]::ToUInt32($image, $offset + 4 * $indices[$name])
         if ($entry -ne ($symbols[$name] -bor 1)) { throw "Wrong vector for $name" }

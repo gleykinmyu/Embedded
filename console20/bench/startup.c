@@ -7,6 +7,11 @@ extern void OTG_FS_IRQHandler(void);
 #ifdef SINGLE_LOADER
 extern void USART1_IRQHandler(void);
 #endif
+#ifdef BENCH_SD_DMA
+extern void SDIO_IRQHandler(void);
+extern void DMA2_Stream3_IRQHandler(void);
+extern void DMA2_Stream6_IRQHandler(void);
+#endif
 extern const uintptr_t vectors[];
 
 static void trap(void) {
@@ -36,8 +41,21 @@ const uintptr_t vectors[LastVector + 1] = {(uintptr_t)&stack_top,
                                            [16 ... 15 + USART1_IRQn] = (uintptr_t)trap,
                                            [16 + USART1_IRQn] = (uintptr_t)USART1_IRQHandler,
                                            [17 + USART1_IRQn ... UsbVector - 1] = (uintptr_t)trap,
+#elif defined(BENCH_SD_DMA)
+    [16 ... 15 + SDIO_IRQn] = (uintptr_t)trap,
+    [16 + SDIO_IRQn] = (uintptr_t)SDIO_IRQHandler,
+    [17 + SDIO_IRQn ... 15 + DMA2_Stream3_IRQn] = (uintptr_t)trap,
+    [16 + DMA2_Stream3_IRQn] = (uintptr_t)DMA2_Stream3_IRQHandler,
+    [17 + DMA2_Stream3_IRQn ... UsbVector - 1] = (uintptr_t)trap,
 #else
                                            [16 ... UsbVector - 1] = (uintptr_t)trap,
 #endif
                                            [UsbVector] = (uintptr_t)OTG_FS_IRQHandler,
-                                           [UsbVector + 1 ... LastVector] = (uintptr_t)trap};
+#ifdef BENCH_SD_DMA
+    [UsbVector + 1 ... 15 + DMA2_Stream6_IRQn] = (uintptr_t)trap,
+    [16 + DMA2_Stream6_IRQn] = (uintptr_t)DMA2_Stream6_IRQHandler,
+    [17 + DMA2_Stream6_IRQn ... LastVector] = (uintptr_t)trap
+#else
+    [UsbVector + 1 ... LastVector] = (uintptr_t)trap
+#endif
+};
