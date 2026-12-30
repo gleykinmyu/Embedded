@@ -234,6 +234,13 @@ Forward UART errors to `push` and `IFrameReceiver::arbitrationLost` to
 `SharedRtuReceiver::arbitrationLost`. The slave sends this notification on event and
 discovery arbitration loss or late withdrawal even when statistics are disabled.
 Late withdrawal still returns Timeout and increments only arbitrationLate.
+For receivers that need extra CPU time at 115200, the optional fourth argument
+of `SharedRtuReceiver::configure` selects a two-character quiet interval for a
+9-byte FC46 event poll. The default remains 300 us at that rate. The slave
+owner may call `stageEvents()` while idle to move changed fields into Fast
+Modbus slots ahead of the next request. It returns false before initialization
+and while busy. Dispatch still drains any later changes. Each field represents
+its latest state, so multiple changes before delivery may coalesce.
 Call `reset` when flushing the port. The receiver owns no UART or storage
 for a second frame. Valid traffic addressed to other stations is counted by
 `foreignFrames()` separately from the requests delivered to the slave.

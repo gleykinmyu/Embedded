@@ -154,6 +154,14 @@ public:
         return true;
     }
     bool busy() const { return phase != Phase::Idle; }
+    // Optional idle-time work for slow targets. Keep the regular drain on
+    // dispatch for changes arriving after this call. Single polling owner.
+    bool stageEvents() requires(enabled) {
+        if (!backend || busy())
+            return false;
+        map.drain(*device);
+        return true;
+    }
     // The PDU bridge uses a private virtual RTU address. The outer dispatcher
     // owns wire addresses. Preserve subscriptions and pending snapshots.
     bool setAddress(uint8_t address) {

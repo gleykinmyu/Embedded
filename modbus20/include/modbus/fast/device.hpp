@@ -1,6 +1,9 @@
 #pragma once
 #include <stdint.h>
 #include <string.h>
+#ifdef __AVR__
+#include <util/crc16.h>
+#endif
 
 namespace modbus {
 namespace fast {
@@ -9,9 +12,13 @@ inline uint16_t be(const uint8_t* p) {
 }
 inline uint16_t crc(const uint8_t* p, uint16_t n, uint16_t v = 0xffff) {
     while (n--) {
+#ifdef __AVR__
+        v = _crc16_update(v, *p++);
+#else
         v ^= *p++;
         for (uint8_t i = 0; i < 8; i++)
             v = (v >> 1) ^ ((v & 1) ? 0xa001 : 0);
+#endif
     }
     return v;
 }
@@ -146,19 +153,24 @@ class Device {
     }
     Reply events(const uint8_t* q, uint8_t* out, size_t capacity) {
         uint8_t priority = 0, total = 0;
+        bool normal = false;
         bool retry = false;
         bool ack = q[5] == id && q[6] == flag;
         bool acknowledged = false;
-        for (unsigned i = 0; i < used; i++) {
-            Slot& s = slots[i];
+        const auto end = slots + used;
+        for (auto it = slots; it != end; ++it) {
+            Slot& s = *it;
             if (ack && s.sent) {
                 s.sent = false;
                 acknowledged = true;
             }
             retry |= s.sent;
             total += s.sent + s.pending;
-            if ((s.sent || s.pending) && s.priority > priority)
-                priority = s.priority;
+            if (s.sent || s.pending) {
+                normal |= s.priority == 1;
+                if (s.priority > priority)
+                    priority = s.priority;
+            }
         }
         if (acknowledged)
             flag ^= 1;
@@ -178,9 +190,10 @@ class Device {
         unsigned pos = 6, limit = 6 + (q[4] > 248 ? 248 : q[4]);
         if (limit > capacity - 2)
             limit = unsigned(capacity - 2);
-        for (int p = 2; p >= 1; p--)
-            for (unsigned i = 0; i < used; i++) {
-                Slot& s = slots[i];
+        uint8_t *record = out + pos;
+        for (int p = priority; p >= (normal ? 1 : 2); p--)
+            for (auto it = slots; it != end; ++it) {
+                Slot& s = *it;
                 if (s.priority != p || !(retry ? s.sent : s.pending))
                     continue;
                 if (pos + 4 + s.len > limit) {
@@ -189,12 +202,22 @@ class Device {
                         return {};
                     continue;
                 }
-                out[pos++] = s.len;
-                out[pos++] = s.type;
-                out[pos++] = uint8_t(s.addr >> 8);
-                out[pos++] = uint8_t(s.addr);
-                memcpy(out + pos, retry ? s.snapshot : s.value, s.len);
-                pos += s.len;
+                *record++ = s.len;
+                *record++ = s.type;
+                *record++ = uint8_t(s.addr >> 8);
+                *record++ = uint8_t(s.addr);
+                const auto *src = retry ? s.snapshot : s.value;
+                if constexpr (Width <= 2) {
+                    if (s.len) // Boot notification has no payload.
+                        *record++ = src[0];
+                    if constexpr (Width == 2)
+                        if (s.len == 2)
+                            *record++ = src[1];
+                } else {
+                    memcpy(record, src, s.len);
+                    record += s.len;
+                }
+                pos += 4 + s.len;
             }
         out[4] = total;
         out[5] = uint8_t(pos - 6);

@@ -107,6 +107,11 @@ int main() {
     send(sealFrame({253, 70, 16, 1, 240, 0, 0}), 4500);
     assert(!rx.idle(buf, 4813, 24));
     assert(rx.idle(buf, 4814, 24).value.size == 9);
+    assert(rx.configure(115200, 11, 14, true));
+    send(sealFrame({253, 70, 16, 1, 240, 0, 0}), 4500);
+    assert(!rx.idle(buf, 4705, 24));
+    assert(rx.idle(buf, 4706, 24).value.size == 9);
+    assert(rx.configure(115200, 11, 14));
     // Unit 24 is acknowledged but excluded. The remaining arbitration
     // symbols can arrive as separate fragments before the reply.
     auto excluded = sealFrame({253, 70, 16, 25, 247, 24, 1});

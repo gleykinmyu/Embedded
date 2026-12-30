@@ -93,6 +93,7 @@ int main() {
     Direction dir;
     Receiver rx;
     Slave slave(RtuTransport{uart, micros, &rx, &dir}, m, w, fastBus);
+    assert(!slave.stageEvents());
     assert(!slave.begin({17, 0xf0000001UL}) && !slave.begin({17, 0xf0000000UL}));
     assert(!slave.begin({17, 0x10000000, 10, 5000, true}));
     assert(!slave.begin({0}) && slave.begin({17, 0x0d005ca8, 10, 5000, true}));
@@ -141,6 +142,7 @@ int main() {
     assert(transfer({17, 70, 24, 5, 4, 0, 100, 1, 2}) == Bytes({17, 70, 24, 1, 1}));
     assert(transfer(poll) == empty);
     m.update([&] { b.set<Count>(0, 5); });
+    assert(slave.stageEvents());
     line.lose = true;
     assert(transfer(poll).empty());
     line.lose = false;
@@ -160,6 +162,7 @@ int main() {
     rx.data = frame(poll);
     assert(slave.poll() == S::WouldBlock);
     tick += 1200;
+    assert(!slave.stageEvents());
     assert(slave.poll() == S::Timeout && slave.statistics().arbitrationLate == 1);
     assert(rx.losses == 2 && slave.statistics().arbitrationLost == 1);
     assert(transfer(poll) == empty);

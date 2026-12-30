@@ -102,14 +102,15 @@ class SharedRtuReceiver {
     FrameReceiver frames;
     detail::FastRx prefix;
     detail::ForeignRx foreign;
-    uint32_t first{}, end{}, gap{}, symbol{}, early{}, tail{};
+    uint32_t first{}, end{}, gap{}, symbol{}, early{}, tail{}, eventDelay{};
     uint32_t windows[3]{};
     uint16_t count{};
     bool dropping{};
     uint32_t skipped{};
 
 public:
-    bool configure(uint32_t baud, uint8_t bits, uint32_t tailUs = 0) {
+    bool configure(uint32_t baud, uint8_t bits, uint32_t tailUs = 0,
+                   bool fastEventBoundary = false) {
         if (baud < 1200 || baud > 115200 || bits < 10 || bits > 12)
             return false;
         reset();
@@ -121,6 +122,9 @@ public:
         windows[1] = plan.deadline(baud, 32, bits);
         windows[2] = fast::Arbitration{0, 32, true}.deadline(baud, 32, bits);
         early = baud >= 38400 ? 300 : plan.deadline(baud, 0, bits) / 2;
+        // Optional for slow CPUs on a fixed-format FC46 event poll.
+        // Wait at least 1.5 character times, including RX completion jitter.
+        eventDelay = fastEventBoundary && baud == 115200 ? 2 * symbol : early;
         return true;
     }
     uint32_t gapUs() const { return gap; }
@@ -167,7 +171,7 @@ public:
                      (b[2] == 1 || b[2] == 2))
                 delay = b[1] == 96 ? early / 2 : early;
             else if (count == 9 && b[0] == 253 && b[1] == 70 && b[2] == 16)
-                delay = early;
+                delay = eventDelay;
         }
         if (now - end < delay + tail)
             return {wait, {}};
