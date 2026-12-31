@@ -18,6 +18,10 @@ public:
     [[nodiscard]] io::Status eraseSector(std::uint32_t address, misc::Millis timeoutMs) noexcept;
 
 private:
+    friend class Async;
+    io::Status issueProgram(timing::Timeout, std::uint32_t, io::ConstBytes) noexcept;
+    io::Status issueErase(timing::Timeout, std::uint32_t) noexcept;
+    io::Status ready(timing::Timeout, bool afterWrite) noexcept;
     io::ISpiDevice& spi_;
     misc::TimeFunctions time_;
     bool identified_ = false;

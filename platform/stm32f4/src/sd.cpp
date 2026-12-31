@@ -185,8 +185,7 @@ void Device::deinitialize() noexcept {
     }
 }
 
-Status Device::waitReady(const Operation& op, void (*pause)() noexcept) noexcept {
-    unsigned fastPolls = 3;
+Status Device::checkReady(const Operation& op) noexcept {
     SDIO_CmdInitTypeDef cmd{};
     cmd.Argument = handle_.SdCard.RelCardAdd << kRcaShift;
     cmd.CmdIndex = SDMMC_CMD_SEND_STATUS;
@@ -194,28 +193,36 @@ Status Device::waitReady(const Operation& op, void (*pause)() noexcept) noexcept
     cmd.WaitForInterrupt = SDIO_WAIT_NO;
     cmd.CPSM = SDIO_CPSM_ENABLE;
     auto* port = handle_.Instance;
+    const auto left = op.remaining();
+    if (!left)
+        return fail(op, Status::Timeout, true);
+    // HAL_SD_GetCardState hardcodes SDIO_CMDTIMEOUT for CMD13.
+    if (SDIO_SendCommand(port, &cmd) != HAL_OK)
+        return fail(op, Status::IoError, true);
+    const auto error = SDMMC_GetCmdResp1(port, SDMMC_CMD_SEND_STATUS,
+                                         left < SDIO_CMDTIMEOUT ? left : SDIO_CMDTIMEOUT);
+    if (error) {
+        handle_.ErrorCode = error;
+        return fail(op, classify(HAL_ERROR, error), true);
+    }
+    if (!op.remaining())
+        return fail(op, Status::Timeout, true);
+    const auto response = port->RESP1;
+    const auto cardState = (response >> kStateShift) & kStateMask;
+    if (cardState == HAL_SD_CARD_TRANSFER && (response & kReadyForData))
+        return Status::Ok;
+    if (cardState != HAL_SD_CARD_PROGRAMMING && cardState != HAL_SD_CARD_RECEIVING &&
+        cardState != HAL_SD_CARD_SENDING && cardState != HAL_SD_CARD_TRANSFER)
+        return fail(op, Status::IoError, true);
+    return Status::WouldBlock;
+}
+
+Status Device::waitReady(const Operation& op, void (*pause)() noexcept) noexcept {
+    unsigned fastPolls = 3;
     for (;;) {
-        const auto left = op.remaining();
-        if (!left)
-            return fail(op, Status::Timeout, true);
-        // HAL_SD_GetCardState hardcodes SDIO_CMDTIMEOUT for CMD13.
-        if (SDIO_SendCommand(port, &cmd) != HAL_OK)
-            return fail(op, Status::IoError, true);
-        const auto error = SDMMC_GetCmdResp1(port, SDMMC_CMD_SEND_STATUS,
-                                             left < SDIO_CMDTIMEOUT ? left : SDIO_CMDTIMEOUT);
-        if (error) {
-            handle_.ErrorCode = error;
-            return fail(op, classify(HAL_ERROR, error), true);
-        }
-        if (!op.remaining())
-            return fail(op, Status::Timeout, true);
-        const auto response = port->RESP1;
-        const auto cardState = (response >> kStateShift) & kStateMask;
-        if (cardState == HAL_SD_CARD_TRANSFER && (response & kReadyForData))
-            return Status::Ok;
-        if (cardState != HAL_SD_CARD_PROGRAMMING && cardState != HAL_SD_CARD_RECEIVING &&
-            cardState != HAL_SD_CARD_SENDING && cardState != HAL_SD_CARD_TRANSFER)
-            return fail(op, Status::IoError, true);
+        const auto status = checkReady(op);
+        if (status != Status::WouldBlock)
+            return status;
         if (pause && (!fastPolls || --fastPolls == 0) && op.remaining() > 1)
             pause();
     }

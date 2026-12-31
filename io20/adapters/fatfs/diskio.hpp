@@ -7,7 +7,10 @@ namespace io::fatfs {
 struct Disk {
     block::IBlockDevice& device;
     misc::Millis timeoutMs;
+    std::uint32_t eraseBlocks{1}; // Logical sectors per erase unit.
 };
+
+[[nodiscard]] const Disk* boundDisk(unsigned index) noexcept;
 
 // Bind once before using FatFs. Index = physical drive. The immutable table
 // and its devices must outlive all calls. The owner initializes each device.

@@ -13,7 +13,9 @@ CdcStatus stm32f4_cdc_status(void);
 size_t stm32f4_cdc_read(uint8_t* dst, size_t capacity);
 size_t stm32f4_cdc_write(const uint8_t* src, size_t length);
 uint32_t stm32f4_cdc_epoch(void);
+#ifndef USE_USBD_COMPOSITE
 bool stm32f4_cdc_has_input(void);
+#endif
 
 void stm32f4_cdc_reset(void);
 void stm32f4_cdc_suspend(void);

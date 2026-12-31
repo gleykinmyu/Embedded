@@ -49,6 +49,7 @@ struct Command {
     Text name, usage;
     bool parameter;
     void (*run)(Reply&, Text, const View&, const Counters&, std::span<const Command>) noexcept;
+    bool multipleArguments{};
 };
 template<class View>
 class Console {
@@ -88,7 +89,8 @@ class Console {
             const bool hasArgument = !s.empty();
             if (it == table.end())
                 out.add("ERR unknown");
-            else if (it->parameter != hasArgument || s.find(' ') != Text::npos)
+            else if (it->parameter != hasArgument ||
+                     (!it->multipleArguments && s.find(' ') != Text::npos))
                 out.add("ERR args");
             else {
                 ++counts.calls;

@@ -1,3 +1,5 @@
+#include <w25q16/async.hpp>
+#include <w25q16/block.hpp>
 #include <w25q16/w25q16.hpp>
 #include <algorithm>
 #include <array>
@@ -21,7 +23,7 @@ void delay(misc::Millis ms) noexcept {
 }
 
 struct Model final : io::ISpiDevice {
-    std::array<Byte, Flash::sectorSize> sector{};
+    std::array<Byte, 2 * Flash::sectorSize> sector{};
     bool wrongId{}, locked{}, wel{}, drop{}, fail{}, stuck{};
     unsigned polls{}, operations{}, programs{}, erases{};
     bool protocolError{};
@@ -66,9 +68,9 @@ struct Model final : io::ISpiDevice {
         if (cmd.size() != 4)
             return Status::InvalidArgument;
         std::uint32_t addr = (cmd[1] << 16) | (cmd[2] << 8) | cmd[3];
-        if (addr < Flash::capacity - Flash::sectorSize || addr >= Flash::capacity)
+        if (addr < Flash::capacity - sector.size() || addr >= Flash::capacity)
             return Status::OutOfRange;
-        auto pos = addr % Flash::sectorSize;
+        auto pos = addr - (Flash::capacity - sector.size());
         if (op == 3 && parts.size() == 2 && parts[1].isRead()) {
             if (parts[1].size() > sector.size() - pos)
                 return Status::OutOfRange;
@@ -79,10 +81,10 @@ struct Model final : io::ISpiDevice {
             return Status::AccessDenied;
         wel = false;
         polls = 2;
-        if (op == 0x20 && parts.size() == 1 && !pos) {
+        if (op == 0x20 && parts.size() == 1 && !(pos % Flash::sectorSize)) {
             ++erases;
             if (!drop)
-                sector.fill(0xff);
+                std::fill_n(sector.data() + pos, Flash::sectorSize, 0xff);
         } else if (op == 2 && parts.size() == 2 && parts[1].isWrite()) {
             if (parts[1].size() > Flash::pageSize - pos % Flash::pageSize)
                 return Status::OutOfRange;
@@ -151,5 +153,70 @@ int main() {
     model.stuck = false;
     model.fail = true;
     CHECK(flash.read(address, dst, 20) == Status::IoError && !selected);
+    model.fail = false;
+    w25q16::Partition bad(flash, base + 512, 4096, now), disk(flash, base, 4096, now);
+    CHECK(bad.initialize(50) == Status::InvalidArgument);
+    CHECK(disk.initialize(50) == Status::Ok);
+    std::array<Byte, 512> a{}, b{};
+    CHECK(disk.write(8, a, 500) == Status::OutOfRange);
+    CHECK(disk.write(1, a, 500) == Status::Ok);
+    CHECK(disk.write(0, a, 500) == Status::Ok);
+    auto programs = model.programs;
+    CHECK(disk.write(0, a, 500) == Status::Ok && programs == model.programs);
+    a.fill(255);
+    CHECK(disk.write(0, a, 500) == Status::Ok);
+    CHECK(disk.read(0, b, 50) == Status::Ok && b == a);
+    a.fill(0);
+    CHECK(disk.read(1, b, 50) == Status::Ok && b == a);
+    const auto before = delays;
+    w25q16::Async async(disk);
+    auto finish = [&](bool cancel = false) {
+        for (int i = 0; i < 256; ++i) {
+            auto r = async.poll(cancel);
+            if (r != Status::WouldBlock)
+                return r;
+        }
+        return Status::Timeout;
+    };
+    CHECK(async.begin(false, 8, b, 100) == Status::OutOfRange);
+    CHECK(async.begin(true, 0, a, 500) == Status::Ok);
+    a.fill(0x55);
+    w25q16::Async other(disk);
+    CHECK(other.poll() == Status::NotReady);
+    CHECK(disk.sync(20) == Status::WouldBlock);
+    CHECK(finish() == Status::Ok);
+    CHECK(async.begin(true, 1, a, 500) == Status::Ok);
+    CHECK(async.begin(true, 1, a, 500) == Status::WouldBlock);
+    while (!async.waiting())
+        CHECK(async.poll() == Status::WouldBlock);
+    CHECK(finish(true) == Status::Ok);
+    b.fill(0xaa);
+    CHECK(async.begin(false, 1, b, 500) == Status::Ok);
+    CHECK(finish(true) == Status::Ok && b.front() == 0xaa);
+    CHECK(async.begin(false, 1, b, 500) == Status::Ok);
+    CHECK(finish() == Status::Ok && b == a);
+    CHECK(disk.read(0, b, 100) == Status::Ok &&
+          std::all_of(b.begin(), b.end(), [](auto x) { return !x; }));
+    model.drop = true;
+    CHECK(async.begin(true, 0, a, 500) == Status::Ok);
+    CHECK(finish() == Status::DataError);
+    model.drop = false;
+    CHECK(disk.initialize(100) == Status::Ok);
+    w25q16::Partition pair(flash, base - 4096, 8192, now);
+    CHECK(pair.initialize(100) == Status::Ok);
+    w25q16::Async crossing(pair);
+    std::array<Byte, 4096> x{}, y{};
+    x.fill(0xa5);
+    CHECK(crossing.begin(true, 7, x, 1000) == Status::Ok);
+    auto status = Status::WouldBlock;
+    for (unsigned i = 0; i < 300 && status == Status::WouldBlock; ++i)
+        status = crossing.poll();
+    CHECK(status == Status::Ok);
+    CHECK(pair.read(7, y, 100) == Status::Ok && y == x);
+    CHECK(pair.read(6, b, 100) == Status::Ok && b.front() == 0);
+    model.stuck = true;
+    CHECK(async.begin(false, 1, b, 5) == Status::Ok);
+    CHECK(finish() == Status::Timeout && disk.state() == io::block::State::Fault);
+    CHECK(delays == before && !model.protocolError);
     return 0;
 }

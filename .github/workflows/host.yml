@@ -191,6 +191,12 @@ jobs:
           ref: 13d27b5c093ff99246b87bad0b4e496afcd5fa41
           path: build/ecc
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ETLCPP/etl
+          ref: 081e920302e4062dbd122fc3c86255825ccaa666
+          path: build/etl
+          persist-credentials: false
       - name: Install Arm, Cube F4 and Xtensa toolchains
         run: |
           sudo apt-get update
@@ -202,4 +208,4 @@ jobs:
       - name: Link F407 app and signed SingleSlot pair, check vectors and compile ESP32 contract
         shell: pwsh
         run: |
-          ./.github/scripts/boot-cross.ps1 -Bin /usr/bin -Ecc "$PWD/build/ecc" -Out "$PWD/build/boot"
+          ./.github/scripts/boot-cross.ps1 -Bin /usr/bin -Ecc "$PWD/build/ecc" -Out "$PWD/build/boot" -Etl "$PWD/build/etl/include"

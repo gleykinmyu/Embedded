@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <climits>
 #include "fat.hpp"
 #include "../resize.hpp"
 #include <diskio.h>
@@ -6,6 +8,7 @@ namespace io::fs {
 using F = Status;
 using S = io::Status;
 namespace {
+bool mounted[_VOLUMES]{};
 F result(FRESULT r) noexcept {
     switch (r) {
     case FR_OK:
@@ -52,8 +55,11 @@ F FatVolume::mount() noexcept {
         return F::Ok;
     if (!_drive[0])
         return F::InvalidArgument;
+    auto& busy = mounted[_drive[0] - '0'];
+    if (busy)
+        return F::Busy;
     auto e = result(f_mount(&_fs, _drive, 1));
-    _mounted = e == F::Ok;
+    busy = _mounted = e == F::Ok;
     if (!_mounted)
         f_mount(nullptr, _drive, 0);
     return e;
@@ -65,8 +71,91 @@ F FatVolume::unmount() noexcept {
         return F::Busy;
     auto e = result(f_mount(nullptr, _drive, 0));
     if (e == F::Ok)
-        _mounted = false;
+        mounted[_drive[0] - '0'] = _mounted = false;
     return e;
+}
+F FatVolume::format(const FormatOptions& options, Bytes workspace) noexcept {
+#if _USE_MKFS && !_FS_READONLY && !_MULTI_PARTITION
+    if (!_drive[0] || workspace.size() < _MAX_SS || workspace.size() > UINT_MAX)
+        return F::InvalidArgument;
+    const auto index = _drive[0] - '0';
+    if (mounted[index] || _handles)
+        return F::Busy;
+    using Type = FormatOptions::Type;
+    BYTE mode = 0;
+    switch (options.type) {
+    case Type::Auto:
+        mode = FM_FAT | FM_FAT32;
+        break;
+    case Type::Fat12Or16:
+        mode = FM_FAT;
+        break;
+    case Type::Fat32:
+        mode = FM_FAT32;
+        break;
+    case Type::ExFat:
+#if _FS_EXFAT
+        mode = FM_EXFAT;
+        break;
+#else
+        return F::Unsupported;
+#endif
+    default:
+        return F::InvalidArgument;
+    }
+    if (!options.createMbr)
+        mode |= FM_SFD;
+    auto cluster = options.clusterBytes;
+    if (cluster && (cluster < _MAX_SS || cluster > 128u * _MAX_SS || (cluster & (cluster - 1))))
+        return F::InvalidArgument;
+#if _USE_LABEL
+    TCHAR label[14]{_drive[0], ':'};
+    if (options.label.size() > 11)
+        return F::InvalidArgument;
+    unsigned pos = 2;
+    for (char c : options.label) {
+        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'))
+            return F::InvalidArgument;
+        label[pos++] = c;
+    }
+#else
+    if (!options.label.empty())
+        return F::Unsupported;
+#endif
+    const auto flags = disk_status(index);
+    if (flags & STA_NOINIT)
+        return F::NotReady;
+    if (flags & STA_PROTECT)
+        return F::WriteProtected;
+    const auto rc =
+        f_mkfs(_drive, mode, cluster, workspace.data(), static_cast<UINT>(workspace.size()));
+    if (rc != FR_OK)
+        return rc == FR_MKFS_ABORTED ? F::InvalidArgument : result(rc);
+    auto status = mount();
+    if (status != F::Ok)
+        return status;
+#if _USE_LABEL
+    if (!options.label.empty()) {
+        status = result(f_setlabel(label));
+        if (status == F::Ok) {
+            TCHAR check[24]{};
+            status = result(f_getlabel(_drive, check, nullptr));
+            if (status == F::Ok && !std::equal(label + 2, label + pos + 1, check))
+                status = F::Corrupted;
+        }
+    }
+#endif
+    auto closed = unmount();
+    if (status != F::Ok)
+        return status;
+    if (closed != F::Ok)
+        return closed;
+    return disk_ioctl(index, CTRL_SYNC, nullptr) == RES_OK ? F::Ok : F::IoError;
+#else
+    (void)options;
+    (void)workspace;
+    return F::Unsupported;
+#endif
 }
 F FatVolume::path(const char* p, Native& b, bool root) const noexcept {
     if (!_mounted)
@@ -93,8 +182,8 @@ F FatVolume::path(const char* p, Native& b, bool root) const noexcept {
 F FatVolume::info(VolumeInfo& i) noexcept {
     if (!_mounted)
         return F::NotMounted;
-    DWORD free;
-    FATFS* fs;
+    DWORD free{};
+    FATFS* fs{};
     auto e = result(f_getfree(_drive, &free, &fs));
     if (e != F::Ok)
         return e;

@@ -45,3 +45,25 @@ mismatch returns DataError. A failure after Write Enable can leave WEL set,
 and a timeout can leave the chip busy or data partially changed. Do not issue
 raw commands or blindly retry. Recover the bus if needed, wait for readiness
 and inspect the affected data. A later operation polls WIP again.
+
+## Cooperative partition access
+
+Include `<w25q16/async.hpp>` and keep one `w25q16::Async` per initialized
+`Partition`. Use the same monotonic clock for both. The caller owns the
+chip, the partition and the operation until completion. Call begin with
+a direction, first logical sector, byte span (512 to 4096 bytes in whole
+sectors) and one finite timeout. On Ok call poll until it no longer returns
+WouldBlock. Service other work between polls. When waiting() is true the
+next check can wait until a timer tick. There is no sleep in poll.
+
+The worker copies writes to 4096 bytes of private storage and borrows
+the destination of reads. On transport reset keep calling poll(true).
+This drops read delivery and finishes accepted writes, including restoring
+other pages after sector erase. The partition rejects synchronous access
+while pending. Do not call Flash directly or release the worker during a
+request. Errors fault the partition. Inspect media before reinitializing.
+
+SPI bus transfers themselves use the synchronous ISpiDevice contract.
+Each poll reads at most 512 data bytes or programs one 256-byte page.
+The worker verifies the complete modified sector before reporting success.
+This is neither a power-loss journal nor a volatile write-back cache.

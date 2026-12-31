@@ -2,6 +2,16 @@
 param(
     [switch]$Flash,
     [switch]$Msc,
+    [switch]$Sd,
+    [switch]$SdDma,
+    [switch]$SdAsync,
+    [switch]$SdWrite,
+    [switch]$SpiDisk,
+    [switch]$RamDisk,
+    [switch]$DiskService,
+    [switch]$Partitioned,
+    [switch]$ProvisionNor,
+    [string]$Etl,
     [switch]$NoLto,
     [switch]$RamTrial,
     [ValidateSet('App','Loader')][string]$Single,
@@ -15,6 +25,28 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Push-Location $PSScriptRoot
 try {
+    if ($Partitioned) { $DiskService = $true }
+    if ($DiskService) {
+        if (!$SdWrite -or $ProvisionNor) { throw 'DiskService needs -SdWrite and excludes provisioning' }
+        $RamDisk = $true
+    }
+    if ($RamDisk) {
+        if (!$Flash) { throw 'RamDisk needs -Flash for the firmware' }
+        $SpiDisk = $true
+    }
+    if ($ProvisionNor -and !($SpiDisk -and $SdWrite -and $Flash)) {
+        throw 'ProvisionNor requires -Flash -SpiDisk -SdWrite'
+    }
+    if ($SpiDisk) { $SdAsync = $true }
+    if ($SdAsync) { $SdDma = $true }
+    if ($SdDma -or $SdWrite) { $Sd = $true }
+    if ($SdDma -and (!$Etl -or !(Test-Path "$Etl/etl/delegate.h"))) {
+        throw 'Pass -Etl with the absolute ETL include directory'
+    }
+    if ($Sd) {
+        if ($Single -or $RamTrial) { throw 'SD volume cannot share a loader profile' }
+        $Msc = $true
+    }
     $drivers = "$Cube/Drivers"
     $hal = "$drivers/STM32F4xx_HAL_Driver"
     $usb = "$Cube/Middlewares/ST/STM32_USB_Device_Library"
@@ -47,7 +79,7 @@ try {
     if ($Msc -and $Single -eq "App") {
         $flags += "-DMSC_TEST_APP"
     } elseif ($Msc) {
-        if (!$Single -and ($Flash -or $RamTrial)) { throw 'Standalone -Msc example requires RAM' }
+        if (!$Single -and !$Sd -and ($Flash -or $RamTrial)) { throw 'Standalone -Msc example requires RAM' }
         $cpp += "$cdc/composite.cpp"
         $flags += @('-DBENCH_MSC','-DUSE_USBD_COMPOSITE','-DUSBD_COMPOSITE_USE_IAD=1','-DUSBD_CMPSIT_ACTIVATE_CDC=1',
                     '-DUSBD_CMPSIT_ACTIVATE_MSC=1','-DUSBD_MAX_SUPPORTED_CLASS=2',
@@ -56,6 +88,33 @@ try {
         $sources += @("$usb/Class/CompositeBuilder/Src/usbd_composite_builder.c", "$usb/Class/MSC/Src/usbd_msc.c",
             "$usb/Class/MSC/Src/usbd_msc_bot.c", "$usb/Class/MSC/Src/usbd_msc_scsi.c",
             "$usb/Class/MSC/Src/usbd_msc_data.c")
+    }
+    if ($Sd) {
+        $flags += '-DBENCH_SD'
+        if ($SdWrite) { $flags += '-DBENCH_SD_WRITE' }
+        if ($SdDma) {
+            $flags += @('-DBENCH_SD_DMA', "-I$Etl")
+            if ($RamDisk) {
+                $flags += @('-DBENCH_SD_ASYNC','-DBENCH_RAM_DISK','-DMSC_BOT_MAX_LUN=3','-DMSC_MEDIA_PACKET=4096')
+            } elseif ($SdAsync) { $flags += @('-DBENCH_SD_ASYNC', '-DMSC_MEDIA_PACKET=4096') }
+            $cpp += @('sd_dma_board.cpp', "$platform/src/sd_dma.cpp")
+            $sources += "$hal/Src/stm32f4xx_hal_dma.c"
+        }
+        $cpp += "$platform/src/sd.cpp"
+        $sources += @("$hal/Src/stm32f4xx_hal_sd.c", "$hal/Src/stm32f4xx_ll_sdmmc.c",
+                      "$hal/Src/stm32f4xx_hal_gpio.c")
+    }
+    if ($SpiDisk) {
+        if ($ProvisionNor) { $flags += '-DBENCH_PROVISION_NOR' }
+        $flags += @('-DBENCH_NOR','-I../../drivers/w25q16/include')
+        $cpp += @("$platform/src/spi.cpp","$platform/src/gpio.cpp",'../../drivers/w25q16/src/w25q16.cpp')
+        $sources += "$hal/Src/stm32f4xx_hal_spi.c"
+    }
+    if ($DiskService) {
+        if ($Partitioned) { $flags += '-DBENCH_PARTITIONED' }
+        $flags += @('-DBENCH_DISK_SERVICE','-Istorage','-I../../third_party/FatFs','-I../../io20/adapters/fatfs')
+        $cpp += @('../../io20/adapters/fatfs/diskio.cpp','../../io20/adapters/fatfs/fat.cpp')
+        $sources += @('../../third_party/FatFs/ff.c','../../third_party/FatFs/option/unicode.c')
     }
     $ld = 'ram.ld'
     $main = 'main.cpp'
@@ -87,12 +146,22 @@ try {
     if ($Flash) {
         $ld = if ($Single) { "single/$Single.ld" } else { 'flash.ld' }
         $flags += '-DBENCH_FLASH'
+        if ($Sd) {
+            (Get-Content flash.ld -Raw).Replace('LENGTH = 16K','LENGTH = 64K') |
+                Set-Content "$out/storage.ld" -Encoding ascii
+            $ld = "$out/storage.ld"
+        }
     }
 
     $objects = @()
     foreach ($file in $sources) {
         $obj = "$out/$(Split-Path $file -Leaf).o"
-        & "$Bin/arm-none-eabi-gcc" @flags -c $file -o $obj
+        $localFlags = @()
+        if ($file -like '*/FatFs/ff.c') { $localFlags += '-Wno-misleading-indentation' }
+        if ($Sd -and $file -like '*/stm32f4xx_hal_sd.c') {
+            $localFlags += '-DSDMMC_CmdAppCommand=embedded_sd_cmd55'
+        }
+        & "$Bin/arm-none-eabi-gcc" @flags @localFlags -c $file -o $obj
         $objects += $obj
     }
     foreach ($file in @($main) + $cpp) {
@@ -107,7 +176,7 @@ try {
     # Verify the final linked addresses, including the Thumb bit, with and without LTO.
     $symbols = @{}
     & "$Bin/arm-none-eabi-nm" -n "$out/bench.elf" | ForEach-Object {
-        if ($_ -match '^([0-9a-fA-F]+) \w (vectors|reset_handler|SysTick_Handler|OTG_FS_IRQHandler|USART1_IRQHandler|bench_metrics)$') {
+        if ($_ -match '^([0-9a-fA-F]+) \w (vectors|reset_handler|SysTick_Handler|OTG_FS_IRQHandler|USART1_IRQHandler|SDIO_IRQHandler|DMA2_Stream[36]_IRQHandler|bench_metrics)$') {
             $symbols[$Matches[2]] = [Convert]::ToUInt32($Matches[1], 16)
         }
     }
@@ -129,15 +198,21 @@ try {
         }
         "PASS ES0182, checked $(@($waits).Count) sleep sites"
     }
+    $flashLimit = if ($Sd) { 64KB } else { 16KB }
     $offset = $symbols.vectors - $base
     $withUart = $Single -eq "Loader"
-    if ($symbols.Count -ne (5 + [int]$withUart) -or $offset -lt 0 -or ($offset % 512) -or
-        ($Flash -and ($offset -ne 0 -or $image.Length -gt 16384 -and !$Single)) -or
+    if ($symbols.Count -ne (5 + [int]$withUart + 3 * [int]$SdDma.IsPresent) -or $offset -lt 0 -or ($offset % 512) -or
+        ($Flash -and ($offset -ne 0 -or $image.Length -gt $flashLimit -and !$Single)) -or
         [BitConverter]::ToUInt32($image, $offset) -ne 0x20020000) {
         throw 'Invalid image layout or incomplete symbol table'
     }
     $indices = @{ reset_handler=1; SysTick_Handler=15; OTG_FS_IRQHandler=83 }
     if ($withUart) { $indices.USART1_IRQHandler = 53 }
+    if ($SdDma) {
+        $indices.SDIO_IRQHandler = 65
+        $indices.DMA2_Stream3_IRQHandler = 75
+        $indices.DMA2_Stream6_IRQHandler = 85
+    }
     foreach ($name in $indices.Keys) {
         $entry = [BitConverter]::ToUInt32($image, $offset + 4 * $indices[$name])
         if ($entry -ne ($symbols[$name] -bor 1)) { throw "Wrong vector for $name" }

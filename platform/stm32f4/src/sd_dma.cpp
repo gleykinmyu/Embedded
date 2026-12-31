@@ -82,9 +82,113 @@ void Dma::errorFromISR() noexcept {
     }
 }
 
+HAL_StatusTypeDef Dma::launch(Device& owner, const Device::Operation& op, uint8_t* data) noexcept {
+    auto& h = owner.handle_;
+    const bool read = op.phase == Phase::Read;
+    stage_.store(read ? Stage::Reading : Stage::Writing);
+    __DMB();
+    return read ? HAL_SD_ReadBlocks_DMA(&h, data, op.first, op.count)
+                : HAL_SD_WriteBlocks_DMA(&h, data, op.first, op.count);
+}
+
+Status Dma::finish(Device& owner, const Device::Operation& op, HAL_StatusTypeDef rc,
+                   bool direct) noexcept {
+    auto& h = owner.handle_;
+    const bool read = op.phase == Phase::Read;
+    const auto pending = read ? Stage::Reading : Stage::Writing;
+    auto& stream = *(read ? h.hdmarx : h.hdmatx);
+    const auto final = stage_.exchange(Stage::Idle);
+    __DMB();
+    if (rc != HAL_OK || final != Stage::Complete || h.ErrorCode ||
+        (stream.Instance->CR & DMA_SxCR_EN)) {
+        const auto error =
+            rc == HAL_OK && final == pending ? Status::Timeout : Device::classify(rc, h.ErrorCode);
+        const auto flags = h.Instance->STA;
+        stop(h, stream);
+        __DSB();
+        if (direct && (stream.Instance->CR & DMA_SxCR_EN)) {
+            stuck_();
+            __builtin_trap();
+        }
+        const auto status = owner.fail(op, error);
+        owner.failure_.flags |= flags;
+        return status;
+    }
+    // RX DMA can finish before the SDIO DATAEND IRQ. Cube leaves the
+    // mask enabled, which can consume the next polling command's flags.
+    h.Instance->MASK = 0;
+    // Cube clears DMAEN by rewriting DCTRL with DTEN still set. On F407
+    // this can restart RX and latch DTIMEOUT minutes later, while idle.
+    // Stop the data path before acknowledging its final flags.
+    h.Instance->DCTRL = 0;
+    h.Instance->ICR = SDIO_STATIC_DATA_FLAGS;
+    __DSB();
+    NVIC_ClearPendingIRQ(SDIO_IRQn);
+    return Status::Ok;
+}
+
+Status Dma::begin(Device& owner, bool write, io::block::Address first, io::Bytes bytes,
+                  misc::Millis timeout) noexcept {
+    if (request_ || owner.dma_ != this || owner.state() != io::block::State::Ready)
+        return Status::NotReady;
+    if (!timeout || timeout > Device::kMaxTimeout || bytes.empty() || bytes.size() % sector ||
+        bytes.size() > buffer_.size() || !valid(owner.handle_, buffer_))
+        return Status::InvalidArgument;
+    const auto count = static_cast<uint32_t>(bytes.size() / sector);
+    const auto capacity = owner.handle_.SdCard.LogBlockNbr;
+    if (first >= capacity || count > capacity - first)
+        return Status::OutOfRange;
+    const auto p = reinterpret_cast<uintptr_t>(bytes.data());
+    const auto b = reinterpret_cast<uintptr_t>(buffer_.data());
+    if (p < b + buffer_.size() && b < p + bytes.size())
+        return Status::InvalidArgument;
+    request_.emplace(Request{
+        &owner, Device::Operation{write ? Phase::Write : Phase::Read, timeout, first, count},
+        bytes});
+    if (write)
+        std::memcpy(buffer_.data(), bytes.data(), bytes.size());
+    const auto rc = launch(owner, request_->op, buffer_.data());
+    if (rc == HAL_OK)
+        return Status::Ok;
+    const auto error = finish(owner, request_->op, rc, false);
+    request_.reset();
+    return error;
+}
+
+Status Dma::poll(bool discard) noexcept {
+    if (!request_)
+        return Status::NotReady;
+    auto& r = *request_;
+    auto& owner = *r.device;
+    if (!r.checking) {
+        const auto stage = stage_.load();
+        if ((stage == Stage::Reading || stage == Stage::Writing) && r.op.remaining())
+            return Status::WouldBlock;
+        const auto status = finish(owner, r.op, HAL_OK, false);
+        if (status != Status::Ok) {
+            request_.reset();
+            return status;
+        }
+        r.checking = true;
+    } else if (HAL_GetTick() == r.lastCheck) {
+        return Status::WouldBlock;
+    }
+    // At most one CMD13 per tick while the card programs a completed write.
+    r.lastCheck = HAL_GetTick();
+    const auto status = owner.checkReady(r.op);
+    if (status == Status::WouldBlock)
+        return status;
+    if (status == Status::Ok && r.op.phase == Phase::Read && !discard)
+        std::memcpy(r.bytes.data(), buffer_.data(), r.bytes.size());
+    request_.reset();
+    return status;
+}
+
 Status Dma::run(Device& owner, Device::Operation& op, std::uint8_t* bytes) noexcept {
     auto& d = *owner.dma_;
     auto& h = owner.handle_;
+    if (d.request_)
+        return Status::NotReady;
     if (!valid(h, d.buffer_) || bool(d.wait_) != bool(d.notify_))
         return owner.fail(op, Status::InvalidArgument);
     const auto p = reinterpret_cast<std::uintptr_t>(bytes);
@@ -92,7 +196,6 @@ Status Dma::run(Device& owner, Device::Operation& op, std::uint8_t* bytes) noexc
     if (p < b + d.buffer_.size() && b < p + op.count * sector)
         return Status::InvalidArgument;
     const bool read = op.phase == Phase::Read;
-    auto& stream = *(read ? h.hdmarx : h.hdmatx);
     auto remaining = op.count;
     const bool direct = d.stuck_ && !(p & 15u) && p >= 0x20000000u && p < 0x20020000u &&
                         remaining <= (0x20020000u - p) / sector;
@@ -105,10 +208,7 @@ Status Dma::run(Device& owner, Device::Operation& op, std::uint8_t* bytes) noexc
             std::memcpy(data, bytes, n);
         if (!op.remaining())
             return owner.fail(op, Status::Timeout);
-        d.stage_.store(read ? Stage::Reading : Stage::Writing);
-        __DMB();
-        const auto rc = read ? HAL_SD_ReadBlocks_DMA(&h, data, op.first, op.count)
-                             : HAL_SD_WriteBlocks_DMA(&h, data, op.first, op.count);
+        const auto rc = d.launch(owner, op, data);
         const auto pending = read ? Stage::Reading : Stage::Writing;
         while (rc == HAL_OK && d.stage_.load() == pending) {
             const auto left = op.remaining();
@@ -117,29 +217,9 @@ Status Dma::run(Device& owner, Device::Operation& op, std::uint8_t* bytes) noexc
             if (d.wait_)
                 d.wait_(left);
         }
-        const auto final = d.stage_.exchange(Stage::Idle);
-        __DMB();
-        if (rc != HAL_OK || final != Stage::Complete || h.ErrorCode ||
-            (stream.Instance->CR & DMA_SxCR_EN)) {
-            const auto error = rc == HAL_OK && final == pending ? Status::Timeout
-                                                                : Device::classify(rc, h.ErrorCode);
-            const auto flags = h.Instance->STA;
-            stop(h, stream);
-            __DSB();
-            if (direct && (stream.Instance->CR & DMA_SxCR_EN)) {
-                d.stuck_();
-                __builtin_trap();
-            }
-            const auto status = owner.fail(op, error);
-            owner.failure_.flags |= flags;
-            return status;
-        }
-        // RX DMA can finish before the SDIO DATAEND IRQ. Cube leaves the
-        // mask enabled, which can consume the next polling command's flags.
-        h.Instance->MASK = 0;
-        h.Instance->ICR = SDIO_STATIC_DATA_FLAGS;
-        __DSB();
-        NVIC_ClearPendingIRQ(SDIO_IRQn);
+        const auto result = d.finish(owner, op, rc, direct);
+        if (result != Status::Ok)
+            return result;
         const auto status = owner.waitReady(op, read ? nullptr : d.pause_);
         if (status != Status::Ok)
             return status;

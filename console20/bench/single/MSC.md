@@ -26,8 +26,8 @@ slots, with readback before mapping, so out-of-order writes and replacements
 work. A session allows 255 changed data-sector writes, including host
 housekeeping. No garbage collection. A full log rejects new data. The
 tagged sector is erased on the next boot, so this prototype incurs wear.
-Flash programming is synchronous from the Cube storage callback and can
-delay other interrupts. This is not a general-purpose filesystem.
+Flash programming runs synchronously in foreground USB service.
+Single-bank Flash stalls can still delay interrupt handling. This is not a general-purpose filesystem.
 
 Copy UPDATE.BIN to the root and eject. Only successful SCSI eject freezes
 the volume. The foreground checks geometry, FAT copies, chain and payload

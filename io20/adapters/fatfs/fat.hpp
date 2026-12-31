@@ -4,6 +4,14 @@
 #include <io/fs/path.hpp>
 static_assert(_FS_LOCK > 0 && _USE_LFN && _LFN_UNICODE && _MIN_SS == _MAX_SS && sizeof(TCHAR) == 2);
 namespace io::fs {
+struct FormatOptions {
+    enum class Type { Auto, Fat12Or16, Fat32, ExFat };
+    Type type{Type::Auto};
+    std::string_view label{};
+    std::uint32_t clusterBytes{}; // Zero selects the FatFs default.
+    bool createMbr{};             // Replaces the partition table on the entire bound device.
+};
+
 class FatVolume : public IVolume {
     friend class FatFile;
     friend class FatDirectory;
@@ -21,6 +29,11 @@ public:
         _drive[2] = '/';
     }
     ~FatVolume() override { (void)unmount(); }
+    [[nodiscard]] bool usesDrive(unsigned index) const noexcept {
+        return _drive[0] && unsigned(_drive[0] - '0') == index;
+    }
+    // Exclusive ownership required. On success the verified volume is unmounted.
+    [[nodiscard]] Status format(const FormatOptions&, Bytes workspace) noexcept;
     FatVolume* fat() noexcept override { return this; }
     [[nodiscard]] bool isMounted() const noexcept override { return _mounted; }
     [[nodiscard]] Status mount() noexcept override;

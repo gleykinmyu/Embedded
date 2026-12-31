@@ -9,10 +9,6 @@ using io::block::State;
 using io::fatfs::Disk;
 constinit std::span<const Disk> table{};
 
-const Disk* findDisk(BYTE drive) noexcept {
-    return drive < table.size() ? &table[drive] : nullptr;
-}
-
 DRESULT translate(io::Status status) noexcept {
     using enum io::Status;
     switch (status) {
@@ -49,7 +45,7 @@ DSTATUS inspect(const Disk& disk, io::block::Layout& layout) noexcept {
 
 template<class Byte>
 DRESULT transfer(BYTE drive, Byte* data, DWORD first, UINT count) noexcept {
-    const auto* disk = findDisk(drive);
+    const auto* disk = io::fatfs::boundDisk(drive);
     if (!disk || !data || !count)
         return RES_PARERR;
     io::block::Layout layout{};
@@ -78,11 +74,16 @@ DRESULT output(void* buffer, T value) noexcept {
 }
 } // namespace
 
+const io::fatfs::Disk* io::fatfs::boundDisk(unsigned index) noexcept {
+    return index < table.size() ? &table[index] : nullptr;
+}
+
 io::Status io::fatfs::bind(std::span<const Disk> disks) noexcept {
     if (disks.empty() || disks.size() > UINT8_MAX + 1u)
         return Status::InvalidArgument;
     for (const auto& disk : disks)
-        if (disk.timeoutMs > block::IBlockDevice::kMaxTimeout)
+        if (disk.timeoutMs > block::IBlockDevice::kMaxTimeout || !disk.eraseBlocks ||
+            disk.eraseBlocks > 32768 || (disk.eraseBlocks & (disk.eraseBlocks - 1)))
             return Status::InvalidArgument;
     if (!table.empty())
         return Status::AccessDenied;
@@ -92,7 +93,7 @@ io::Status io::fatfs::bind(std::span<const Disk> disks) noexcept {
 
 extern "C" DSTATUS disk_status(BYTE drive) {
     io::block::Layout layout{};
-    const auto* disk = findDisk(drive);
+    const auto* disk = io::fatfs::boundDisk(drive);
     return disk ? inspect(*disk, layout) : STA_NOINIT;
 }
 
@@ -109,7 +110,7 @@ extern "C" DRESULT disk_write(BYTE drive, const BYTE* data, DWORD first, UINT co
 }
 
 extern "C" DRESULT disk_ioctl(BYTE drive, BYTE cmd, void* buffer) {
-    const auto* disk = findDisk(drive);
+    const auto* disk = io::fatfs::boundDisk(drive);
     if (!disk)
         return RES_PARERR;
     io::block::Layout layout{};
@@ -123,7 +124,7 @@ extern "C" DRESULT disk_ioctl(BYTE drive, BYTE cmd, void* buffer) {
     case GET_SECTOR_SIZE:
         return output<WORD>(buffer, static_cast<WORD>(layout.blockSize));
     case GET_BLOCK_SIZE:
-        return output<DWORD>(buffer, 1); // Unknown erase granularity.
+        return output<DWORD>(buffer, disk->eraseBlocks);
     default:
         return RES_PARERR;
     }
