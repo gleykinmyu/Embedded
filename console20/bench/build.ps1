@@ -9,6 +9,7 @@ param(
     [switch]$SpiDisk,
     [switch]$RamDisk,
     [switch]$DiskService,
+    [switch]$Partitioned,
     [switch]$ProvisionNor,
     [string]$Etl,
     [switch]$NoLto,
@@ -24,6 +25,7 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Push-Location $PSScriptRoot
 try {
+    if ($Partitioned) { $DiskService = $true }
     if ($DiskService) {
         if (!$SdWrite -or $ProvisionNor) { throw 'DiskService needs -SdWrite and excludes provisioning' }
         $RamDisk = $true
@@ -109,6 +111,7 @@ try {
         $sources += "$hal/Src/stm32f4xx_hal_spi.c"
     }
     if ($DiskService) {
+        if ($Partitioned) { $flags += '-DBENCH_PARTITIONED' }
         $flags += @('-DBENCH_DISK_SERVICE','-Istorage','-I../../third_party/FatFs','-I../../io20/adapters/fatfs')
         $cpp += @('../../io20/adapters/fatfs/diskio.cpp','../../io20/adapters/fatfs/fat.cpp')
         $sources += @('../../third_party/FatFs/ff.c','../../third_party/FatFs/option/unicode.c')

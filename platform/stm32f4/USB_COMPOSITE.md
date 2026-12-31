@@ -20,7 +20,7 @@ Standalone CDC keeps IRQ dispatch. Do not call the HAL handler separately.
 
 The default storage backend remains synchronous. A slow sector delays the next USB pass and
 console work. Tick and other interrupts remain enabled. The bridge requests
-250 ms for reads and 100 ms for writes. Use a bounded backend with exclusive
+250 ms for reads and 2000 ms for writes. Use a bounded backend with exclusive
 ownership. UsbComposite::Access::ReadOnly protects even writable devices
 at both SCSI mode sense and storage write dispatch.
 After a successful host eject, check event() in foreground and sync the disk
@@ -182,6 +182,65 @@ Ten further resets with debug sleep enabled passed the disk and CDC test
 with --seconds 2 per reset. Eject during an active CDC installation left
 ownership with CDC and the installation completed.
 
+## Shared Windows disk with three partitions
+
+Build `console20/bench/build.ps1 -Flash -Partitioned -SdWrite -Etl <include>`.
+This includes the disk service and requires Windows support for multiple
+partitions on removable media. Use this profile for simultaneous transfers.
+The original -DiskService profile keeps independent eject per LUN.
+
+With -Partitioned, the host sees a single USB mass storage disk with three
+partitions. Its virtual MBR preserves the existing SD FAT32 partition at the
+original offset. The 384 KiB NOR window and the 80 KiB RAM volume start on
+1 MiB boundaries beyond the physical SD. The disk signature derives from
+the SD CID. Reads of padding return zeros. Raw writes to the partition
+table, gaps and across partition boundaries are rejected. No physical
+partition table is updated by this mapping. Do not repartition in Windows.
+If a drive is missing or the SD lacks one supported primary MBR FAT32
+partition, startup falls back to the separate LUN profiles.
+
+Eject the entire device before local service. All three partitions share
+one ownership state. Unmount every local filesystem before calling
+`disk export sd` (any target re-exports the whole group). Do not reset
+without ejecting. Local SD formatting still replaces the physical MBR.
+The three_mount.py single-volume eject test refuses this shared mode.
+
+One BOT command is active at a time. The shared host queue removes the
+observed inter-LUN starvation. A slow command can still delay the next
+one. Write completion waits for NOR verification. The console can run
+during erase and page programming. All NOR profiles now use this worker.
+
+For unpaced Windows load, close other applications using the COM port.
+Run from console20/bench/single, substituting the actual serial and letters.
+
+    python three_stress.py SERIAL DEF --gap-ms 0 --seconds 600
+
+This mode runs CDC continuously and overwrites, flushes and verifies
+128 KiB SD, 16 KiB NOR and 16 KiB RAM per cycle. It rotates NOR writes
+through 16 slots (reserve 256 KiB on LOGS). Use test media, as the test
+consumes flash erase cycles. Files are created exclusively and removed
+only after verification. Each worker records its maximum verification gap.
+
+### Unpaced shared-disk result on STM32F407VG
+
+The initial shared-disk run lasted 602.02 seconds. SD completed 524
+write/read pairs, LOGS 518 and RAMDISK 456. Maximum intervals between
+successful checks were 2.017, 1.503 and 2.094 seconds respectively.
+All files matched after close and reopen. The monitor received 1,097,978
+valid CDC replies, with 1.022 ms p95 and 8.907 ms maximum latency. TIM2
+measured 71.64% awake time, including CPU work and synchronous SPI
+transfers. There were no SD recovery attempts. CHKDSK returned zero
+for all three partitions. This test measures progress under contention,
+not independent parallel I/O or the peak bandwidth of each device.
+
+The final build (53,816-byte binary) also passed a 181.83 s unpaced
+run after a group eject, local mount, rejection of export while mounted,
+unmount and re-export. SD, NOR and RAM completed 157, 150 and 136 pairs.
+CDC returned 337,569 correct replies (1.001 ms p95, 6.923 ms max).
+All three CHKDSK runs passed again. The first prototype without a disk ID
+had failed enumeration when Windows attempted to write sector zero.
+The synthesized signature avoids writing the physical MBR.
+
 ## F407VG dual storage bench
 
 Build with -Flash -SpiDisk -SdWrite -Etl <absolute-include-directory>.
@@ -197,7 +256,7 @@ the OEM marker, geometry and signature and skips unrecognized NOR media.
 Omit -SdWrite for read-only USB access to both media.
 
 Partition maps 512-byte blocks onto 4 KiB erase sectors with one 4 KiB
-scratch buffer. A synchronous erase and rewrite delays CDC service.
+scratch buffer. The synchronous partition API can delay its caller during erase.
 Writes are neither atomic nor wear levelled. Use a snapshot or hand over
 exclusive filesystem ownership before exporting live application logs.
 

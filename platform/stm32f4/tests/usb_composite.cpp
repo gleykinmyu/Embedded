@@ -1,3 +1,4 @@
+#include "../../../console20/bench/storage/partitioned.hpp"
 #include "usbd_msc_data.h"
 #include <io/ram_disk.hpp>
 #include <stm32f4/usb_composite.hpp>
@@ -72,9 +73,52 @@ static void asyncTest() {
     fake.result = Status::Ok;
     assert(stm32f4_msc_poll() == 1 && usb.dirty() && !fake.discarded);
     assert(stm32f4_msc_poll() == 0 && !disk.reads && !disk.writes);
+    USBD_MSC_BOT_HandleTypeDef bot{};
+    USBD_HandleTypeDef controller{{nullptr, &bot}};
+    bot.cbw.CB[0] = 0x1b;
+    bot.cbw.CB[4] = 2;
+    bot.scsi_medium_state = 1;
+    stm32f4_msc_in_complete(&controller);
+    assert(!bot.scsi_medium_state && storage.ready(0) != 0);
+    assert(usb.reinsert() && storage.ready(0) == 0);
 }
 
+static void partitionTest() {
+    static uint8_t media[128 * 512], nor[768 * 512], ram[160 * 512];
+    RamDisk a(media), b(nor), c(ram);
+    assert(a.initialize(0) == Status::Ok && b.initialize(0) == Status::Ok &&
+           c.initialize(0) == Status::Ok);
+    storage::Partitioned group(a, {}, b, {}, c, 42);
+    assert(group.initialize(500) == Status::Unsupported);
+    media[510] = 85;
+    media[511] = 170;
+    media[450] = 12;
+    media[454] = 63;
+    media[458] = 65;
+    media[466] = 1;
+    assert(group.initialize(500) == Status::Unsupported);
+    media[466] = 0;
+    assert(group.initialize(500) == Status::Ok);
+    uint8_t data[1024]{};
+    assert(group.read(0, data, 100) == Status::Ok && data[466] == 1 && data[482] == 1 &&
+           media[466] == 0 && data[440] == 42 && !media[440]);
+    assert(group.write(0, data, 100) == Status::AccessDenied);
+    assert(group.write(127, data, 100) == Status::AccessDenied);
+    assert(group.write(2047, data, 100) == Status::AccessDenied);
+    assert(group.write(4096 + 159, data, 100) == Status::OutOfRange);
+    assert(group.write(UINT32_MAX, data, 100) == Status::OutOfRange);
+    auto backend = group.backend();
+    for (auto start : {63u, 2048u, 4096u}) {
+        data[0] = uint8_t(start / 2048 + 1);
+        assert(backend.begin(backend.context, true, start, data) == Status::Ok);
+        assert(group.sync(500) == Status::WouldBlock);
+        assert(backend.poll(backend.context, false) == Status::Ok);
+    }
+    assert(media[63 * 512] == 1 && nor[0] == 2 && ram[0] == 3);
+    assert(group.read(2047, data, 100) == Status::Ok && data[0] == 0 && data[512] == 2);
+}
 int main(int argc, char**) {
+    partitionTest();
     if (argc > 1) {
         asyncTest();
         return 0;

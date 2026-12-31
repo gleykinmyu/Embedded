@@ -7,6 +7,8 @@
 namespace w25q16 {
 // A sector-aligned partition. Synchronous writes, no wear levelling or power-loss protection.
 class Partition final : public io::block::IBlockDevice {
+    friend class Async;
+    class Async* pending{};
     using Status = io::Status;
     using State = io::block::State;
     using Ms = misc::Millis;
@@ -17,6 +19,8 @@ class Partition final : public io::block::IBlockDevice {
     State current = State::Uninitialized;
     uint8_t buf[sector];
     Status check(uint32_t first, size_t size, Ms ms) const {
+        if (pending)
+            return Status::WouldBlock;
         if (current != State::Ready)
             return Status::NotReady;
         if (!size || size % 512 || ms > kMaxTimeout)
@@ -60,6 +64,8 @@ public:
         : flash(f), base(offset), length(bytes), now(clock) {}
     State state() const noexcept override { return current; }
     Status initialize(Ms ms) noexcept override {
+        if (pending)
+            return Status::WouldBlock;
         if (!now || !length || base % sector || length % sector || base > Flash::capacity ||
             length > Flash::capacity - base || ms > kMaxTimeout)
             return Status::InvalidArgument;

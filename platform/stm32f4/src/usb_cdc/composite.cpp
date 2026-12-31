@@ -173,8 +173,8 @@ void stm32f4_msc_in_complete(USBD_HandleTypeDef* dev) {
         m->bot_state == USBD_BOT_IDLE) {
         MscBridge::eject(m->cbw.bLUN);
         // Cube shares the medium flag. ready() tracks eject per LUN.
-        if (MscBridge::maxLun())
-            m->scsi_medium_state = 0;
+        // A single LUN can also be reinserted after local service.
+        m->scsi_medium_state = 0;
     }
 }
 }

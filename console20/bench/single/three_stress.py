@@ -23,6 +23,7 @@ def run(port, drives, seconds, gap_ms):
     stop = threading.Event()
     stats = {letter: [0, 0] for letter in drives}
     delays = []
+    saturated = gap_ms == 0
     start = clock()
     deadline = start + seconds
     last = dict.fromkeys(drives, start)
@@ -38,12 +39,16 @@ def run(port, drives, seconds, gap_ms):
         reads, writes = 0, 0
         next_write = 0
         data = None
+        # Rotate contiguous writes on NOR instead of throttling them.
+        slots = 16 if saturated and letter == drives[1] else 1
+        expected = bytearray()
+        offset = 0
         try:
             with mmap.mmap(-1, size) as page:
                 addr = c.addressof(c.c_char.from_buffer(page))
 
                 def transfer(fn):
-                    if not k.SetFilePointerEx(h, 0, None, 0) or not fn(h, addr, size, c.byref(count), None):
+                    if not k.SetFilePointerEx(h, offset, None, 0) or not fn(h, addr, size, c.byref(count), None):
                         raise c.WinError(c.get_last_error())
                     if count.value != size:
                         raise IOError(f'{path} short transfer: {count.value}')
@@ -51,6 +56,8 @@ def run(port, drives, seconds, gap_ms):
                 while not stop.is_set() and clock() < deadline:
                     if clock() >= next_write:
                         data = hashlib.shake_256(f'{letter}-{token}-{writes}'.encode()).digest(size)
+                        offset = (writes % slots) * size
+                        expected[offset:offset + size] = data
                         page[:] = data
                         transfer(k.WriteFile)
                         if not k.FlushFileBuffers(h):
@@ -72,7 +79,7 @@ def run(port, drives, seconds, gap_ms):
                         stop.wait(gap_ms / 1000)
         finally:
             k.CloseHandle(h)
-        if not reads or path.read_bytes() != data:
+        if not reads or path.read_bytes() != expected:
             raise IOError(f'{path} failed final verification')
         path.unlink()
 
@@ -87,7 +94,8 @@ def run(port, drives, seconds, gap_ms):
                 print(round(t-start), stats, len(delays), round(max(delays), 2),
                       query(port, b'sdio').decode(), flush=True)
                 next_report = t + 30
-            stop.wait(.01)
+            if not saturated:
+                stop.wait(.01)
 
     def guarded(fn, *args):
         try:
@@ -100,7 +108,8 @@ def run(port, drives, seconds, gap_ms):
     with ThreadPoolExecutor(4) as pool:
         jobs = [pool.submit(guarded, monitor)]
         # Bound erase cycles on NOR while continuously verifying reads.
-        for letter, size, period in zip(drives, (131072, 16384, 16384), (0, 15, 0)):
+        periods = (0, 0, 0) if saturated else (0, 15, 0)
+        for letter, size, period in zip(drives, (131072, 16384, 16384), periods):
             jobs.append(pool.submit(guarded, disk, letter, size, period))
         for job in jobs:
             job.result()
@@ -117,11 +126,20 @@ def identify(serial_number, letters):
         raise ValueError('expected SD, NOR, RAM drive letters')
     port, = [p.device for p in list_ports.comports() if
              (p.vid, p.pid, p.serial_number) == (0x483, 0x5721, serial_number)]
+    if len(set(letters)) != 3:
+        raise ValueError('duplicate drive')
+    grouped = None
     for i, letter in enumerate(letters):
-        actual = subprocess.check_output(['powershell.exe', '-NoProfile', '-Command',
-            f'(Get-Partition -DriveLetter {letter} | Get-Disk).SerialNumber'], text=True, timeout=90)
-        if actual.strip() != serial_number[:-1]+str(i) or k.GetDriveTypeW(letter+':/') != 2:
-            raise ValueError(f'{letter} is not the selected removable LUN')
+        info = subprocess.check_output(['powershell.exe', '-NoProfile', '-Command',
+            f'$p=Get-Partition -DriveLetter {letter}; ($p|Get-Disk).SerialNumber; $p.PartitionNumber; $p.Size'],
+            text=True, timeout=90).splitlines()
+        actual, part, size = (s.strip() for s in info)
+        if grouped is None:
+            grouped = actual == serial_number
+        ok = (actual == serial_number and int(part) == i + 1 if grouped
+              else actual == serial_number[:-1]+str(i))
+        if not ok or k.GetDriveTypeW(letter+':/') != 2 or (i and int(size) != (393216,81920)[i-1]):
+            raise ValueError(f'{letter} is not the selected removable volume')
     return port
 
 

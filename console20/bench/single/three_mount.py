@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import ctypes as c
 from ctypes import wintypes as w
 import os
+import subprocess
 import threading
 import time
 
@@ -94,7 +95,12 @@ if __name__ == '__main__':
     gap = None if args.gap_ms is None else args.gap_ms / 1000
     if (gap is not None and gap < 0) or not 1 <= args.limit <= 120 or args.cycles < 1:
         parser.error('invalid gap, limit or cycles')
-    with serial.Serial(identify(args.serial, letters), 115200, timeout=4) as stream:
+    port = identify(args.serial, letters)
+    ids = subprocess.check_output(['powershell.exe', '-NoProfile', '-Command',
+        f"(Get-Partition -DriveLetter {','.join(letters)}).DiskNumber"], text=True, timeout=90)
+    if len(set(ids.split())) != 3:
+        parser.error('requires independent LUNs: partitioned storage must be ejected as a group')
+    with serial.Serial(port, 115200, timeout=4) as stream:
         if not query(stream, b'sdio').startswith(b'width='):
             parser.error('expected three-drive diagnostics')
         for i in range(args.cycles):

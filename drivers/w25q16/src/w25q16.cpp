@@ -147,12 +147,7 @@ Status Flash::programPage(std::uint32_t address, io::ConstBytes src,
     auto result = begin(timer, timeoutMs, Operation::Access);
     if (result != Status::Ok)
         return result;
-    result = enableWrite(timer);
-    if (result != Status::Ok)
-        return result;
-    const auto commandBytes = command(opcode::pageProgram, address);
-    const Transfer parts[]{Transfer::write(commandBytes), Transfer::write(src)};
-    result = send(timer, parts);
+    result = issueProgram(timer, address, src);
     if (result != Status::Ok)
         return result;
     result = waitReady(timer, programPollMs, WaitPhase::AfterWrite);
@@ -168,15 +163,37 @@ Status Flash::eraseSector(std::uint32_t address, misc::Millis timeoutMs) noexcep
     auto result = begin(timer, timeoutMs, Operation::Access);
     if (result != Status::Ok)
         return result;
-    result = enableWrite(timer);
-    if (result != Status::Ok)
-        return result;
-    const auto commandBytes = command(opcode::sectorErase, address);
-    const Transfer parts[]{Transfer::write(commandBytes)};
-    result = send(timer, parts);
+    result = issueErase(timer, address);
     if (result != Status::Ok)
         return result;
     result = waitReady(timer, erasePollMs, WaitPhase::AfterWrite);
     return result == Status::Ok ? verify(timer, address, {}) : result;
+}
+Status Flash::issueProgram(Timeout timer, uint32_t address, io::ConstBytes src) noexcept {
+    auto result = enableWrite(timer);
+    if (result != Status::Ok)
+        return result;
+    const auto commandBytes = command(opcode::pageProgram, address);
+    const Transfer parts[]{Transfer::write(commandBytes), Transfer::write(src)};
+    return send(timer, parts);
+}
+Status Flash::issueErase(Timeout timer, uint32_t address) noexcept {
+    auto result = enableWrite(timer);
+    if (result != Status::Ok)
+        return result;
+    const auto commandBytes = command(opcode::sectorErase, address);
+    const Transfer parts[]{Transfer::write(commandBytes)};
+    return send(timer, parts);
+}
+Status Flash::ready(Timeout timer, bool afterWrite) noexcept {
+    if (!identified_)
+        return Status::NotReady;
+    Byte flags{};
+    auto s = readStatusRegister(timer, flags);
+    if (s != Status::Ok)
+        return s;
+    if (flags & busy)
+        return Status::WouldBlock;
+    return afterWrite && (flags & wel) ? Status::AccessDenied : Status::Ok;
 }
 } // namespace w25q16
