@@ -1,5 +1,8 @@
 # STM32F4 USB FS composite device
 
+See the [storage integration guide](STORAGE.md) for reusable components and
+the [bench record](STORAGE_TESTS.md) for idle and saturation measurements.
+
 Link one USB target per firmware. Choose stm32f4_usb_composite for CDC ACM
 and MSC or stm32f4_usb_cdc for CDC alone. Supply the board clock (48 MHz
 USB), PA11/PA12, IRQ dispatch, descriptors, Cube HAL and device sources.
@@ -25,7 +28,9 @@ ownership. UsbComposite::Access::ReadOnly protects even writable devices
 at both SCSI mode sense and storage write dispatch.
 After a successful host eject, check event() in foreground and sync the disk
 before consuming it. Discarded indicates a closed gate at eject. Neither
-event permits further transfers until restart. Unplugging is not ejecting.
+event permits further transfers on its own. After Ejected, unmount and
+sync local volumes before reinsert(). Discarded requires restart.
+Unplugging is not ejecting.
 
 ## F407 examples
 
