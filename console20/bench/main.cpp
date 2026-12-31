@@ -31,11 +31,7 @@ static void configureSdio(SD_HandleTypeDef& sd) {
     HAL_GPIO_Init(GPIOC, &pin);
     sd.Instance = SDIO;
     sd.Init.BusWide = SDIO_BUS_WIDE_1B;
-#ifdef BENCH_RAM_DISK
-    sd.Init.ClockDiv = 6; // 6 MHz, single data line
-#else
     sd.Init.ClockDiv = 2; // 12 MHz
-#endif
 }
 #endif
 // Freestanding image: virtual destructors reference both delete forms.
@@ -75,11 +71,7 @@ extern "C" void run() {
     alignas(16) static uint8_t workspace[512];
 #endif
     Dma dma(workspace, Dma::Wait::create<&waitDma>(), Dma::Notify::create<&notifyDma>());
-#ifdef BENCH_RAM_DISK
-    stm32f4::sd::Device disk(sd, stm32f4::sd::WidthPolicy::Configured, dma);
-#else
     stm32f4::sd::Device disk(sd, stm32f4::sd::WidthPolicy::Automatic, dma);
-#endif
 #else
     stm32f4::sd::Device disk(sd, stm32f4::sd::WidthPolicy::Automatic);
 #endif
@@ -90,6 +82,7 @@ extern "C" void run() {
         HAL_Delay(50);
         status = disk.initialize(3000);
     }
+    traffic.width = static_cast<uint32_t>(disk.busWidth());
 #endif
     sd_probe[0] = 1 + static_cast<uint32_t>(status);
     sd_probe[1] = disk.lastFailure().halError;
@@ -118,6 +111,7 @@ extern "C" void run() {
         io::Bytes data{};
         bool retry{};
         bool recover() {
+            ++traffic.retries;
             retry = false;
             auto count = card.SdCard.LogBlockNbr;
             uint32_t cid[4];
@@ -141,6 +135,7 @@ extern "C" void run() {
                    [](void* context, bool write, uint32_t address, io::Bytes data) noexcept {
                        auto& b = *static_cast<Backend*>(context);
 #ifdef BENCH_RAM_DISK
+                       traffic.record(write, address, data.size() / 512);
                        b.retry = !write;
                        b.address = address;
                        b.data = data;

@@ -219,11 +219,71 @@ The RAM device borrows 80 KiB of SRAM. The board builds a fresh FAT12
 filesystem on reset, separately from the io::block::RamDisk driver.
 Always eject all mounted volumes before resetting. RAM files are temporary.
 
-This profile uses 6 MHz one-bit SDIO DMA with 512-byte requests. After
+This profile uses 12 MHz SDIO DMA. It compares sector zero in narrow
+and wide mode before selecting four data lines, with one-bit fallback.
+USB logical sectors remain 512 bytes. Cube can submit up to eight sectors
+per DMA operation. After
 a failed read the bench tries one restart and checks CID and sector count
 before resubmission. Discarded requests and writes are never replayed.
 A persistent failure requires a reset. The other profiles retain their
 existing SD bus width, packet size and error policy.
+
+### Measuring Windows mount latency
+
+Use the disk service profile. The sdio command reports initial bus width,
+read requests, sectors read, write requests and recovery attempts, plus the
+start LBA and length of the longest sequence of adjacent reads since boot.
+The counters refer to storage callbacks, not Windows file operations.
+
+Windows with Python and pyserial, from console20/bench/single. Replace
+SERIAL with the full CDC serial and DEF with the SD, NOR and RAM letters.
+Close open SD files first. The mount test ejects and re-exports SD. It
+does not format a volume. The stress test creates exclusive temporary
+files, flushes writes and compares unbuffered reads. Leave 128 KiB on SD
+and 16 KiB each on the two other volumes available for test payloads.
+
+    python three_mount.py SERIAL DEF --cycles 4
+    python three_mount.py SERIAL DEF --gap-ms 50
+    python three_stress.py SERIAL DEF --seconds 900
+
+On the bench the FAT32 partition begins at LBA 63, followed by 32 reserved
+sectors and a 7,456-sector FAT. The longest observed read started at 95 and
+covered 7,464 sectors. One typical Windows mount read 7,503 sectors in
+944 requests. From successful export to root listing the older 6 MHz
+one-bit, single-sector profile took 11.28-11.29 s (three trials). With
+the new profile three of four trials took 5.38-5.41 s. One took 10.80 s
+and read 15,108 sectors. Two further quiet re-exports after the stress tests (one second
+offline before export) each took 10.82 s with 15,107 sectors read.
+The service image with LTO uses 51,276 bytes
+of Flash and 98,512 bytes of static SRAM, including the RAM disk.
+
+
+All three LUNs share one Bulk-Only Transport endpoint pair. Commands are
+serialized and Windows decides which LUN is served next. On this host,
+continuous uncached 16 KiB reads from both other LUNs prevented further SD
+reads from reaching the board. SD opened in 75.95 s when that load stopped
+at 65 s. With a 50 ms gap between reads per peer it opened in 19.49 and
+19.52 s, including two FAT scans. These measurements reproduce the symptom
+under load, not the exact historical workload. Firmware cannot schedule
+a request the host has not sent. For applications that control the PC,
+open the SD root before starting other transfers and bound outstanding
+work on the other drives. The benchmark gap applies only to its workers.
+Use --gap-ms 0 to reproduce saturation. The stress test reports a gap
+longer than 30 seconds as a failure even when the file contents match.
+
+### Concurrent verification on F407VG
+
+A 900 s diagnostic run deliberately varied NOR load. Without gaps,
+SD completed no cycles for over 90 s while NOR and RAM made progress.
+Pausing only the test NOR reader for 2 s allowed four SD cycles. All
+payloads ultimately matched, but this run failed the latency criterion.
+
+In a separate 601 s run with 50 ms peer gaps, SD completed 743 writes
+and 743 reads, NOR 38 writes and 2,974 reads, RAM 1,860 of each. Longest
+intervals between verified reads were 2.005, 1.284 and 1.232 seconds
+respectively. The CDC monitor checked 33,983 replies (7.78 ms p95,
+225.97 ms maximum). TIM2 awake fraction was 42.58%. No SD recovery
+occurred. Windows CHKDSK returned 0 on all three volumes after cleanup.
 
 ## Optional FatFs maintenance console
 

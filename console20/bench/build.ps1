@@ -93,7 +93,7 @@ try {
         if ($SdDma) {
             $flags += @('-DBENCH_SD_DMA', "-I$Etl")
             if ($RamDisk) {
-                $flags += @('-DBENCH_SD_ASYNC','-DBENCH_RAM_DISK','-DMSC_BOT_MAX_LUN=3','-DMSC_MEDIA_PACKET=512')
+                $flags += @('-DBENCH_SD_ASYNC','-DBENCH_RAM_DISK','-DMSC_BOT_MAX_LUN=3','-DMSC_MEDIA_PACKET=4096')
             } elseif ($SdAsync) { $flags += @('-DBENCH_SD_ASYNC', '-DMSC_MEDIA_PACKET=4096') }
             $cpp += @('sd_dma_board.cpp', "$platform/src/sd_dma.cpp")
             $sources += "$hal/Src/stm32f4xx_hal_dma.c"

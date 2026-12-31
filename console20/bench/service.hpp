@@ -8,6 +8,33 @@
 inline storage::Commands* diskCommands{};
 #endif
 
+#ifdef BENCH_RAM_DISK
+struct SdTraffic {
+    uint32_t width{}, reads{}, sectors{}, writes{}, retries{}, next{}, first{}, run{}, longest{},
+        base{};
+    void record(bool write, uint32_t address, uint32_t count) noexcept {
+        if (write) {
+            ++writes;
+            run = 0;
+            return;
+        }
+        ++reads;
+        sectors += count;
+        if (!run || address != next) {
+            first = address;
+            run = 0;
+        }
+        next = address + count;
+        run += count;
+        if (run > longest) {
+            longest = run;
+            base = first;
+        }
+    }
+};
+inline SdTraffic traffic;
+#endif
+
 // Drain the current response before consuming another command.
 inline bool consoleReady(const stm32f4::UsbCdcStream& stream,
                          const demo::Terminal& terminal) noexcept {
@@ -36,6 +63,19 @@ class BenchService {
         demo::commands[3],
         demo::commands[4],
         {"cpu", "", false, cpu},
+#ifdef BENCH_RAM_DISK
+        {"sdio", "", false,
+         [](svc::Reply& r, svc::Text, const demo::View&, const svc::Counters&,
+            demo::Table) noexcept {
+             r.field("width=", traffic.width);
+             r.field(" reads=", traffic.reads);
+             r.field(" sectors=", traffic.sectors);
+             r.field(" writes=", traffic.writes);
+             r.field(" retries=", traffic.retries);
+             r.field(" base=", traffic.base);
+             r.field(" longest=", traffic.longest);
+         }},
+#endif
 #ifdef BENCH_DISK_SERVICE
         {"disk", " list|info|mount|unmount|format|export", true,
          [](svc::Reply& r, svc::Text arg, const demo::View&, const svc::Counters&,
