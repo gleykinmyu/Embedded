@@ -4,6 +4,8 @@ Portable C++20 libraries for microcontrollers and desktop applications. Use a C+
 
 [Run the examples](examples/README.md) · [Быстрый старт на русском](examples/README.ru.md)
 
+[lighting20](lighting20/README.md) provides fixed-capacity DMX routing and merging.
+
 ## Integration
 
 After defining your application target, add this repository as a subdirectory.
