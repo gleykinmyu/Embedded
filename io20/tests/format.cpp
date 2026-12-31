@@ -76,9 +76,13 @@ int main() {
     uint8_t scratch[4096];
     bool local = false;
     auto released = [](void* p) noexcept { return *static_cast<bool*>(p); };
+    auto publish = [](void* p) noexcept {
+        *static_cast<bool*>(p) = false;
+        return true;
+    };
     const storage::Target targets[] = {{"sd", "SDCARD", v0, released, &local, true},
                                        {"flash", "LOGS", v1, released, &local, false},
-                                       {"ram", "RAMDISK", v2, released, &local, false}};
+                                       {"ram", "RAMDISK", v2, released, &local, false, publish}};
     storage::Commands cmd(targets, drives, scratch);
     const storage::Target wrong[] = {
         {"sd", "SDCARD", v2, released, &local, true}, targets[1], targets[2]};
@@ -104,8 +108,12 @@ int main() {
     assert(run(&cmd, "disk mount ram\n") == "OK");
     assert(run(&cmd, "disk format ram fat ERASE-ram\n") == "ERR unmount first");
     assert(alias.format({}, scratch) == F::Busy && alias.mount() == F::Busy);
+    assert(run(&cmd, "disk export ram\n") == "ERR unmount first");
     assert(v2.mkdir("/CHECK") == F::Ok);
     assert(run(&cmd, "disk unmount ram\n") == "OK");
+    assert(run(&cmd, "disk export ram\n") == "OK" && !local);
+    assert(run(&cmd, "disk export ram\n") == "ERR eject USB first");
+    local = true;
     assert(run(&cmd, "disk format flash fat ERASE-flash\n") == "OK");
     a.protect = true;
     assert(v0.format({}, scratch) == F::WriteProtected);

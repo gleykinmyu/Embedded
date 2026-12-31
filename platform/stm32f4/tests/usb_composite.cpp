@@ -1,3 +1,4 @@
+#include "usbd_msc_data.h"
 #include <io/ram_disk.hpp>
 #include <stm32f4/usb_composite.hpp>
 #include "usbd_msc.h"
@@ -120,6 +121,10 @@ int main(int argc, char**) {
     bot.cbw.bLUN = 2;
     stm32f4_msc_in_complete(&controller);
     assert(storage.ready(2) != 0 && storage.ready(1) == 0);
+    MSC_Mode_Sense6_data[2] = 0x81;
+    assert(!storage.protectedMedia(2) && MSC_Mode_Sense6_data[2] == 1);
+    assert(storage.write(2, data, 0, 1) != 0 && storage.protectedMedia(255));
+    assert(tmp.reinsert() && !tmp.reinsert() && storage.ready(2) == 0 && !tmp.dirty());
     assert(storage.write(1, data, 0, 2) == 0 && second.writes == 1 && logs.dirty() && !usb.dirty());
     assert(storage.read(0, data, 6, 2) != 0 && disk.reads == 1);
 }

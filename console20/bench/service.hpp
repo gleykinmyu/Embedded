@@ -37,7 +37,7 @@ class BenchService {
         demo::commands[4],
         {"cpu", "", false, cpu},
 #ifdef BENCH_DISK_SERVICE
-        {"disk", " list|info|mount|unmount|format", true,
+        {"disk", " list|info|mount|unmount|format|export", true,
          [](svc::Reply& r, svc::Text arg, const demo::View&, const svc::Counters&,
             demo::Table) noexcept {
              if (stm32f4_msc_inflight())

@@ -34,6 +34,8 @@ public:
     }
     [[nodiscard]] io::Status start(UsbComposite* second = nullptr,
                                    UsbComposite* third = nullptr) noexcept;
+    // Foreground only, after local unmount and sync.
+    [[nodiscard]] bool reinsert() noexcept;
     [[nodiscard]] Event event() const noexcept { return event_.load(); }
     [[nodiscard]] bool dirty() const noexcept { return dirty_.load(); }
 

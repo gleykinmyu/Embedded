@@ -239,6 +239,7 @@ The confirmation token prevents accidental erasure and provides no authenticatio
 | disk info flash | Show one device (sd, flash or ram) |
 | disk mount ram | Mount an ejected device locally with FatFs |
 | disk unmount ram | Release the local filesystem |
+| disk export ram | Return an unmounted drive to USB without resetting the MCU |
 | disk format ram auto | Show the required confirmation without writing |
 | disk format ram auto ERASE-ram | Replace the filesystem on the RAM device |
 
@@ -255,8 +256,11 @@ Formatting runs synchronously in the foreground and may delay USB traffic.
 Keep other drives idle. Do not reset or disconnect during the operation.
 An error after writing begins can leave an incomplete filesystem.
 After OK, use disk mount and disk unmount to check local access.
-Eject remaining drives before reset to re-export them. Reset always
-recreates RAMDISK, so check RAM locally before resetting.
+Use disk export with the same target to let Windows rediscover the
+volume. A reset recreates RAMDISK. The bridge clears the shared MODE
+SENSE(6) protection bit before each query because CubeF4 1.28.3 clears
+the MODE SENSE(10) buffer instead. Eject and DMA busy states still
+block transfers independently of the write-protection policy.
 
 Host test io_format exercises the parser and real FatFs on memory devices,
 including FAT12, FAT16 and FAT32. For the 61,071,360-sector SD model

@@ -16,6 +16,7 @@ struct Target {
     bool (*released)(void*) noexcept;
     void* context;
     bool mbr;
+    bool (*publish)(void*) noexcept {};
 };
 
 class Commands {
@@ -96,6 +97,13 @@ public:
             }
             if (!local)
                 return r.add("ERR eject USB first");
+            if (op == "export" && args.empty()) {
+                if (t.volume.isMounted())
+                    return r.add("ERR unmount first");
+                if (disk.device.sync(disk.timeoutMs) != io::Status::Ok)
+                    return r.add("ERR sync");
+                return r.add(t.publish && t.publish(t.context) ? "OK" : "ERR export");
+            }
             if (op == "mount" && args.empty())
                 return report(r, t.volume.mount());
             if (op == "unmount" && args.empty())

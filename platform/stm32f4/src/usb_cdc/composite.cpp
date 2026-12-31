@@ -1,5 +1,6 @@
 #include <stm32f4/usb_composite.hpp>
 #include "usbd_msc.h"
+#include "usbd_msc_data.h"
 
 namespace stm32f4 {
 static UsbComposite* volumes[3];
@@ -41,6 +42,14 @@ io::Status UsbComposite::start(UsbComposite* second, UsbComposite* third) noexce
         return Status::Ok;
     volumes[0] = volumes[1] = volumes[2] = nullptr;
     return Status::IoError;
+}
+
+bool UsbComposite::reinsert() noexcept {
+    if (event() != Event::Ejected || !enabled() || prepare() != io::Status::Ok)
+        return false;
+    dirty_ = false;
+    event_ = Event::Online;
+    return true;
 }
 
 struct MscBridge {
@@ -90,10 +99,13 @@ struct MscBridge {
         return 0;
     }
     static int8_t protectedMedia(uint8_t lun) {
-        return ready(lun) || volumes[lun]->access_ == UsbComposite::Access::ReadOnly ||
-                       volumes[lun]->disk_.state() == io::block::State::ReadOnly
-                   ? 1
-                   : 0;
+        // CubeF4 1.28.3 clears MODE SENSE(10) instead of MODE SENSE(6).
+        // The shared response must not retain another LUN's protection bit.
+        MSC_Mode_Sense6_data[2] &= 0x7f;
+        if (lun >= 3 || !volumes[lun])
+            return 1;
+        return volumes[lun]->access_ == UsbComposite::Access::ReadOnly ||
+               volumes[lun]->disk_.state() == io::block::State::ReadOnly;
     }
     static bool valid(uint8_t lun, uint32_t a, uint16_t n) {
         return !ready(lun) && n && a < volumes[lun]->blocks_ && n <= volumes[lun]->blocks_ - a;

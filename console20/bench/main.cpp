@@ -192,9 +192,11 @@ extern "C" void run() {
     auto released = [](void* context) noexcept {
         return static_cast<Usb*>(context)->event() == Usb::Event::Ejected;
     };
-    const storage::Target targets[] = {{"sd", "SDCARD", sdVolume, released, &composite, true},
-                                       {"flash", "LOGS", flashVolume, released, &logs, false},
-                                       {"ram", "RAMDISK", ramVolume, released, &temp, false}};
+    auto publish = [](void* ctx) noexcept { return static_cast<Usb*>(ctx)->reinsert(); };
+    const storage::Target targets[] = {
+        {"sd", "SDCARD", sdVolume, released, &composite, true, publish},
+        {"flash", "LOGS", flashVolume, released, &logs, false, publish},
+        {"ram", "RAMDISK", ramVolume, released, &temp, false, publish}};
     storage::Commands commands(targets, drives, work);
     diskCommands = &commands;
 #endif
