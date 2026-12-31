@@ -110,7 +110,8 @@ static void partitionTest() {
     auto backend = group.backend();
     for (auto start : {63u, 2048u, 4096u}) {
         data[0] = uint8_t(start / 2048 + 1);
-        assert(backend.begin(backend.context, true, start, data) == Status::Ok);
+        assert(backend.begin(backend.context, true, start, io::Bytes{data, sizeof data}) ==
+               Status::Ok);
         assert(group.sync(500) == Status::WouldBlock);
         assert(backend.poll(backend.context, false) == Status::Ok);
     }
