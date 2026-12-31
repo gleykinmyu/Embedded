@@ -2,7 +2,7 @@
 // and calls through both interfaces visible to the object-file symbol checker.
 #include <mem/algorithm.hpp>
 #include <mem/array.hpp>
-#include <mem/bip_buffer.hpp>
+#include <mem/ring_buffer.hpp>
 #include <mem/ring_buffer.hpp>
 #include <mem/id_registry.hpp>
 #include <mem/intrusive_list.hpp>
@@ -40,5 +40,5 @@ extern "C" int mem20_probe(Item& item, std::size_t i) {
     return result + int(mem::tryAt(nodes, i) != nullptr);
 }
 
-template class mem::detail::Buffer<std::uint8_t, 32, mem::Spsc, false>;
-template class mem::detail::Buffer<std::uint8_t, 64, mem::Spsc, true>;
+template class mem::RingBuffer<std::uint8_t, 32, mem::Spsc>;
+template class mem::RingBuffer<std::uint8_t, 31>;

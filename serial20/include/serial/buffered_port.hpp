@@ -1,6 +1,7 @@
 #pragma once
 #include "port.hpp"
 #include <mem/ring_buffer.hpp>
+#include <io/split_bytes.hpp>
 #include <concepts>
 
 namespace serial {
@@ -78,7 +79,45 @@ class BufferedPort final : public IPort, public detail::Counters<BufferedPort<H,
         }
     }
 
+    void startTx() noexcept {
+        detail::Guard g(hw);
+        if constexpr (measured)
+            this->stats.txPeak = std::max(this->stats.txPeak, uint32_t(tx.size()));
+        hw.txInterrupt(true);
+    }
+
 public:
+    class Reservation {
+        friend class BufferedPort;
+        BufferedPort& port;
+        typename mem::RingBuffer<uint8_t, Tx, mem::Spsc>::Reservation slot;
+        Reservation(BufferedPort& p, size_t n) noexcept
+            : port(p), slot(p.tx.reserve(p.opened && p.cfg.dataBits == DataBits::Eight ? n : 0)) {}
+
+    public:
+        explicit operator bool() const noexcept { return bool(slot); }
+        [[nodiscard]] size_t size() const noexcept { return slot.size(); }
+        [[nodiscard]] io::SplitBytes span() const& noexcept { return slot.span(); }
+        void span() const&& = delete;
+        void cancel() noexcept { slot.cancel(); }
+        [[nodiscard]] bool commit(size_t n) noexcept {
+            if (!slot.commit(n))
+                return false;
+            if (n)
+                port.startTx();
+            return true;
+        }
+    };
+    // Binary reservations require an open eight-bit port. The lease must
+    // end before the port's lifetime. Ordinary writes still support 7 bits.
+    [[nodiscard]] Reservation reserve(size_t n) & noexcept { return Reservation(*this, n); }
+    // RX faults remain latched for status()/takeErrors(), just as for read().
+    [[nodiscard]] io::ConstSplitBytes peek() const& noexcept {
+        return opened ? rx.peek() : io::ConstSplitBytes{};
+    }
+    void peek() const&& = delete;
+    [[nodiscard]] bool consume(size_t n) noexcept { return opened && rx.consume(n); }
+
     explicit BufferedPort(H& driver) noexcept : hw(driver) {}
     ~BufferedPort() override {
         if (opened) {
@@ -108,7 +147,7 @@ public:
         if (!c.valid())
             return io::Status::InvalidArgument;
         detail::Guard g(hw);
-        if (tx.size() || !hw.txIdle())
+        if (tx.reserved() || tx.size() || !hw.txIdle())
             return io::Status::WouldBlock;
         auto r = hw.apply(c);
         if (r == io::Status::Ok)
@@ -119,7 +158,7 @@ public:
         if (!opened)
             return io::Status::NotOpen;
         detail::Guard g(hw);
-        if (tx.size() || !hw.txIdle())
+        if (tx.reserved() || tx.size() || !hw.txIdle())
             return io::Status::WouldBlock;
         hw.stop();
         opened = false;
@@ -127,7 +166,9 @@ public:
         return io::Status::Ok;
     }
     size_t available() const noexcept override { return opened ? rx.size() : 0; }
-    size_t writable() const noexcept override { return opened ? Tx - tx.size() : 0; }
+    size_t writable() const noexcept override {
+        return opened && !tx.reserved() ? Tx - tx.size() : 0;
+    }
     Status status() const noexcept override {
         detail::Guard g(hw);
         return faults;
@@ -163,19 +204,15 @@ public:
                 break;
             ++n;
         }
-        if (n) {
-            detail::Guard g(hw);
-            if constexpr (measured)
-                this->stats.txPeak = std::max(this->stats.txPeak, uint32_t(tx.size()));
-            hw.txInterrupt(true);
-        }
+        if (n)
+            startTx();
         if (n < limit && cfg.dataBits == DataBits::Seven && b[n] > 127)
             return {io::Status::InvalidArgument, n};
         return {n == b.size() ? io::Status::Ok : io::Status::WouldBlock, n};
     }
     bool txIdle() const noexcept override {
         detail::Guard g(hw);
-        return opened && !tx.size() && hw.txIdle();
+        return opened && !tx.reserved() && !tx.size() && hw.txIdle();
     }
     io::Status sync() noexcept override {
         return !opened ? io::Status::NotOpen : txIdle() ? io::Status::Ok : io::Status::WouldBlock;
@@ -192,6 +229,8 @@ public:
         if (!opened)
             return io::Status::NotOpen;
         detail::Guard g(hw);
+        if (tx.reserved())
+            return io::Status::WouldBlock;
         hw.txInterrupt(false);
         tx.clear();
         return io::Status::Ok;

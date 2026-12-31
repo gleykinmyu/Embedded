@@ -94,8 +94,9 @@ void vectorTest(Input plain, Input wire, bool canonical = true) {
             for (auto b : plain.subspan(split))
                 CHECK(tx.write(b) == Status::Ok);
             auto frame = tx.finish();
-            CHECK(frame && frame.value.data() == buf.data() + 1 && same(frame.value, wire));
-            CHECK(tx.write(1) == Status::Finished && same(tx.finish().value, wire));
+            CHECK(frame && frame.value == wire.size() &&
+                  same(Input(buf).subspan(1, frame.value), wire));
+            CHECK(tx.write(1) == Status::Finished && tx.finish().value == wire.size());
             CHECK(buf.front() == 0xab && buf.back() == 0xab);
         }
         for (auto cap : {std::size_t{0}, std::size_t{1}, wire.size() - 1}) {
@@ -104,7 +105,7 @@ void vectorTest(Input plain, Input wire, bool canonical = true) {
             CHECK(limited.write(plain) == Status::NoSpace);
             CHECK(limited.write(0) == Status::NoSpace);
             auto result = limited.finish();
-            CHECK(result.status == Status::NoSpace && result.value.empty());
+            CHECK(result.status == Status::NoSpace && result.value == 0);
             CHECK(dst.front() == 0xcd && dst.back() == 0xcd);
             limited.reset();
             CHECK(bool(limited.finish()) == (cap >= 2));
@@ -265,7 +266,8 @@ void randomTests() {
             pieces = pieces.subspan(n);
         }
         auto encoded = encoder.finish();
-        CHECK(encoded && same(encoded.value, Input(frame).first(r.value)));
+        CHECK(encoded && encoded.value == r.value &&
+              same(Input(tmp).first(encoded.value), Input(frame).first(r.value)));
         Decoder rx(tmp);
         Receiver<513> owned;
         auto run = [&](Input chunk, Status expected, Input payload) {
