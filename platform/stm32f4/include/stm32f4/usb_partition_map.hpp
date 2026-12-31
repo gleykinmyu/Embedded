@@ -3,10 +3,13 @@
 #include <algorithm>
 #include <cstring>
 
-namespace storage {
+namespace stm32f4 {
+// Borrow three ready, distinct 512-byte devices and a monotonic millisecond clock.
+// The SD must have one FAT32 MBR partition. Flash and RAM contain raw FAT12 volumes.
+// Drain backend() before invalidating the map or releasing any borrowed objects.
 // One MSC queue. Keep the physical SD partition in place and append
 // two virtual partitions. Never forward writes to partition metadata.
-class Partitioned final : public io::block::IBlockDevice {
+class UsbPartitionMap final : public io::block::IBlockDevice {
     using S = io::Status;
     using State = io::block::State;
     using Async = stm32f4::UsbComposite::Async;
@@ -19,6 +22,7 @@ class Partitioned final : public io::block::IBlockDevice {
     State state_ = State::Uninitialized;
     uint32_t blocks{};
     uint32_t signature;
+    uint32_t (*now)();
     enum class Job { Idle, Immediate, External };
     Job job{};
     Async active{};
@@ -71,16 +75,18 @@ class Partitioned final : public io::block::IBlockDevice {
     }
 
 public:
-    Partitioned(IBlockDevice& sd, Async sdBackend, IBlockDevice& flash, Async flashBackend,
-                IBlockDevice& ram, uint32_t id)
-        : parts{{sd, sdBackend}, {flash, flashBackend}, {ram, {}}}, signature(id) {}
-    Async backend() noexcept {
+    UsbPartitionMap(IBlockDevice& sd, Async sdBackend, IBlockDevice& flash, Async flashBackend,
+                    IBlockDevice& ram, uint32_t id, uint32_t (*clockMs)()) noexcept
+        : parts{{sd, sdBackend}, {flash, flashBackend}, {ram, {}}}, signature(id), now(clockMs) {}
+    UsbPartitionMap(const UsbPartitionMap&) = delete;
+    UsbPartitionMap& operator=(const UsbPartitionMap&) = delete;
+    [[nodiscard]] Async backend() noexcept {
         return {this,
                 [](void* c, bool w, uint32_t a, io::Bytes b) noexcept {
-                    return static_cast<Partitioned*>(c)->begin(w, a, b);
+                    return static_cast<UsbPartitionMap*>(c)->begin(w, a, b);
                 },
                 [](void* c, bool discard) noexcept {
-                    return static_cast<Partitioned*>(c)->poll(discard);
+                    return static_cast<UsbPartitionMap*>(c)->poll(discard);
                 }};
     }
     State state() const noexcept override { return state_; }
@@ -92,7 +98,8 @@ public:
         if (job != Job::Idle)
             return S::WouldBlock;
         state_ = State::Uninitialized;
-        if (!ms || ms > kMaxTimeout)
+        if (!now || ms > kMaxTimeout || &parts[0].disk == &parts[1].disk ||
+            &parts[0].disk == &parts[2].disk || &parts[1].disk == &parts[2].disk)
             return S::InvalidArgument;
         for (auto& r : parts) {
             auto l = r.disk.layout();
@@ -138,15 +145,19 @@ public:
         return S::Ok;
     }
     S read(uint32_t a, io::Bytes out, misc::Millis ms) noexcept override {
+        if (ms > kMaxTimeout)
+            return S::InvalidArgument;
         auto s = validate(a, out.size());
         if (s != S::Ok)
             return s;
+        timing::Timeout budget(now(), ms);
         // Discovery may read the virtual table and adjacent padding together.
         while (!out.empty()) {
             auto* r = locate(a, 1);
             if (r) {
                 auto n = std::min<size_t>(out.size() / 512, r->size - (a - r->start));
-                s = r->disk.read(a - r->start + r->offset, out.first(n * 512), ms);
+                s = r->disk.read(a - r->start + r->offset, out.first(n * 512),
+                                 budget.remaining(now()));
                 if (s != S::Ok)
                     return s;
                 a += n;
@@ -163,6 +174,8 @@ public:
         return S::Ok;
     }
     S write(uint32_t a, io::ConstBytes in, misc::Millis ms) noexcept override {
+        if (ms > kMaxTimeout)
+            return S::InvalidArgument;
         auto s = validate(a, in.size());
         if (s != S::Ok)
             return s;
@@ -172,8 +185,13 @@ public:
     S sync(misc::Millis ms) noexcept override {
         if (job != Job::Idle)
             return S::WouldBlock;
+        // Re-export flushes the underlying volumes before re-reading the MBR,
+        // including after a failed attempt to rebuild the map.
+        if (!now || ms > kMaxTimeout)
+            return S::InvalidArgument;
+        timing::Timeout budget(now(), ms);
         for (auto& r : parts) {
-            auto s = r.disk.sync(ms);
+            auto s = r.disk.sync(budget.remaining(now()));
             if (s != S::Ok)
                 return s;
         }

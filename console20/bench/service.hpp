@@ -4,7 +4,7 @@
 #include <stm32f4/usb_cdc.hpp>
 
 #ifdef BENCH_DISK_SERVICE
-#include "storage/commands.hpp"
+#include <storage/commands.hpp>
 inline storage::Commands* diskCommands{};
 #endif
 

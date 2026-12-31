@@ -1,6 +1,8 @@
 # STM32F4 adapters
 
 [USB FS CDC ACM over io::IByteStream](USB_CDC.md) is available as a separate target.
+For CDC and storage together see the [integration guide](STORAGE.md),
+[USB configuration](USB_COMPOSITE.md) and [hardware results](STORAGE_TESTS.md).
 
 ## GPIO and SPI
 

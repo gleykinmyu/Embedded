@@ -112,7 +112,7 @@ try {
     }
     if ($DiskService) {
         if ($Partitioned) { $flags += '-DBENCH_PARTITIONED' }
-        $flags += @('-DBENCH_DISK_SERVICE','-Istorage','-I../../third_party/FatFs','-I../../io20/adapters/fatfs')
+        $flags += @('-DBENCH_DISK_SERVICE','-I../adapters/fatfs','-Istorage','-I../../third_party/FatFs','-I../../io20/adapters/fatfs')
         $cpp += @('../../io20/adapters/fatfs/diskio.cpp','../../io20/adapters/fatfs/fat.cpp')
         $sources += @('../../third_party/FatFs/ff.c','../../third_party/FatFs/option/unicode.c')
     }

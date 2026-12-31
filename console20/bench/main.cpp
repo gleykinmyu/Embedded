@@ -55,7 +55,7 @@ constexpr auto identity = "F407 RAM bench synthetic v3.2";
 #ifdef BENCH_RAM_DISK
 #include "ram_volume.hpp"
 #ifdef BENCH_PARTITIONED
-#include "storage/partitioned.hpp"
+#include <stm32f4/usb_partition_map.hpp>
 #endif
 #endif
 #endif
@@ -201,13 +201,13 @@ extern "C" void run() {
             io::fs::Status::Ok)
         __builtin_trap();
 #ifdef BENCH_PARTITIONED
-    storage::Partitioned joined(disk, sdAsync, nor.disk, spiAsync, ram,
-                                sd.CID[0] ^ sd.CID[1] ^ sd.CID[2] ^ sd.CID[3]);
+    stm32f4::UsbPartitionMap joined(disk, sdAsync, nor.disk, spiAsync, ram,
+                                    sd.CID[0] ^ sd.CID[1] ^ sd.CID[2] ^ sd.CID[3], HAL_GetTick);
     Usb shared(joined, access, joined.backend());
     bool grouped = mounted && logsReady && joined.initialize(1000) == io::Status::Ok;
     struct Group {
         Usb& usb;
-        storage::Partitioned& map;
+        stm32f4::UsbPartitionMap& map;
         io::fs::FatVolume* volumes[3];
     } group{shared, joined, {&sdVolume, &flashVolume, &ramVolume}};
     auto offline = [](void* ctx) noexcept {
