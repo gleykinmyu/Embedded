@@ -42,7 +42,7 @@ when the actual encoding fits. A short buffer yields `NoSpace`.
 | 00 | 01 01 00 |
 | 11 00 22 | 02 11 02 22 00 |
 | 11 22 00 | 03 11 22 01 00 |
-| 254 copies of AB | FF (AB × 254) 01 00 |
+| 254 copies of AB | FF (AB Г— 254) 01 00 |
 
 Every full run of 254 nonzero bytes emits FF and starts a new block.
 The encoder always closes the last block, including an empty one.
@@ -53,7 +53,7 @@ needs two 01 codes before the delimiter.
 ## Building a frame in place from separate fields
 
 ```cpp
-cobs::FrameResult makeFrame(cobs::Output wire, std::uint8_t type, cobs::Input body) {
+cobs::Result makeFrame(cobs::Output wire, std::uint8_t type, cobs::Input body) {
     cobs::Encoder tx(wire);
     if (tx.write(type) == cobs::Status::Ok)
         (void)tx.write(body);
@@ -63,13 +63,16 @@ cobs::FrameResult makeFrame(cobs::Output wire, std::uint8_t type, cobs::Input bo
 
 Each write accepts a byte or a span disjoint from the destination. It updates
 the caller's scratch space immediately. Code positions are backfilled when
-blocks close. Only publish the returned span after successful finish().
-It includes one delimiter and survives destruction of the encoder while
-the underlying storage stays alive and unchanged. Do not reuse that memory
-until the consumer releases it. NoSpace is sticky and finish returns an
-empty span on failure. A partial scratch prefix may have changed. Repeating
-finish returns the same frame. Writes after success return Finished.
-Use reset() to start over in the same storage.
+blocks close. finish() now returns a length including the delimiter.
+Publish only the first result.value bytes on success. NoSpace is sticky
+and returns zero length even if the scratch prefix changed. Repeating
+finish returns the same length. Writes after success return Finished.
+Use reset() only while the original output is still writable.
+
+Encoder accepts one span, two output spans or a mem::SplitSpan<uint8_t>.
+write() and both decoder feed() methods also accept split input. consumed
+covers both parts up to the first event. See the [UART example](../serial20/README.md)
+and [boundary tests](tests/split.cpp). The decoder still needs a payload buffer.
 
 ## Receiving
 
@@ -155,7 +158,7 @@ for mode in Debug Release; do
   cmake --build build/$mode
   ctest --test-dir build/$mode --output-on-failure
 done
-inc="-Iio20/include -Icobs20/include -Imisc20/include -Icrc20/include"
+inc="-Imem20/include -Iio20/include -Icobs20/include -Imisc20/include -Icrc20/include"
 for src in cobs20/tests/stream.cpp cobs20/tests/codec.cpp crc20/tests/iso_hdlc.cpp cobs20/examples/checked.cpp; do
   clang++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all $inc "$src" -o build/san && ./build/san || exit 1
 done
@@ -209,13 +212,13 @@ are included. GCC 14.3.1, Thumb, -Os, no LTO. Sizes in bytes.
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Batch / Receiver (6f1f22b) | 388 | 0 | 792 | 388 | 792 | 16 | 32 |
 | Batch / Receiver (current) | 396 | 0 | 792 | 396 | 792 | 16 | 32 |
-| Encoder / Receiver | 516 | 0 | 532 | 516 | 532 | 88 | 32 |
-| Encoder / Decoder | 496 | 16 | 523 | 512 | 539 | 88 | 32 |
+| Encoder / Receiver | 786 | 0 | 532 | 786 | 532 | 128 | 32 |
+| Encoder / Decoder | 766 | 16 | 523 | 782 | 539 | 128 | 32 |
 
 Flash uses text + initialized data. RAM uses data + bss, before final
 link alignment. Stack comes from .su and call sites. At -Os sendFrame
-uses 72 bytes and calls Encoder::write with a 16-byte frame. The two calls
-are sequential. Both incremental variants eliminate one 256-byte copy
+uses 112 bytes and calls Encoder::write with a 16-byte frame. The nested take()
+uses zero additional stack. Both incremental variants eliminate one 256-byte copy
 and the temporary CRC trailer storage. If a complete message is already
 available, batch encoding needs no staging copy. Moving RX storage outside
 the object by itself saves no RAM.

@@ -12,7 +12,7 @@ auto trailer(cobs::Input payload) {
     auto sum = crc::crc32IsoHdlc(payload);
     return std::array{B(sum & 255), B((sum >> 8) & 255), B((sum >> 16) & 255), B(sum >> 24)};
 }
-cobs::FrameResult send(cobs::Input header, cobs::Input payload, cobs::Output wire) noexcept {
+cobs::Result send(cobs::Input header, cobs::Input payload, cobs::Output wire) noexcept {
     cobs::Encoder tx(wire);
     crc::Crc32IsoHdlc crc;
     for (auto part : {header, payload}) {
@@ -40,7 +40,7 @@ int main() {
     auto r = send(cobs::Input(message).first(1), cobs::Input(message).subspan(1), wire);
     constexpr std::array expected{B{2},    B{0x11}, B{6},    B{0x22}, B{0xb1},
                                   B{0x51}, B{0xc5}, B{0x37}, B{}};
-    if (!r || r.value.size() != expected.size() || wire != expected)
+    if (!r || r.value != expected.size() || wire != expected)
         std::abort();
     std::array<B, 3 + crcBytes> storage{};
     cobs::Decoder rx(storage);

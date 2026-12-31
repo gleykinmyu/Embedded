@@ -24,3 +24,10 @@ The caller chooses the protected fields and serialization. See the
 [checked COBS example](../cobs20/examples/checked.cpp) for a little-endian
 trailer. CRC detects accidental corruption and provides no authentication.
 See [test commands and measurements](../cobs20/README.md#verification).
+
+## Split input
+
+Link crc20 or add mem20/include alongside crc20/include. Pass a
+`mem::SplitSpan<std::uint8_t>` or its read-only equivalent to
+`crc::crc32IsoHdlc` or the incremental update method. The two parts
+are processed in order with no intermediate finalization or copy.
