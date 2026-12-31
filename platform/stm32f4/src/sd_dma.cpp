@@ -117,6 +117,10 @@ Status Dma::finish(Device& owner, const Device::Operation& op, HAL_StatusTypeDef
     // RX DMA can finish before the SDIO DATAEND IRQ. Cube leaves the
     // mask enabled, which can consume the next polling command's flags.
     h.Instance->MASK = 0;
+    // Cube clears DMAEN by rewriting DCTRL with DTEN still set. On F407
+    // this can restart RX and latch DTIMEOUT minutes later, while idle.
+    // Stop the data path before acknowledging its final flags.
+    h.Instance->DCTRL = 0;
     h.Instance->ICR = SDIO_STATIC_DATA_FLAGS;
     __DSB();
     NVIC_ClearPendingIRQ(SDIO_IRQn);

@@ -241,6 +241,26 @@ All three CHKDSK runs passed again. The first prototype without a disk ID
 had failed enumeration when Windows attempted to write sector zero.
 The synthesized signature avoids writing the physical MBR.
 
+### SDIO idle regression on STM32F407VG
+
+    python three_stress.py SERIAL DEF --idle-seconds 390 --gap-ms 0 --seconds 120
+
+Keep Explorer and other volume users closed. The probe writes and reads
+a fresh 64 KiB file without caching, checks for unchanged SD counters
+during idle, then verifies the file again before starting the load.
+If background I/O interrupts the interval, repeat the test. Failed probes
+leave their Ixxxxxx.BIN file for inspection.
+
+On the old firmware a completed DMA read left DCTRL=0x93, DCOUNT=4096
+and STA=0x82000 (RXACT and RXFIFOE). Cube's DMA receive completion
+rewrites DCTRL to clear DMAEN while preserving DTEN. Clearing the
+interrupt mask and flags alone left the receiver running. At 12 MHz
+the 0xffffffff-cycle data timer expires after about 358 seconds.
+With SD counters unchanged, STA became 0x8 (DTIMEOUT). The next
+4 KiB read at LBA 63 triggered recovery within one millisecond.
+The driver now disables the data path before clearing completion flags.
+After a read, DCTRL and STA should both remain zero through idle.
+
 ## F407VG dual storage bench
 
 Build with -Flash -SpiDisk -SdWrite -Etl <absolute-include-directory>.

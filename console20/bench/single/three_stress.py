@@ -12,10 +12,47 @@ import subprocess
 import threading
 import time
 
-from sd_bench import k, list_ports, metrics, query, serial
+from sd_bench import k, list_ports, metrics, query, serial, transfer as file_transfer
 
 k.SetFilePointerEx.argtypes = [w.HANDLE, c.c_longlong, w.LPVOID, w.DWORD]
 clock = time.perf_counter
+
+
+def counters(port):
+    fields = dict(item.split(b'=') for item in query(port, b'sdio').split())
+    return tuple(int(fields[key]) for key in (b'reads', b'writes', b'retries'))
+
+
+def idle_read(port, letter, seconds):
+    path = Path(letter + ':/I' + secrets.token_hex(3) + '.BIN')
+    data = secrets.token_bytes(65536)
+    retries = counters(port)[2]
+    print('idle probe', path, flush=True)
+    file_transfer(path, data, True)
+    # Closing a new FAT file can queue delayed metadata writes on Windows.
+    # Let them drain before arming the receiver with the last read.
+    last = counters(port)
+    for _ in range(10):
+        time.sleep(3)
+        current = counters(port)
+        if current == last:
+            break
+        last = current
+    else:
+        raise RuntimeError('SD did not become idle')
+    file_transfer(path, data, False)
+    before = counters(port)
+    print('SD idle seconds', seconds, 'reads/writes/retries', before, flush=True)
+    time.sleep(seconds)
+    if counters(port) != before:
+        raise RuntimeError('SD activity during idle interval, repeat with background I/O disabled')
+    file_transfer(path, data, False)
+    after = counters(port)
+    if after[0] <= before[0] or after[2] != retries:
+        raise IOError(f'expected physical SD read without recovery: {before} -> {after}')
+    path.unlink()
+    print('SD resumed', after, flush=True)
+    return retries
 
 
 def run(port, drives, seconds, gap_ms):
@@ -149,12 +186,18 @@ if __name__ == '__main__':
     parser.add_argument('drives', help='drive letters in SD, NOR, RAM order, e.g. DEF')
     parser.add_argument('--gap-ms', type=int, default=50, help='pause after NOR/RAM checks, 0 for saturation')
     parser.add_argument('--seconds', type=int, default=900)
+    parser.add_argument('--idle-seconds', type=int, default=0,
+                        help='verify an uncached SD read after idle before starting load')
     args = parser.parse_args()
     letters = args.drives.upper()
-    if args.seconds < 1 or args.gap_ms < 0:
+    if args.seconds < 1 or args.gap_ms < 0 or args.idle_seconds < 0:
         parser.error('invalid duration or gap')
     port = identify(args.serial, letters)
     with serial.Serial(port, 115200, timeout=3, write_timeout=3) as stream:
         if query(stream, b'info') != b'F407 SD writable':
             parser.error('wrong device')
+        if args.idle_seconds:
+            retries = idle_read(stream, letters[0], args.idle_seconds)
         run(stream, letters, args.seconds, args.gap_ms)
+        if args.idle_seconds and counters(stream)[2] != retries:
+            raise IOError('SD recovery during load')
